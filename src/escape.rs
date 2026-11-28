@@ -259,6 +259,36 @@ impl fmt::Display for EscapedPath<'_> {
     }
 }
 
+/// `path` as a printed command's operand, so the command runs as pasted: bare where it starts with `/` or `.` and
+/// holds only characters no shell reads specially; else single-quoted, a `'` in it written `'\''`, so a
+/// `~` anywhere (zsh's `extendedglob` reads one mid-word), or a leading `=` or `-`, is never expanded or
+/// read as an option. `None` where the path is not text or holds a character the escaper writes as an escape (a control, one that hides or reorders text): the
+/// row prints it escaped, and a command that would not run as printed is not printed. A quote or a
+/// backslash, which the escaper also escapes, is plain text inside single quotes.
+pub(crate) fn shell_operand(path: &Path) -> Option<String> {
+    let text = path.to_str()?;
+    let plain = |c: char| {
+        matches!(c, '\'' | '"' | '\\') || (!BLANK_LETTERS.contains(&c) && c.escape_debug().eq([c]))
+    };
+    if !text.chars().all(plain) {
+        return None;
+    }
+    let bare = text.starts_with(['/', '.'])
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_./:@%+=,-".contains(c));
+    if bare {
+        return Some(text.to_owned());
+    }
+    Some(format!("'{}'", text.replace('\'', r"'\''")))
+}
+
+/// `path` as a command swoosh prints names it: [`shell_operand`]'s form, so it runs as pasted, else, for a
+/// path no command can name as printed, its [`EscapedPath`] form, which a person reads but retypes.
+pub(crate) fn command_path(path: &Path) -> String {
+    shell_operand(path).unwrap_or_else(|| EscapedPath(path).to_string())
+}
+
 /// An error and its full cause chain as one `outer: inner` string, the form a remote error takes before
 /// it goes through [`Escaped`]: the causes carry another machine's text as much as the outer message does
 /// (a refusal detail, the reason a peer gave for closing).

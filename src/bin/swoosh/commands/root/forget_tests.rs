@@ -303,12 +303,9 @@ async fn root_forget_with_a_wrong_passphrase_deletes_nothing() {
     assert_eq!(prompt.events(), 3);
     assert_eq!(
         prompt.said(),
-        vec![
-            format!(
-                "that passphrase does not open the copy in {}.",
-                dir.display()
-            );
-            2
+        [
+            "That passphrase does not open it (2 tries left).",
+            "That passphrase does not open it (1 try left)."
         ]
     );
     assert!(snapshot(home.dir()) == before);

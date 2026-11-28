@@ -9,7 +9,8 @@ use std::path::{Path, PathBuf};
 use keystore::{Error, Method, NewLock, Protection, Secret, Stored, Unlock};
 use zeroize::Zeroizing;
 
-use super::{KeyFile, Kind, Refused, Whose, chmod_operand, key_store_errors, path_cell};
+use super::{KeyFile, Kind, Refused, Whose, key_store_errors, path_cell};
+use crate::escape::shell_operand;
 use crate::home::Home;
 
 /// The keystore rev the words for every variant were read at. Moves only with a re-read of each refusal
@@ -514,13 +515,13 @@ fn a_chmod_hint_runs_as_printed_or_is_not_printed() {
         ("/a\u{202e}b/root.key", None),
     ] {
         assert_eq!(
-            chmod_operand(Path::new(path)).as_deref(),
+            shell_operand(Path::new(path)).as_deref(),
             operand,
             "{path:?}"
         );
     }
     let not_text = std::ffi::OsStr::from_bytes(b"/a\xff/root.key");
-    assert_eq!(chmod_operand(Path::new(not_text)), None);
+    assert_eq!(shell_operand(Path::new(not_text)), None);
 }
 
 /// A loose file with a control character in its path prints the path escaped and no `To fix it:` block.

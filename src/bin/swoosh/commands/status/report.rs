@@ -269,9 +269,11 @@ impl Report {
         {
             let file = KeyFile::machine(home);
             let passphrase = matches!(locks, Locks::Both(_));
-            report.nags.push(Nag::Given(
-                touch::Lines::of(Asked::MachineKey, &file, passphrase).dead(),
-            ));
+            report.nags.push(Nag::Given(format!(
+                "{}{}",
+                touch::WARNING,
+                touch::Lines::of(Asked::MachineKey, &file, passphrase).dead()
+            )));
         }
         // A key under `touch-id` alone beside a root kept here: the state a root made or restored beside it
         // leaves, said until the passphrase goes beside the touch.
@@ -349,9 +351,11 @@ impl Report {
                     self.root
                 {
                     let file = KeyFile::root(home);
-                    self.nags.push(Nag::Given(
-                        touch::Lines::of(Asked::Root, &file, true).dead(),
-                    ));
+                    self.nags.push(Nag::Given(format!(
+                        "{}{}",
+                        touch::WARNING,
+                        touch::Lines::of(Asked::Root, &file, true).dead()
+                    )));
                 }
                 let rows = held_rows(&inspected);
                 self.devices(None, &rows, now);

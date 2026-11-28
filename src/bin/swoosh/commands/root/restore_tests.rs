@@ -1030,9 +1030,10 @@ fn overwrite(path: &Path, bytes: &[u8]) {
 
 /// The line a restore prints when the copy's `touch-id` lock does not open on this Mac: the line every use
 /// of it says, with the check on a fingerprint nobody added before setting it again.
-const DEAD_COPY: &str = "Touch ID does not open your root on this Mac now.\n\
-     check Touch ID & Password for a fingerprint you did not add, then set Touch ID again: swoosh root lock \
-     touch-id";
+const DEAD_COPY: &str = "warning: Touch ID does not open your root on this Mac now\n  \
+     Check Touch ID & Password for a fingerprint you did not add.\n  \
+     Then set Touch ID again:\n    \
+     swoosh root lock touch-id";
 
 /// A copy whose `touch-id` lock does not open here is restored byte for byte, and one line says how to use
 /// it here; a lock that cannot be checked now gets no line, since it may be live. Red when an unchecked lock

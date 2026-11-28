@@ -12,7 +12,7 @@ use swoosh::home::Home;
 use swoosh::passphrase::{Asked, Prompt, Terminal};
 use swoosh::root::Restored;
 use swoosh::sync::Dial;
-use swoosh::touch::Lines;
+use swoosh::touch::{Lines, WARNING};
 use swoosh::transport::ReachArgs;
 
 /// put your root on this machine from a copy
@@ -92,7 +92,12 @@ impl RestoreSync {
         // it names sets a lock that opens under every finger enrolled now.
         if touch_id_dead {
             let file = swoosh::key_file::KeyFile::root(home);
-            writeln!(err, "{}", Lines::of(Asked::Root, &file, true).dead())?;
+            writeln!(
+                err,
+                "{}{}",
+                WARNING,
+                Lines::of(Asked::Root, &file, true).dead()
+            )?;
         }
         if machine_key_touch_id_alone {
             writeln!(err, "{}", swoosh::identity::TOUCH_ID_ALONE_BESIDE_ROOT)?;

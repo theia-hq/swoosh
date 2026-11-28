@@ -129,6 +129,132 @@ fn several_ssh_variables_name_the_first_of_the_list() {
     );
 }
 
+/// An ssh session with no terminal is named as ssh, never as a missing terminal: the terminal a person would
+/// add there (`-t`) would only meet the ssh refusal. The terminal is not read where ssh or a build with no
+/// enclave already decides. Red when the terminal is checked before ssh.
+#[test]
+fn ssh_with_no_terminal_reads_as_ssh() {
+    let unread = || -> bool { panic!("the terminal is not read once ssh decides") };
+    assert_eq!(
+        TouchHere::of(true, Some("SSH_CONNECTION"), unread),
+        TouchHere::OverSsh("SSH_CONNECTION")
+    );
+    assert_eq!(
+        TouchHere::of(true, Some("SSH_TTY"), || false),
+        TouchHere::OverSsh("SSH_TTY")
+    );
+    assert_eq!(
+        TouchHere::of(false, Some("SSH_TTY"), unread),
+        TouchHere::NoEnclave
+    );
+    assert_eq!(TouchHere::of(true, None, || false), TouchHere::NoTerminal);
+    assert_eq!(TouchHere::of(true, None, || true), TouchHere::Here);
+}
+
+/// Over ssh with no terminal, a key under Touch ID alone is refused as ssh, with what to do, never told to
+/// start from a terminal. Red when the order of the gates puts the terminal first.
+#[test]
+fn ssh_with_no_terminal_refuses_as_ssh() {
+    let (file, locked) = machine("ssh-no-pty", &DEVICE_TOUCH_ID_ALONE, false);
+    let here = TouchHere::of(true, Some("SSH_CONNECTION"), || false);
+    let mut prompt = Counting::refusing().at_this_mac(Health::Live).here(here);
+    let refused = opened(&mut prompt, &file, &locked, Asked::MachineKey).unwrap_err();
+    assert_eq!(
+        format!("{refused:#}"),
+        "this machine's key opens only with Touch ID, which is not asked over ssh\n  \
+         SSH_CONNECTION is set.\n  \
+         Run this at the Mac's own screen."
+    );
+}
+
+/// The prefix follows whether the command goes on: each of h9, h22, h23 and h27 is a warning said where the
+/// passphrase is typed, beside a passphrase, and the refusal that ends the command (`main` adds `error: `)
+/// where there is none, by its exact bytes. Red when a form takes the other's prefix or channel, or its
+/// words move.
+#[test]
+fn the_prefix_follows_whether_the_command_goes_on() {
+    let enclave_failed = |file: &KeyFile| {
+        Touched::from(Err(file.refuse(keystore::Error::TouchId {
+            path: PathBuf::from("/elsewhere/key"),
+            source: keystore::TouchIdError::Enclave(enclave("it broke")),
+        })))
+    };
+    // How a touch is set to end, by its id: the gate, the health, and the touch's end where one is asked.
+    let setup = |id: &str, file: &KeyFile| match id {
+        "h9" => (TouchHere::Here, Health::Live, Some(enclave_failed(file))),
+        "h22" => (TouchHere::Here, Health::Unchecked, None),
+        "h23" => (TouchHere::OverSsh("SSH_TTY"), Health::Live, None),
+        _ => (
+            TouchHere::Here,
+            Health::Live,
+            Some(Touched::Failed(eyre::eyre!("the touch opened no key"))),
+        ),
+    };
+    for (id, goes_on, ends) in [
+        (
+            "h9",
+            "warning: Touch ID could not open this machine's key",
+            "Touch ID could not open this machine's key",
+        ),
+        (
+            "h22",
+            "warning: Touch ID cannot be checked now\n  \
+             The screen may be locked, or Touch ID locked out.",
+            "Touch ID cannot be checked now, and this machine's key has no other lock\n  \
+             The screen may be locked, or Touch ID locked out.\n  \
+             Unlock this Mac and run this again.",
+        ),
+        (
+            "h23",
+            "warning: Touch ID is not asked over ssh\n  SSH_TTY is set.",
+            "this machine's key opens only with Touch ID, which is not asked over ssh\n  \
+             SSH_TTY is set.\n  \
+             Run this at the Mac's own screen.",
+        ),
+        (
+            "h27",
+            "warning: Touch ID did not open this machine's key\n  failure   the touch opened no key",
+            "Touch ID did not open this machine's key\n  failure   the touch opened no key",
+        ),
+    ] {
+        let (file, locked) = machine(
+            &format!("prefix-on-{id}"),
+            &DEVICE_PASSPHRASE_AND_TOUCH_ID,
+            false,
+        );
+        let (here, health, end) = setup(id, &file);
+        let mut prompt = Counting::new([PASSPHRASE])
+            .at_this_mac(health)
+            .here(here)
+            .touching(end);
+        opened(&mut prompt, &file, &locked, Asked::MachineKey).unwrap();
+        let said: Vec<&String> = prompt
+            .said()
+            .iter()
+            .filter(|line| line.starts_with(super::WARNING))
+            .collect();
+        assert_eq!(said, [goes_on], "{id}");
+        assert!(prompt.warned().is_empty(), "{id}: {:?}", prompt.warned());
+
+        let (file, locked) = machine(&format!("prefix-off-{id}"), &DEVICE_TOUCH_ID_ALONE, false);
+        let (here, health, end) = setup(id, &file);
+        let mut prompt = Counting::refusing()
+            .at_this_mac(health)
+            .here(here)
+            .touching(end);
+        let refused = opened(&mut prompt, &file, &locked, Asked::MachineKey).unwrap_err();
+        assert_eq!(format!("{refused:#}"), ends, "{id}");
+        assert!(
+            !prompt
+                .said()
+                .iter()
+                .any(|line| line.starts_with(super::WARNING)),
+            "{id}: {:?}",
+            prompt.said()
+        );
+    }
+}
+
 /// Every act shows one dialog, waited a minute, and the timeout's line says the wait it did. Red when the
 /// line and the bound part.
 #[test]
@@ -233,8 +359,12 @@ fn a_change_refused_by_its_key_file_says_the_files_words() {
         path: PathBuf::from("/elsewhere/key"),
         source: std::io::Error::other("the disk went away"),
     };
-    let refused =
-        super::changed(Touched::Failed(eyre::Report::new(file.refuse(io))), &lines).unwrap_err();
+    let refused = super::changed(
+        Touched::Failed(eyre::Report::new(file.refuse(io))),
+        &lines,
+        super::Act::Add,
+    )
+    .unwrap_err();
     assert_eq!(
         format!("{refused:#}"),
         format!(
@@ -244,6 +374,105 @@ fn a_change_refused_by_its_key_file_says_the_files_words() {
                 crate::escape::room("  file   ".len())
             )
         )
+    );
+}
+
+/// An enclave failure on a change says h9 in its change form and that nothing was changed, with no
+/// `failure` row: what the enclave said is the framework's words wrapped by the key store, so it stays at
+/// `debug`, and the key store answers it before the rename that would publish the change. A touch that
+/// opens a lock the file has could not open it; one that adds a lock could not add it. Red when either
+/// form reads as the other, gains a `failure` row, drops the fact, or carries the enclave's text.
+#[test]
+fn an_enclave_failure_on_a_change_says_what_it_could_not_do_and_that_nothing_changed() {
+    let copy_dir = scratch("enclave-failed-copy");
+    let copy = KeyFile::copy(&copy_dir);
+    let root = KeyFile::root(&home_at(scratch("enclave-failed-root")));
+    let copy_row = crate::escape::peer_cell(
+        &copy_dir.to_string_lossy(),
+        crate::escape::room("  copy   ".len()),
+    );
+    for (file, asked, act, said) in [
+        (
+            any_file(),
+            Asked::MachineKey,
+            super::Act::Remove,
+            "Touch ID could not open this machine's key\n  Nothing was changed.".to_owned(),
+        ),
+        (
+            any_file(),
+            Asked::MachineKey,
+            super::Act::AddPassphrase,
+            "Touch ID could not open this machine's key\n  Nothing was changed.".to_owned(),
+        ),
+        (
+            any_file(),
+            Asked::MachineKey,
+            super::Act::Add,
+            "Touch ID could not add a lock to this machine's key\n  Nothing was changed."
+                .to_owned(),
+        ),
+        (
+            root,
+            Asked::Root,
+            super::Act::Add,
+            "Touch ID could not add a lock to your root\n  Nothing was changed.".to_owned(),
+        ),
+        (
+            copy,
+            Asked::Copy(&copy_dir),
+            super::Act::Add,
+            format!(
+                "Touch ID could not add a lock to the copy\n  copy   {copy_row}\n  Nothing was changed."
+            ),
+        ),
+    ] {
+        let lines = super::Lines::of(asked, &file, true);
+        let failed = Touched::from(Err(file.refuse(keystore::Error::TouchId {
+            path: PathBuf::from("/elsewhere/key"),
+            source: keystore::TouchIdError::Enclave(enclave("it broke")),
+        })));
+        assert!(matches!(failed, Touched::Failed(_)), "{failed:?}");
+        let refused = super::changed(failed, &lines, act).unwrap_err();
+        assert_eq!(format!("{refused:#}"), said);
+    }
+}
+
+/// An enclave failure on the way to the passphrase says h9 as a warning, then the passphrase is asked:
+/// no `failure` row and no enclave text. Red when it reads as h27's `failure` row or the enclave's words.
+#[test]
+fn an_enclave_failure_on_the_way_to_the_passphrase_says_could_not_open() {
+    let (file, locked) = root("enclave-failed");
+    let failed = Touched::from(Err(file.refuse(keystore::Error::TouchId {
+        path: PathBuf::from("/elsewhere/root.key"),
+        source: keystore::TouchIdError::Enclave(enclave("it broke")),
+    })));
+    let mut prompt = Counting::new([PASSPHRASE])
+        .at_this_mac(Health::Live)
+        .touching([failed]);
+    opened(&mut prompt, &file, &locked, Asked::Root).unwrap();
+    assert_eq!(prompt.events(), 1);
+    assert_eq!(
+        prompt.said()[1],
+        "warning: Touch ID could not open your root"
+    );
+}
+
+/// A change whose touch failed with a report that is not the key store's says h15: Touch ID did not open
+/// the key, then the failure on its own `failure` row, escaped whole, last. Red when the row is dropped,
+/// or a control character in the failure reaches the line raw.
+#[test]
+fn a_failure_not_the_key_stores_on_a_change_says_its_failure_row() {
+    let file = any_file();
+    let lines = super::Lines::of(Asked::MachineKey, &file, true);
+    let refused = super::changed(
+        Touched::Failed(eyre::eyre!("the touch opened\u{1b}[31m no key")),
+        &lines,
+        super::Act::Remove,
+    )
+    .unwrap_err();
+    assert_eq!(
+        format!("{refused:#}"),
+        "Touch ID did not open this machine's key\n  failure   the touch opened\\u{1b}[31m no key"
     );
 }
 
@@ -280,7 +509,7 @@ fn a_touch_that_opens_another_key_is_refused() {
     let refused = opened(&mut prompt, &file, &locked, Asked::Root).unwrap_err();
     assert_eq!(
         format!("{refused:#}"),
-        "the file holding your root was replaced while this ran; run this again."
+        "the file holding your root was replaced while this ran\n  Run this again."
     );
     assert_eq!(prompt.events(), 0, "no passphrase after another key");
 }
@@ -330,7 +559,7 @@ fn a_failed_touch_says_so_then_asks_the_passphrase() {
     assert_eq!(prompt.events(), 1);
     assert_eq!(
         prompt.said()[1],
-        "Touch ID did not open your root\n  failure   the unwrap refused"
+        "warning: Touch ID did not open your root\n  failure   the unwrap refused"
     );
 }
 
@@ -348,7 +577,9 @@ fn a_timed_out_touch_ends_and_asks_no_passphrase() {
 }
 
 /// A lock the enclave reads dead shows no dialog: the root's line leads with setting it again, after the
-/// check on a fingerprint nobody added, and names no finger to remove. Red when a dead lock is touched.
+/// check on a fingerprint nobody added, and names no finger to remove. It says why the passphrase is asked,
+/// so it goes where the passphrase is typed, never stderr. Red when a dead lock is touched, or the line
+/// moves to stderr.
 #[test]
 fn a_dead_root_lock_shows_no_dialog_and_leads_with_setting_it_again() {
     let (file, locked) = root("dead");
@@ -356,27 +587,87 @@ fn a_dead_root_lock_shows_no_dialog_and_leads_with_setting_it_again() {
     opened(&mut prompt, &file, &locked, Asked::Root).unwrap();
     assert!(prompt.touches().is_empty(), "no dialog for a dead lock");
     assert_eq!(
-        prompt.warned(),
+        prompt.said(),
         [
-            "warning: Touch ID does not open your root on this Mac now.\n\
-             check Touch ID & Password for a fingerprint you did not add, then set Touch ID again: swoosh \
-             root lock touch-id"
+            "warning: Touch ID does not open your root on this Mac now\n  \
+             Check Touch ID & Password for a fingerprint you did not add.\n  \
+             Then set Touch ID again:\n    \
+             swoosh root lock touch-id"
         ]
     );
+    assert!(prompt.warned().is_empty(), "{:?}", prompt.warned());
 }
 
-/// A copy's dead line names the copy's directory in the command that sets it again.
+/// A touch the enclave turned down after the dialog falls to the passphrase saying the lock does not open
+/// here, where the passphrase is typed, never stderr: it says why the passphrase is asked. Red when the line
+/// moves to stderr.
+#[test]
+fn a_lock_turned_down_after_the_dialog_says_so_where_the_passphrase_is_typed() {
+    let (file, locked) = machine("not-here-falls", &DEVICE_PASSPHRASE_AND_TOUCH_ID, false);
+    let mut prompt = Counting::new([PASSPHRASE])
+        .at_this_mac(Health::Live)
+        .touching([Touched::NotHere]);
+    opened(&mut prompt, &file, &locked, Asked::MachineKey).unwrap();
+    assert_eq!(
+        prompt.said(),
+        [
+            "Touch the sensor to use this machine's key…",
+            "warning: Touch ID does not open this machine's key on this Mac now\n  \
+             Check Touch ID & Password for a fingerprint you did not add.\n  \
+             Then set Touch ID again:\n    \
+             swoosh lock touch-id",
+        ]
+    );
+    assert!(prompt.warned().is_empty(), "{:?}", prompt.warned());
+}
+
+/// A copy's dead line names the copy, never your root, and its directory in the command that sets it again.
+/// Red when the copy reads as your root, or the command loses its directory.
 #[test]
 fn a_dead_lock_on_a_copy_names_the_copy() {
-    let (file, locked) = root("dead-copy");
-    let dir = PathBuf::from("/Volumes/key/swoosh-root");
+    let dir = scratch("dead-copy");
+    private(&dir.join("root.key"), &ROOT_PASSPHRASE_AND_TOUCH_ID);
+    let (file, locked) = loaded(KeyFile::copy(&dir));
     let mut prompt = Counting::new([PASSPHRASE]).at_this_mac(Health::Dead);
     opened(&mut prompt, &file, &locked, Asked::Copy(&dir)).unwrap();
-    assert!(
-        prompt.said()[0].ends_with("swoosh root lock touch-id /Volumes/key/swoosh-root"),
-        "{:?}",
-        prompt.said()
+    assert_eq!(
+        prompt.said()[0],
+        format!(
+            "warning: Touch ID does not open the copy on this Mac now\n  \
+             Check Touch ID & Password for a fingerprint you did not add.\n  \
+             Then set Touch ID again:\n    \
+             swoosh root lock touch-id '{}'",
+            dir.display()
+        )
     );
+    // The scratch dir names its thread, `ThreadId(..)`, so the command quotes it.
+    assert!(dir.to_string_lossy().contains('('), "{}", dir.display());
+}
+
+/// The command that sets a copy's lock again runs as pasted: a path with a space and a `~` is single-quoted,
+/// a plain one stays bare, and one no command can name as printed (a control in it) keeps its escaped
+/// form. Red when a quoted path prints bare, a plain one gains quotes, or an escape is dropped.
+#[test]
+fn a_copys_command_names_its_path_as_a_shell_reads_it() {
+    for (dir, command) in [
+        (
+            "/Users/me/Library/Mobile Documents/com~apple~CloudDocs",
+            "swoosh root lock touch-id '/Users/me/Library/Mobile Documents/com~apple~CloudDocs'",
+        ),
+        ("/Volumes/STICK", "swoosh root lock touch-id /Volumes/STICK"),
+        (
+            "/Volumes/a\u{1b}b",
+            "swoosh root lock touch-id /Volumes/a\\u{1b}b",
+        ),
+    ] {
+        let dir = std::path::Path::new(dir);
+        let dead = super::Lines::of(Asked::Copy(dir), &KeyFile::copy(dir), true).dead();
+        assert_eq!(
+            dead.lines().last(),
+            Some(format!("    {command}").as_str()),
+            "{dead}"
+        );
+    }
 }
 
 /// A lock that cannot be checked now shows no dialog, never reads as dead, and asks the passphrase. Red
@@ -388,7 +679,11 @@ fn an_unchecked_lock_is_never_called_dead() {
     opened(&mut prompt, &file, &locked, Asked::Root).unwrap();
     assert!(prompt.touches().is_empty());
     assert_eq!(prompt.said().len(), 1);
-    assert!(prompt.said()[0].starts_with("Touch ID cannot be checked now"));
+    assert_eq!(
+        prompt.said()[0],
+        "warning: Touch ID cannot be checked now\n  \
+         The screen may be locked, or Touch ID locked out."
+    );
     assert!(!prompt.said()[0].contains("does not open"));
 }
 
@@ -404,7 +699,7 @@ fn over_ssh_no_touch_is_asked_and_the_variable_is_named() {
     assert!(prompt.touches().is_empty());
     assert_eq!(
         prompt.said(),
-        ["Touch ID is not asked over ssh (SSH_TTY is set)."]
+        ["warning: Touch ID is not asked over ssh\n  SSH_TTY is set."]
     );
 }
 
@@ -472,7 +767,8 @@ fn a_touch_id_only_key_refuses_a_cancel() {
     let refused = opened(&mut prompt, &file, &locked, Asked::MachineKey).unwrap_err();
     assert_eq!(
         format!("{refused:#}"),
-        "Touch ID was cancelled; this machine's key was not opened"
+        "Touch ID did not open this machine's key\n  \
+         It was cancelled, or the touch did not match."
     );
     assert_eq!(prompt.events(), 0);
     assert_eq!(prompt.touches().len(), 1);
@@ -487,9 +783,10 @@ fn a_dead_touch_id_only_key_names_the_finger_then_a_new_key() {
     let refused = opened(&mut prompt, &file, &locked, Asked::MachineKey).unwrap_err();
     assert_eq!(
         format!("{refused:#}"),
-        "Touch ID does not open this machine's key on this Mac now.\n\
-         if you added a fingerprint, removing it lets Touch ID open the key again.\n\
-         otherwise, give this machine a new key and join again: swoosh leave --new-key"
+        "Touch ID does not open this machine's key on this Mac now\n  \
+         Removing a fingerprint you added lets Touch ID open this machine's key again.\n  \
+         Otherwise, give this machine a new key and join again:\n    \
+         swoosh leave --new-key"
     );
     assert!(prompt.touches().is_empty());
 }
@@ -503,7 +800,11 @@ fn a_dead_touch_id_only_key_beside_a_root_names_no_command() {
     let refused = opened(&mut prompt, &file, &locked, Asked::MachineKey).unwrap_err();
     let refused = format!("{refused:#}");
     assert!(!refused.contains("swoosh"), "{refused}");
-    assert!(refused.contains("removing it"), "{refused}");
+    assert_eq!(
+        refused,
+        "Touch ID does not open this machine's key on this Mac now\n  \
+         Removing a fingerprint you added lets Touch ID open this machine's key again."
+    );
 }
 
 /// Over ssh, a key with no passphrase refuses and names the variable.
@@ -512,9 +813,11 @@ fn over_ssh_a_touch_id_only_key_refuses_naming_the_variable() {
     let (file, locked) = machine("alone-ssh", &DEVICE_TOUCH_ID_ALONE, false);
     let mut prompt = Counting::refusing().here(TouchHere::OverSsh("SSH_CONNECTION"));
     let refused = opened(&mut prompt, &file, &locked, Asked::MachineKey).unwrap_err();
-    assert!(
-        format!("{refused:#}").contains("(SSH_CONNECTION is set)"),
-        "{refused:#}"
+    assert_eq!(
+        format!("{refused:#}"),
+        "this machine's key opens only with Touch ID, which is not asked over ssh\n  \
+         SSH_CONNECTION is set.\n  \
+         Run this at the Mac's own screen."
     );
 }
 
@@ -524,9 +827,10 @@ fn with_no_terminal_a_touch_id_only_key_refuses() {
     let (file, locked) = machine("alone-no-terminal", &DEVICE_TOUCH_ID_ALONE, false);
     let mut prompt = Counting::refusing().here(TouchHere::NoTerminal);
     let refused = opened(&mut prompt, &file, &locked, Asked::MachineKey).unwrap_err();
-    assert!(
-        format!("{refused:#}").contains("needs a person at a terminal"),
-        "{refused:#}"
+    assert_eq!(
+        format!("{refused:#}"),
+        "Touch ID needs a terminal on this Mac to open this machine's key\n  \
+         Start this from a terminal there."
     );
     assert!(prompt.touches().is_empty());
 }
@@ -539,10 +843,12 @@ fn a_two_lock_machine_key_falls_to_its_passphrase() {
     let mut prompt = Counting::new([PASSPHRASE]).at_this_mac(Health::Dead);
     let key = opened(&mut prompt, &file, &locked, Asked::MachineKey).unwrap();
     assert_eq!(key, locked.public_key());
-    assert!(
-        prompt.said()[0].ends_with("then set Touch ID again: swoosh lock touch-id"),
-        "{:?}",
-        prompt.said()
+    assert_eq!(
+        prompt.said()[0],
+        "warning: Touch ID does not open this machine's key on this Mac now\n  \
+         Check Touch ID & Password for a fingerprint you did not add.\n  \
+         Then set Touch ID again:\n    \
+         swoosh lock touch-id"
     );
 }
 
@@ -720,7 +1026,8 @@ fn the_waiting_line_names_the_dialogs_act() {
         || keystore::Passphrase::try_from(zeroize::Zeroizing::new(PASSPHRASE.to_owned())).unwrap();
     let file = KeyFile::machine(&home_at(scratch("waiting-line")));
     let lines = super::Lines::of(Asked::MachineKey, &file, false);
-    let root = super::Lines::of(Asked::Root, &file, true);
+    let root_file = KeyFile::root(&home_at(scratch("waiting-line-root")));
+    let root = super::Lines::of(Asked::Root, &root_file, true);
     let acts = [
         TouchAct::Open,
         TouchAct::Write(keystore::Secret::generate().unwrap()),
@@ -814,6 +1121,33 @@ fn the_use_reasons_name_the_command() {
     );
 }
 
+/// The refusals a touch ends in that are constants, byte for byte, each the ruled words: h13, h16 and h26's
+/// detail. Red when any byte moves.
+#[test]
+fn the_touch_refusal_constants_are_the_ruled_words() {
+    assert_eq!(
+        super::TOUCH_ID_GONE,
+        "this machine's key lost its Touch ID lock while this ran\n  Run this again."
+    );
+    assert_eq!(TIMED_OUT, "Touch ID waited 60 seconds and no touch came");
+    assert_eq!(
+        super::DECLINED,
+        "It was cancelled, or the touch did not match."
+    );
+}
+
+/// A root's lock that does not open here, with no passphrase to set it again by, names the root in h19's
+/// words and no command. Red when it names the key as `the key`, or a command.
+#[test]
+fn a_dead_root_lock_with_no_passphrase_names_the_finger_only() {
+    let (file, _) = root("dead-no-passphrase");
+    assert_eq!(
+        super::Lines::of(Asked::Root, &file, false).dead(),
+        "Touch ID does not open your root on this Mac now\n  \
+         Removing a fingerprint you added lets Touch ID open your root again."
+    );
+}
+
 /// The lines said before a lock act, byte for byte: each is the ruled words, so a constant that drifts from
 /// them goes red here, where the tests that place it would follow it. Red when any byte moves.
 #[test]
@@ -903,7 +1237,7 @@ fn the_lines_before_a_lock_act_are_the_ruled_words() {
         (
             super::SHARED_FINGER,
             "Your root and this machine's key will both open with Touch ID on this Mac.\n\
-             Any program running as you can ask for a touch with any words in the dialog,\n  \
+             Any program running as you can ask for a touch with any words in the dialog,\n\
              so touch it only for a command you just ran."
                 .to_owned(),
         ),

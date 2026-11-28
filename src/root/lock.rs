@@ -104,7 +104,10 @@ pub async fn lock_touch_id(
         let here = prompt.touch_here();
         if here != TouchHere::Here {
             let command = match target.dir {
-                Some(dir) => format!("swoosh root lock touch-id {}", EscapedPath(dir)),
+                Some(dir) => format!(
+                    "swoosh root lock touch-id {}",
+                    crate::escape::command_path(dir)
+                ),
                 None => "swoosh root lock touch-id".to_owned(),
             };
             return Err(RootLockError::Prompt(touch::set_elsewhere(here, &command)));
@@ -123,7 +126,7 @@ pub async fn lock_touch_id(
         // Setting a lock that does not open here again says first to check for a fingerprint nobody added:
         // the new lock opens under every finger enrolled now.
         if holds && prompt.health(&target.locked) == Some(keystore::Health::Dead) {
-            prompt.warn(&lines.before_set_again());
+            prompt.warn(&format!("{}{}", touch::WARNING, lines.before_set_again()));
         }
     }
     let current = target.prove(prompt)?;
@@ -139,7 +142,7 @@ pub async fn lock_touch_id(
         reason: touch::Reason::Change(touch::CHECK_ROOT),
         act: TouchAct::BesidePassphrase { current },
     };
-    touch::changed(prompt.touch(touch), &lines).map_err(prompt_error)?;
+    touch::changed(prompt.touch(touch), &lines, touch::Act::Add).map_err(prompt_error)?;
     Ok((target.relocked(), TouchIdChange::Added))
 }
 

@@ -10,8 +10,10 @@ use super::{Shape, WIDTH};
 /// Names that keep their own case after `error:` or `warning:`.
 const NAMES: &[&str] = &["Touch ID"];
 
-/// A token this long is a whole key, an invite or a link: a command holding one may run past 80.
-const WHOLE_KEY: usize = 56;
+/// A word this long cannot be wrapped and still be pasted whole: a key, an invite, a link, a path. A command
+/// holding one may run past 80, since a command split across lines breaks its copy and paste. A quoted span
+/// is one word, spaces and all.
+const UNBREAKABLE: usize = 40;
 
 /// Which rule a line broke: every rule but [`Rule::Width`] is the case-and-period predicate's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -152,15 +154,58 @@ fn width(lines: &[(Shape, &str)]) -> Result<(), Breach> {
         }
         let body = line.trim();
         let alone = !body.contains(char::is_whitespace);
-        let holds_key = (body.starts_with("swoosh ") || body.starts_with("--"))
-            && body
-                .split_whitespace()
-                .any(|word| word.chars().count() >= WHOLE_KEY);
-        if !alone && !holds_key {
+        let unbreakable = (body.starts_with("swoosh ") || body.starts_with("--"))
+            && words(body)
+                .into_iter()
+                .any(|word| word.chars().count() >= UNBREAKABLE);
+        if !alone && !unbreakable {
             return breach(Rule::Width, line);
         }
     }
     Ok(())
+}
+
+/// A command's words as a shell splits them, each as written: at whitespace outside quotes, where a `\`
+/// takes the next character into the word, a `'...'` span is one piece with nothing special inside it, and
+/// a `"..."` span one piece where a `\` takes the next character. Pieces with no whitespace between them
+/// are one word, so the `'\''` a quoted path uses for its own quote joins its parts. A quote left open is
+/// no span: the whole line then splits at whitespace, so it is never let run long on a quote.
+fn words(command: &str) -> Vec<&str> {
+    #[derive(Clone, Copy, PartialEq)]
+    enum In {
+        Bare,
+        Single,
+        Double,
+    }
+    let mut words = Vec::new();
+    let mut at = In::Bare;
+    let mut start = None;
+    let mut letters = command.char_indices();
+    while let Some((index, letter)) = letters.next() {
+        if at == In::Bare && letter.is_whitespace() {
+            if let Some(from) = start.take() {
+                words.push(&command[from..index]);
+            }
+            continue;
+        }
+        start.get_or_insert(index);
+        match (at, letter) {
+            (In::Bare | In::Double, '\\') => {
+                letters.next();
+            }
+            (In::Bare, '\'') => at = In::Single,
+            (In::Bare, '"') => at = In::Double,
+            (In::Single, '\'') | (In::Double, '"') => at = In::Bare,
+            _ => {}
+        }
+    }
+    if at != In::Bare {
+        return command.split_whitespace().collect();
+    }
+    if let Some(from) = start {
+        words.push(&command[from..]);
+    }
+    words
 }
 
 /// Two sentences never share a line: no `. ` before a capital.

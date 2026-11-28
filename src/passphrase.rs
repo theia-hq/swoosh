@@ -103,19 +103,14 @@ impl Asked<'_> {
             Self::MachineKey => "Passphrase for this machine's key: ".to_owned(),
         }
     }
+}
 
-    /// The line after a passphrase that does not open the key, before it is asked again. The refusal after
-    /// the last try is the key file's own ([`Refused`]).
-    fn wrong(self) -> String {
-        match self {
-            Self::Root => "that passphrase does not open your root.".to_owned(),
-            Self::Copy(dir) => format!(
-                "that passphrase does not open the copy in {}.",
-                EscapedPath(dir)
-            ),
-            Self::MachineKey => "that passphrase does not open this machine's key.".to_owned(),
-        }
-    }
+/// The line after a passphrase that does not open its key, before it is asked again, counting the tries
+/// `left`. It names no key, since the prompt above it does, and says the same for a wrong passphrase and a
+/// damaged file. The refusal after the last try is the key file's own ([`Refused`]).
+fn try_again(left: usize) -> String {
+    let tries = if left == 1 { "try" } else { "tries" };
+    format!("That passphrase does not open it ({left} {tries} left).")
 }
 
 /// One round of choosing: a passphrase, or why the round refused it. A refused round changed nothing.
@@ -153,7 +148,7 @@ pub trait Prompt {
         eyre::bail!("nobody is at a terminal to answer")
     }
 
-    /// Warn the person: a notice before a write, or why a lock was passed over. Warnings ride stderr, as
+    /// Warn the person: a notice before a write, or a fact no ask follows. Warnings ride stderr, as
     /// every other warning the binary prints does, so a capture of the command keeps them; a line that
     /// attends an ask stays with [`say`](Self::say). The default says it where they type, so a prompt with
     /// no stderr of its own loses nothing.
@@ -205,7 +200,7 @@ pub fn unlock<T>(
         match open(&passphrase) {
             Ok(opened) => return Ok((opened, passphrase)),
             Err(refused) if matches!(refused.kind(), Kind::Unlock(_)) && tried < TRIES => {
-                prompt.say(&asked.wrong());
+                prompt.say(&try_again(TRIES - tried));
                 tried += 1;
             }
             // The last try's refusal is the key file's, one byte string for a wrong passphrase and a damaged
@@ -313,16 +308,11 @@ impl Prompt for Terminal {
 
     /// A Mac's own session at a terminal, with no ssh session in the environment.
     fn touch_here(&self) -> TouchHere {
-        if !cfg!(target_os = "macos") {
-            return TouchHere::NoEnclave;
-        }
-        if !self.terminal() {
-            return TouchHere::NoTerminal;
-        }
-        match crate::touch::over_ssh(|name| std::env::var_os(name)) {
-            Some(variable) => TouchHere::OverSsh(variable),
-            None => TouchHere::Here,
-        }
+        TouchHere::of(
+            cfg!(target_os = "macos"),
+            crate::touch::over_ssh(|name| std::env::var_os(name)),
+            || self.terminal(),
+        )
     }
 
     /// The enclave's own answer, on a build that has one. Elsewhere every `touch-id` lock reads dead,

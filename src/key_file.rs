@@ -32,8 +32,8 @@ pub enum Whose {
 }
 
 impl Whose {
-    /// The key, as a refusal names it.
-    const fn key(&self) -> &'static str {
+    /// The key, as a refusal names it, and every line said of the file's touch.
+    pub(crate) const fn key(&self) -> &'static str {
         match self {
             Self::Machine => "this machine's key",
             Self::Root => "your root",
@@ -441,6 +441,29 @@ impl Refused {
         }
     }
 
+    /// Whether this is Touch ID's own failure, the enclave's, rather than the file's: the one refusal a
+    /// touch's act gives before it reaches the file, as the key store answers it ahead of the rename that
+    /// publishes a change.
+    pub(crate) const fn touch_failed(&self) -> bool {
+        matches!(&self.0.cause, Cause::Store(keystore::Error::TouchId { .. }))
+    }
+
+    /// A lock change that [`touch_failed`](Self::touch_failed): nothing was written, so it says so. `adding`
+    /// names the touch the new lock asked for, else the touch that opens a lock the file already has. `None`
+    /// for every other refusal, which keeps its own words.
+    pub(crate) fn touch_unchanged(&self, adding: bool) -> Option<String> {
+        if !self.touch_failed() {
+            return None;
+        }
+        let key = self.0.whose.key();
+        let head = if adding {
+            format!("Touch ID could not add a lock to {key}")
+        } else {
+            format!("Touch ID could not open {key}")
+        };
+        Some(format!("{head}{}\n  Nothing was changed.", CopyRow(self)))
+    }
+
     /// The words of the `failure` row said beside a written result: [`unsynced`](Self::unsynced)'s where
     /// the write landed, else the refusal's [`head`](Self::head).
     pub fn failure(&self) -> String {
@@ -484,6 +507,15 @@ impl Refused {
     }
 }
 
+/// A refusal's `copy` row alone, for lines built outside its own [`Display`](fmt::Display).
+struct CopyRow<'a>(&'a Refused);
+
+impl fmt::Display for CopyRow<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.copy_row(f)
+    }
+}
+
 /// The lines a person reads: a head with no `error:` (the caller prefixes it), then rows and details.
 impl fmt::Display for Refused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -518,7 +550,7 @@ impl fmt::Display for Refused {
                 self.file_row(f)?;
                 // A command a person pastes runs as printed, or is not printed: one cut to fit its line
                 // would not run. Without one, the screen still says what to do.
-                match chmod_operand(&self.0.path) {
+                match crate::escape::shell_operand(&self.0.path) {
                     Some(operand) if columns(&operand) <= room(CHMOD.len()) => {
                         write!(f, "\n\nTo fix it:\n{CHMOD}{operand}")
                     }
@@ -663,32 +695,6 @@ const ROW_ROOM: usize = LINE_WIDTH - "  file   ".len() - 1;
 /// write is, so a path of wide glyphs cannot wrap onto a line of its own.
 fn path_cell(path: &Path) -> String {
     peer_cell(&path.to_string_lossy(), ROW_ROOM)
-}
-
-/// `path` as `chmod`'s operand, so the command runs as printed: bare where it starts with `/` or `.` and
-/// holds only characters no shell reads specially; else single-quoted, a `'` in it written `'\''`, so a
-/// `~` anywhere (zsh's `extendedglob` reads one mid-word), or a leading `=` or `-`, is never expanded or
-/// read as an option. `None` where the path is not text or
-/// holds a character the escaper writes as an escape (a control, one that hides or reorders text): the
-/// row prints it escaped, and a command that would not run as printed is not printed. A quote or a
-/// backslash, which the escaper also escapes, is plain text inside single quotes.
-fn chmod_operand(path: &Path) -> Option<String> {
-    let text = path.to_str()?;
-    let plain = |c: char| {
-        matches!(c, '\'' | '"' | '\\')
-            || (!crate::escape::BLANK_LETTERS.contains(&c) && c.escape_debug().eq([c]))
-    };
-    if !text.chars().all(plain) {
-        return None;
-    }
-    let bare = text.starts_with(['/', '.'])
-        && text
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "_./:@%+=,-".contains(c));
-    if bare {
-        return Some(text.to_owned());
-    }
-    Some(format!("'{}'", text.replace('\'', r"'\''")))
 }
 
 #[cfg(test)]
