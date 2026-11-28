@@ -1,9 +1,10 @@
 //! `touch-id`: opening a key file with a finger on this Mac's sensor.
 //!
 //! A key file with a `touch-id` lock opens with a touch where one may be asked for, and otherwise with its
-//! passphrase. Whether one may be asked is decided before any dialog, in this order: a terminal (a service
-//! manager and a pipe have none), then no ssh session, then the enclave's own answer read with no dialog
-//! ([`Health`]). Only a lock that reads live is touched, so a lock that does not open here shows no dialog.
+//! passphrase. Whether one may be asked is decided before any dialog, in this order: no ssh session (one
+//! with no terminal is still an ssh session, and adding a terminal there would not make a touch askable),
+//! then a terminal (a service manager and a pipe have none), then the enclave's own answer read with no
+//! dialog ([`Health`]). Only a lock that reads live is touched, so a lock that does not open here shows no dialog.
 //!
 //! What follows a touch that is not asked, or does not open, turns on one fact, read from the file's own lock
 //! list: whether it holds a passphrase lock. A file that does opens with it; a file that does not is refused,
@@ -24,9 +25,8 @@ use std::sync::OnceLock;
 
 use keystore::{Health, Locked, Method, NewLock, Passphrase, Protection, Unlock};
 
-use crate::escape::{Escaped, EscapedPath};
-// Named `Whose` in the dead-lock lines below; `key_file::Whose` is not imported here.
-use crate::identity::KeyFor as Whose;
+use crate::escape::{Escaped, command_path};
+use crate::identity::KeyFor;
 use crate::key_file::{KeyFile, Kind, Refused};
 use crate::passphrase::{Asked, Prompt};
 
@@ -183,15 +183,16 @@ pub const ROOT_BESIDE_PASSPHRASE: &str = concat!(
 );
 
 /// Said when your root and this machine's key come to open with `touch-id` both: a dialog shows whatever
-/// words its asker gives, so it cannot tell the two apart for the person.
+/// words its asker gives, so it cannot tell the two apart for the person. One block, its second sentence
+/// wrapped at the same indent, so it reads as one sentence.
 pub const SHARED_FINGER: &str = "Your root and this machine's key will both open with Touch ID on this Mac.\n\
-     Any program running as you can ask for a touch with any words in the dialog,\n  \
+     Any program running as you can ask for a touch with any words in the dialog,\n\
      so touch it only for a command you just ran.";
 
 /// The refusal of a change by touch on a key file with no `touch-id` lock left to open it: it changed since
 /// it was read.
 pub const TOUCH_ID_GONE: &str =
-    "this machine's key lost its Touch ID lock while this ran; run this again.";
+    "this machine's key lost its Touch ID lock while this ran\n  Run this again.";
 
 /// The refusal of setting `touch-id` anywhere but at this Mac's own screen, naming `command` to run there.
 pub fn set_elsewhere(here: TouchHere, command: &str) -> String {
@@ -205,20 +206,33 @@ pub fn set_elsewhere(here: TouchHere, command: &str) -> String {
     }
 }
 
-/// A change a touch was asked for, as its end: done, or the refusal. A cancel or a lock that does not open
-/// changed nothing, since every act is one call into the key store, which fails at its touch before it
-/// writes.
+/// A change `act` a touch was asked for, as its end: done, or the refusal. A cancel, a lock that does not
+/// open and the enclave's own failure changed nothing, since every act is one call into the key store, which
+/// fails at its touch before it writes. Any other failure keeps its own words, which say no more than is
+/// known of the file.
 ///
 /// # Errors
 ///
 /// Anything but [`Touched::Opened`].
-pub(crate) fn changed(touched: Touched, lines: &Lines<'_>) -> eyre::Result<()> {
+pub(crate) fn changed(touched: Touched, lines: &Lines<'_>, act: Act) -> eyre::Result<()> {
     match touched {
         Touched::Opened(_) => Ok(()),
         Touched::Declined | Touched::NotHere => {
-            eyre::bail!("Touch ID did not open {}; nothing changed", lines.key())
+            eyre::bail!(
+                "Touch ID did not open {}\n  Nothing was changed.",
+                lines.key()
+            )
         }
-        Touched::Failed(why) => Err(eyre::eyre!("{}", lines.failed(&why))),
+        Touched::Failed(why) => {
+            let adding = matches!(act, Act::Make | Act::Add);
+            match why
+                .downcast_ref::<Refused>()
+                .and_then(|refused| refused.touch_unchanged(adding))
+            {
+                Some(line) => eyre::bail!("{line}"),
+                None => Err(eyre::eyre!("{}", lines.failed(&why))),
+            }
+        }
         Touched::TimedOut => eyre::bail!("{TIMED_OUT}"),
     }
 }
@@ -230,10 +244,14 @@ pub(crate) fn changed(touched: Touched, lines: &Lines<'_>) -> eyre::Result<()> {
 /// # Errors
 ///
 /// As [`changed`], for every other end.
-pub(crate) fn landed(touched: Touched, lines: &Lines<'_>) -> eyre::Result<Option<String>> {
+pub(crate) fn landed(
+    touched: Touched,
+    lines: &Lines<'_>,
+    act: Act,
+) -> eyre::Result<Option<String>> {
     match touched {
         Touched::Failed(why) if unsynced(&why) => Ok(Some(failure(&why))),
-        other => changed(other, lines).map(|()| None),
+        other => changed(other, lines, act).map(|()| None),
     }
 }
 
@@ -270,6 +288,25 @@ pub enum TouchHere {
     /// An ssh session, named by the variable that said so, so a person at the Mac whose shell carries a
     /// stale one can see why the touch was skipped.
     OverSsh(&'static str),
+}
+
+impl TouchHere {
+    /// Whether a touch may be asked, from what the caller read: a build with an `enclave`, the ssh variable
+    /// set where one is, and whether this process has a `terminal`, read only when the two before it allow a
+    /// touch. An ssh session is named before a missing terminal: ssh with no terminal is still ssh, and the
+    /// terminal a person would add there (`-t`) would only meet the ssh refusal.
+    pub fn of(enclave: bool, ssh: Option<&'static str>, terminal: impl FnOnce() -> bool) -> Self {
+        if !enclave {
+            return Self::NoEnclave;
+        }
+        if let Some(variable) = ssh {
+            return Self::OverSsh(variable);
+        }
+        if !terminal() {
+            return Self::NoTerminal;
+        }
+        Self::Here
+    }
 }
 
 /// The first of [`SSH_VARIABLES`] that `variable` finds set and not empty. Pure over the lookup, so the
@@ -516,30 +553,25 @@ pub(crate) enum Route {
     Refuse(String),
 }
 
-/// A line said on the way to the passphrase: one that goes with the ask, or a warning, which rides stderr
-/// ([`Prompt::warn`]).
+/// The prefix of a line said where the command goes on: a refusal that ends it takes `error: ` from `main`
+/// instead. One spelling, so a head said both ways never drifts between them.
+pub const WARNING: &str = "warning: ";
+
+/// Why the passphrase is asked rather than a touch: a head and its details, the head unprefixed. Said with
+/// the ask, where the person types ([`Prompt::say`]), as a warning; a refusal that ends the command instead
+/// takes the same lines as its `error:`.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Aside {
-    /// Why the passphrase is asked rather than a touch.
-    Say(String),
-    /// A lock that does not open on this Mac now.
-    Warn(String),
-}
+pub(crate) struct Aside(String);
 
 impl Aside {
-    /// Tell it to the person, on its own channel.
+    /// Tell it to the person, where the passphrase is asked next, as a warning.
     pub(crate) fn tell(&self, prompt: &mut impl Prompt) {
-        match self {
-            Self::Say(line) => prompt.say(line),
-            Self::Warn(line) => prompt.warn(line),
-        }
+        prompt.say(&format!("{WARNING}{}", self.0));
     }
 
-    /// The line, for a refusal that ends the command instead.
+    /// The lines, for a refusal that ends the command instead, unprefixed.
     pub(crate) fn into_line(self) -> String {
-        match self {
-            Self::Say(line) | Self::Warn(line) => line,
-        }
+        self.0
     }
 }
 
@@ -570,14 +602,14 @@ pub(crate) fn route(
         TouchHere::NoEnclave => skip(None, lines.no_enclave()),
         TouchHere::NoTerminal => skip(None, lines.no_terminal()),
         TouchHere::OverSsh(variable) => skip(
-            Some(Aside::Say(lines.over_ssh(variable))),
+            Some(Aside(lines.over_ssh(variable))),
             lines.over_ssh(variable),
         ),
         TouchHere::Here => match prompt.health(locked) {
             Some(Health::Live) => Route::Touch,
-            Some(Health::Dead) => skip(Some(Aside::Warn(lines.warning())), lines.dead()),
+            Some(Health::Dead) => skip(Some(Aside(lines.dead())), lines.dead()),
             Some(Health::Unchecked) | None => {
-                skip(Some(Aside::Say(lines.unchecked())), lines.unchecked())
+                skip(Some(Aside(lines.unchecked())), lines.unchecked())
             }
         },
     }
@@ -622,14 +654,14 @@ pub fn open(
                     return Ok(secret);
                 }
                 Touched::Opened(Some(_)) => eyre::bail!("{}", lines.replaced()),
-                Touched::Opened(None) => Some(Aside::Say(
-                    lines.failed(&eyre::eyre!("the touch opened no key")),
-                )),
+                Touched::Opened(None) => {
+                    Some(Aside(lines.failed(&eyre::eyre!("the touch opened no key"))))
+                }
                 Touched::TimedOut => eyre::bail!("{TIMED_OUT}"),
                 // A cancel is its own answer: the prompt that follows says the rest.
                 Touched::Declined => None,
-                Touched::NotHere => Some(Aside::Warn(lines.warning())),
-                Touched::Failed(why) => Some(Aside::Say(lines.failed(&why))),
+                Touched::NotHere => Some(Aside(lines.dead())),
+                Touched::Failed(why) => Some(Aside(lines.failed(&why))),
             };
             if !lines.passphrase {
                 eyre::bail!(
@@ -660,11 +692,18 @@ pub fn holds_passphrase(locked: &Locked) -> bool {
 /// so the caller says what is left.
 pub const TIMED_OUT: &str = "Touch ID waited 60 seconds and no touch came";
 
+/// Why a touch was declined: the enclave answers a cancel, a touch that did not match and a system cancel
+/// alike, so the line names both a person could have done.
+pub const DECLINED: &str = "It was cancelled, or the touch did not match.";
+
 /// The lines a touch on one key file says, in the words of whose key it is.
 #[derive(Debug, Clone, Copy)]
 pub struct Lines<'a> {
     asked: Asked<'a>,
-    whose: Whose,
+    /// The key, as the file's own refusals name it.
+    key: &'static str,
+    /// Whose key it is, and whether a root is kept beside it: what a lock that does not open can mend.
+    key_for: KeyFor,
     /// Whether the file holds a passphrase lock.
     passphrase: bool,
 }
@@ -673,24 +712,22 @@ impl<'a> Lines<'a> {
     pub fn of(asked: Asked<'a>, file: &KeyFile, passphrase: bool) -> Self {
         Self {
             asked,
-            whose: Whose::of(file),
+            key: file.whose().key(),
+            key_for: KeyFor::of(file),
             passphrase,
         }
     }
 
-    /// The key, as a person knows it.
+    /// The key, as a person knows it: in the words of whose file it is, so a copy is never called your root.
     const fn key(&self) -> &'static str {
-        match self.asked {
-            Asked::Root | Asked::Copy(_) => "your root",
-            Asked::MachineKey => "this machine's key",
-        }
+        self.key
     }
 
     /// The command that sets the `touch-id` lock again on this key.
     fn again(&self) -> String {
         match self.asked {
             Asked::Root => "swoosh root lock touch-id".to_owned(),
-            Asked::Copy(dir) => format!("swoosh root lock touch-id {}", EscapedPath(dir)),
+            Asked::Copy(dir) => format!("swoosh root lock touch-id {}", command_path(dir)),
             Asked::MachineKey => "swoosh lock touch-id".to_owned(),
         }
     }
@@ -713,42 +750,40 @@ impl<'a> Lines<'a> {
     /// machine key with no other lock cannot be set again: removing an added finger is the step that loses
     /// nothing, then a new key, which `leave` gives only where no root is kept.
     ///
-    /// Several lines, one message: a caller that prefixes it (`warning: `, or `error: ` from `main`) prefixes
-    /// the first line only.
+    /// A head and its details, the head with no prefix and no period: the caller prefixes it ([`WARNING`],
+    /// or `error: ` from `main`), and never a detail.
     pub fn dead(&self) -> String {
         let key = self.key();
         if self.passphrase {
             return format!(
-                "Touch ID does not open {key} on this Mac now.\n\
-                 check Touch ID & Password for a fingerprint you did not add, then set Touch ID again: {}",
+                "Touch ID does not open {key} on this Mac now\n  \
+                 Check Touch ID & Password for a fingerprint you did not add.\n  \
+                 Then set Touch ID again:\n    \
+                 {}",
                 self.again()
             );
         }
-        match self.whose {
-            Whose::Machine => "Touch ID does not open this machine's key on this Mac now.\n\
-                 if you added a fingerprint, removing it lets Touch ID open the key again.\n\
-                 otherwise, give this machine a new key and join again: swoosh leave --new-key"
+        match self.key_for {
+            KeyFor::Machine => "Touch ID does not open this machine's key on this Mac now\n  \
+                 Removing a fingerprint you added lets Touch ID open this machine's key again.\n  \
+                 Otherwise, give this machine a new key and join again:\n    \
+                 swoosh leave --new-key"
                 .to_owned(),
-            Whose::MachineKeepingRoot | Whose::Root => format!(
-                "Touch ID does not open {key} on this Mac now.\n\
-                 if you added a fingerprint, removing it lets Touch ID open the key again."
+            KeyFor::MachineKeepingRoot | KeyFor::Root => format!(
+                "Touch ID does not open {key} on this Mac now\n  \
+                 Removing a fingerprint you added lets Touch ID open {key} again."
             ),
         }
     }
 
-    /// [`dead`](Self::dead), warned of at use on the way to the passphrase, where naming the command that sets
-    /// it again is the fix.
-    pub fn warning(&self) -> String {
-        format!("warning: {}", self.dead())
-    }
-
     /// Warned of before a lock that does not open here is set again, by the command already running: so it
-    /// names no command, and says what the new lock will open with while there is still time to stop.
+    /// names no command, and says what the new lock will open with while there is still time to stop. A
+    /// head with no prefix, as [`dead`](Self::dead)'s; the caller prefixes [`WARNING`].
     pub fn before_set_again(&self) -> String {
         format!(
-            "warning: Touch ID does not open {} on this Mac now.\n\
-             the new lock will open with every fingerprint now in Touch ID & Password; if one is not yours, \
-             press ctrl-c and remove it first.",
+            "Touch ID does not open {} on this Mac now\n  \
+             The new lock will open with every fingerprint now in Touch ID & Password.\n  \
+             If one is not yours, press ctrl-c and remove it first.",
             self.key()
         )
     }
@@ -758,40 +793,44 @@ impl<'a> Lines<'a> {
     /// vetted.
     pub(crate) fn replaced(&self) -> String {
         format!(
-            "the file holding {} was replaced while this ran; run this again.",
+            "the file holding {} was replaced while this ran\n  Run this again.",
             self.key()
         )
     }
 
     /// The enclave could not say, with no dialog, whether the lock opens: a locked screen, a closed lid, a
-    /// lockout. Never read as dead.
+    /// lockout. Never read as dead. A head with no prefix, as [`dead`](Self::dead)'s.
     pub(crate) fn unchecked(&self) -> String {
         if self.passphrase {
-            return "Touch ID cannot be checked now (the screen may be locked, or Touch ID locked out)."
+            return "Touch ID cannot be checked now\n  \
+                    The screen may be locked, or Touch ID locked out."
                 .to_owned();
         }
         format!(
-            "Touch ID cannot be checked now (the screen may be locked, or Touch ID locked out), and {} has \
-             no other lock; unlock this Mac and run this again",
+            "Touch ID cannot be checked now, and {} has no other lock\n  \
+             The screen may be locked, or Touch ID locked out.\n  \
+             Unlock this Mac and run this again.",
             self.key()
         )
     }
 
+    /// A head with no prefix, as [`dead`](Self::dead)'s.
     fn over_ssh(&self, variable: &str) -> String {
         if self.passphrase {
-            return format!("Touch ID is not asked over ssh ({variable} is set).");
+            return format!("Touch ID is not asked over ssh\n  {variable} is set.");
         }
         format!(
-            "{} opens only with Touch ID, which is not asked over ssh ({variable} is set); run this at the \
-             Mac's own screen",
+            "{} opens only with Touch ID, which is not asked over ssh\n  \
+             {variable} is set.\n  \
+             Run this at the Mac's own screen.",
             self.key()
         )
     }
 
     fn no_terminal(&self) -> String {
         format!(
-            "{} opens with Touch ID, which needs a person at a terminal on this Mac; start this from a \
-             terminal there",
+            "Touch ID needs a terminal on this Mac to open {}\n  \
+             Start this from a terminal there.",
             self.key()
         )
     }
@@ -803,9 +842,10 @@ impl<'a> Lines<'a> {
         )
     }
 
-    /// The touch was cancelled, on a file with no passphrase to fall to.
+    /// The touch was declined, on a file with no passphrase to fall to: a cancel, a touch that did not
+    /// match and a system cancel are one answer.
     fn declined(&self) -> String {
-        format!("Touch ID was cancelled; {} was not opened", self.key())
+        format!("Touch ID did not open {}\n  {DECLINED}", self.key())
     }
 
     /// A touch that failed: a refusal of the key file in its own words, since only a failure of the touch

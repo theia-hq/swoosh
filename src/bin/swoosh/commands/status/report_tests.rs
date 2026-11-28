@@ -130,7 +130,7 @@ async fn status(home: &Home) -> String {
 /// and holds each of these to breaking exactly its rule, so a change to one goes red here: fixed, it no
 /// longer breaks, and reworded, it no longer matches. [`every_unheld_line_still_breaks`] fails when one is
 /// no longer printed. The first match wins.
-const UNHELD: [(&str, &str, Rule); 4] = [
+const UNHELD: [(&str, &str, Rule); 3] = [
     // `standing`'s line for a torn root key runs past 80.
     (
         "standing",
@@ -143,12 +143,6 @@ const UNHELD: [(&str, &str, Rule); 4] = [
         "standing",
         "this machine's records disagree (",
         Rule::TwoSentences,
-    ),
-    // `touch`'s line for a dead Touch ID lock beside a passphrase runs past 80.
-    (
-        "touch",
-        "check Touch ID & Password for a fingerprint you did not add, then set Touch ID again: swoosh ",
-        Rule::Width,
     ),
     // A `serve.toml` that cannot be used is named on stderr by its whole path, then why.
     ("serve_toml", "/serve.toml", Rule::Width),
@@ -1415,9 +1409,10 @@ async fn a_dead_touch_id_key_says_how_to_mend_it() {
     let out = status_reading(&home, keystore::Health::Dead).await;
     assert!(
         out.trim_end().ends_with(
-            "Touch ID does not open this machine's key on this Mac now.\n\
-             if you added a fingerprint, removing it lets Touch ID open the key again.\n\
-             otherwise, give this machine a new key and join again: swoosh leave --new-key"
+            "warning: Touch ID does not open this machine's key on this Mac now\n  \
+             Removing a fingerprint you added lets Touch ID open this machine's key again.\n  \
+             Otherwise, give this machine a new key and join again:\n    \
+             swoosh leave --new-key"
         ),
         "{out}"
     );
@@ -1428,32 +1423,35 @@ async fn a_dead_touch_id_key_says_how_to_mend_it() {
 #[tokio::test]
 async fn a_dead_key_lock_still_says_how_to_mend_it() {
     let home = home("key-lock-dead-nag");
-    for (bytes, passphrase, value) in [
+    for (bytes, value, dead) in [
         (
             &swoosh::testkit::touch_id::DEVICE_TOUCH_ID_ALONE[..],
-            false,
             "Touch ID (does not open on this Mac now)",
+            "Touch ID does not open this machine's key on this Mac now\n  \
+             Removing a fingerprint you added lets Touch ID open this machine's key again.\n  \
+             Otherwise, give this machine a new key and join again:\n    \
+             swoosh leave --new-key",
         ),
         (
             &swoosh::testkit::touch_id::DEVICE_PASSPHRASE_AND_TOUCH_ID,
-            true,
             "Touch ID (does not open on this Mac now) or a passphrase",
+            "Touch ID does not open this machine's key on this Mac now\n  \
+             Check Touch ID & Password for a fingerprint you did not add.\n  \
+             Then set Touch ID again:\n    \
+             swoosh lock touch-id",
         ),
     ] {
         overwrite(&home.key(), bytes);
         let out = status_reading(&home, keystore::Health::Dead).await;
-        let dead = swoosh::touch::Lines::of(
-            swoosh::passphrase::Asked::MachineKey,
-            &swoosh::key_file::KeyFile::machine(&home),
-            passphrase,
-        )
-        .dead();
         assert_eq!(
             out.lines().nth(2),
             Some(head_row("lock", value).as_str()),
             "{out}"
         );
-        assert!(out.contains(&format!("\n\n{dead}\n")), "{dead}\n{out}");
+        assert!(
+            out.contains(&format!("\n\nwarning: {dead}\n")),
+            "{dead}\n{out}"
+        );
     }
 }
 
@@ -1503,8 +1501,9 @@ async fn the_root_line_names_touch_id_with_how_it_reads() {
         &swoosh::testkit::touch_id::ROOT_PASSPHRASE_AND_TOUCH_ID,
     );
     let root = TestRoot::seeded(ROOT).node_id();
-    let dead_line = "Touch ID does not open your root on this Mac now.\n\
-                     check Touch ID & Password for a fingerprint you did not add, then set Touch ID again: \
+    let dead_line = "warning: Touch ID does not open your root on this Mac now\n  \
+                     Check Touch ID & Password for a fingerprint you did not add.\n  \
+                     Then set Touch ID again:\n    \
                      swoosh root lock touch-id";
     for (health, locks) in [
         (keystore::Health::Live, "Touch ID or a passphrase"),

@@ -606,7 +606,9 @@ async fn a_declined_touch_after_sealing_says_the_passphrase_stays() {
     let refused = lock_touch_id(&home, &mut prompt).await.unwrap_err();
     assert_eq!(
         format!("{refused:#}"),
-        "Touch ID was cancelled\n  Added a passphrase to this machine's key, which now opens with the passphrase."
+        "Touch ID did not open the new lock\n  \
+         It was cancelled, or the touch did not match.\n  \
+         Added a passphrase to this machine's key, which now opens with the passphrase."
     );
     assert_eq!(locks(&home), [Method::Passphrase]);
     let _ = std::fs::remove_dir_all(&dir);
@@ -681,14 +683,16 @@ async fn lock_touch_id_on_a_touch_id_only_key_that_does_not_open_is_refused() {
     for (health, refusal) in [
         (
             keystore::Health::Dead,
-            "Touch ID does not open this machine's key on this Mac now.\n\
-             if you added a fingerprint, removing it lets Touch ID open the key again.\n\
-             otherwise, give this machine a new key and join again: swoosh leave --new-key",
+            "Touch ID does not open this machine's key on this Mac now\n  \
+             Removing a fingerprint you added lets Touch ID open this machine's key again.\n  \
+             Otherwise, give this machine a new key and join again:\n    \
+             swoosh leave --new-key",
         ),
         (
             keystore::Health::Unchecked,
-            "Touch ID cannot be checked now (the screen may be locked, or Touch ID locked out), and this \
-             machine's key has no other lock; unlock this Mac and run this again",
+            "Touch ID cannot be checked now, and this machine's key has no other lock\n  \
+             The screen may be locked, or Touch ID locked out.\n  \
+             Unlock this Mac and run this again.",
         ),
     ] {
         let mut prompt = Counting::refusing().at_this_mac(health);
@@ -776,8 +780,8 @@ async fn a_failed_touch_after_sealing_says_the_passphrase_stays() {
     let refused = lock_touch_id(&home, &mut prompt).await.unwrap_err();
     assert_eq!(
         format!("{refused:#}"),
-        "Touch ID failed\n  Added a passphrase to this machine's key, which now opens with the passphrase.\n  \
-         the enclave refused"
+        "Touch ID did not open the new lock\n  failure   the enclave refused\n  \
+         Added a passphrase to this machine's key, which now opens with the passphrase."
     );
     assert_eq!(locks(&home), [Method::Passphrase]);
     let _ = std::fs::remove_dir_all(&dir);
@@ -961,9 +965,9 @@ async fn setting_a_dead_touch_id_again_says_to_check_touch_id_first() {
         prompt.warned(),
         [
             crate::touch::CHANGES_TOUCH_ID.to_owned(),
-            "warning: Touch ID does not open this machine's key on this Mac now.\n\
-             the new lock will open with every fingerprint now in Touch ID & Password; if one is not yours, \
-             press ctrl-c and remove it first."
+            "warning: Touch ID does not open this machine's key on this Mac now\n  \
+             The new lock will open with every fingerprint now in Touch ID & Password.\n  \
+             If one is not yours, press ctrl-c and remove it first."
                 .to_owned(),
             String::new(),
             String::new(),
@@ -1494,30 +1498,44 @@ async fn each_cell_has_its_own_outcome() {
     );
 }
 
-/// How each end of a touch that did not land reads as a head, with the failure's own chain where it has one.
-const MISSES: [(&str, &str); 4] = [
-    ("declined", "Touch ID was cancelled"),
+/// How each end of a touch that did not land reads as a head: the enclave's own failure as the key store
+/// answers it, and a failure that is not the key store's, with its own row.
+const MISSES: [(&str, &str); 5] = [
+    ("declined", "Touch ID did not open the new lock"),
     ("not here", "Touch ID did not open the new lock on this Mac"),
-    ("failed", "Touch ID failed"),
+    ("failed", "Touch ID could not open the new lock"),
+    ("failed elsewhere", "Touch ID did not open the new lock"),
     ("timed out", crate::touch::TIMED_OUT),
 ];
 
-/// The touch end each of [`MISSES`] names.
-fn miss(tag: &str) -> Touched {
+/// The touch end each of [`MISSES`] names, on this machine's key in `home`. The enclave's failure is the key
+/// file's refusal, as the key store answers it, so it reaches the line the product's way.
+fn miss(tag: &str, home: &Home) -> Touched {
     match tag {
         "declined" => Touched::Declined,
         "not here" => Touched::NotHere,
-        "failed" => Touched::Failed(eyre::eyre!("the enclave refused")),
+        "failed" => Touched::from(Err(crate::key_file::KeyFile::machine(home).refuse(
+            keystore::Error::TouchId {
+                path: std::path::PathBuf::from("/elsewhere/key"),
+                source: keystore::TouchIdError::Enclave(keystore::EnclaveError::new(
+                    std::io::Error::other("the enclave refused"),
+                )),
+            },
+        ))),
+        "failed elsewhere" => Touched::Failed(eyre::eyre!("the enclave refused")),
         _ => Touched::TimedOut,
     }
 }
 
-/// The refusal for `tag`'s miss: its head, then `detail`, then a failure's chain on its own line.
+/// The refusal for `tag`'s miss: its head, then why a decline did not open it, or a failure that is not the
+/// key store's on its own row, then `detail`, last.
 fn refusal(tag: &str, head: &str, detail: &str) -> String {
-    if tag == "failed" {
-        format!("{head}\n  {detail}\n  the enclave refused")
-    } else {
-        format!("{head}\n  {detail}")
+    match tag {
+        "failed elsewhere" => format!("{head}\n  failure   the enclave refused\n  {detail}"),
+        "declined" => {
+            format!("{head}\n  It was cancelled, or the touch did not match.\n  {detail}")
+        }
+        _ => format!("{head}\n  {detail}"),
     }
 }
 
@@ -1530,7 +1548,7 @@ async fn a_missed_make_says_no_key_was_made() {
         let (home, dir) = home(&format!("missed-make-{tag}"));
         let mut prompt = Counting::new([])
             .at_this_mac(keystore::Health::Live)
-            .touching([miss(tag)]);
+            .touching([miss(tag, &home)]);
         let refused = lock_touch_id(&home, &mut prompt).await.unwrap_err();
         let printed = format!("{refused:#}");
         assert_eq!(printed, refusal(tag, head, super::MADE_NO_KEY), "{tag}");
@@ -1542,6 +1560,66 @@ async fn a_missed_make_says_no_key_was_made() {
         assert!(!home.key().exists(), "{tag}: no key");
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+/// A make whose touch ended in a refusal of the key file, not of the touch, says that refusal in its own
+/// words, then that this command made no key: Touch ID is named only where the touch itself failed. Red
+/// when a refusal of the file reads as the touch's, or loses the fact.
+#[tokio::test]
+async fn a_make_refused_by_its_key_file_says_the_files_words() {
+    let (home, dir) = home("missed-make-refused");
+    let file = crate::key_file::KeyFile::machine(&home);
+    let refused = Touched::from(Err(file.refuse(keystore::Error::Io {
+        path: std::path::PathBuf::from("/elsewhere/key"),
+        source: std::io::Error::other("the disk went away"),
+    })));
+    assert!(matches!(refused, Touched::Failed(_)), "{refused:?}");
+    let mut prompt = Counting::new([])
+        .at_this_mac(keystore::Health::Live)
+        .touching([refused]);
+    let printed = format!("{:#}", lock_touch_id(&home, &mut prompt).await.unwrap_err());
+    assert_eq!(
+        printed,
+        format!(
+            "could not access this machine's key file\n  file   {}\n  {}",
+            crate::escape::peer_cell(
+                &file.path().to_string_lossy(),
+                crate::escape::room("  file   ".len())
+            ),
+            super::MADE_NO_KEY
+        )
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A make refused by a key file that gives other users access says the refusal's head and rows, then that
+/// this command made no key, then the fix, last, after its blank line. Red when the fact lands after the fix
+/// or the fix moves off the refusal's words.
+#[tokio::test]
+async fn a_make_refused_with_a_fix_keeps_the_fix_last() {
+    let (home, dir) = home("missed-make-loose");
+    // Refused at a short path, so its fix fits and prints: the refusal is built by hand, and only its words
+    // reach the line.
+    let short = crate::key_file::KeyFile::machine(
+        &Home::resolve(Some(PathBuf::from("/h"))).expect("a home"),
+    );
+    let loose = short.refuse(keystore::Error::Permissive {
+        path: PathBuf::from("/elsewhere/key"),
+        mode: 0o644,
+    });
+    let mut prompt = Counting::new([])
+        .at_this_mac(keystore::Health::Live)
+        .touching([Touched::from(Err(loose))]);
+    let printed = format!("{:#}", lock_touch_id(&home, &mut prompt).await.unwrap_err());
+    assert_eq!(
+        printed,
+        "this machine's key file gives other users access\n  \
+         file   /h/machine/key\n  \
+         This command made no key.\n\n\
+         To fix it:\n  \
+         chmod 600 -- /h/machine/key"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A make whose touch did not land is `Made` only over a file holding the key this run drew, under the Touch
@@ -1606,7 +1684,7 @@ async fn a_make_is_made_only_over_this_runs_key() {
             let (home, dir) = home(&format!("make-over-{what}-{tag}"));
             let mut prompt = Counting::new([])
                 .at_this_mac(keystore::Health::Live)
-                .touching([miss(tag)])
+                .touching([miss(tag, &home)])
                 .publishing(others);
             let refused = lock_touch_id(&home, &mut prompt).await.unwrap_err();
             assert_eq!(
@@ -1770,7 +1848,7 @@ async fn a_sealed_make_that_times_out_keeps_its_last_line() {
         std::fs::write(first.root_key(), b"a root kept here").expect("a root beside it");
         let mut prompt = Counting::new([LONG])
             .at_this_mac(keystore::Health::Live)
-            .touching([miss(tag)]);
+            .touching([miss(tag, &first)]);
         let refused = lock_touch_id(&first, &mut prompt).await.unwrap_err();
         let key = crate::testkit::stored_key(&crate::key_file::KeyFile::machine(&first));
         assert_eq!(
@@ -1798,7 +1876,7 @@ async fn a_sealed_make_that_times_out_keeps_its_last_line() {
         std::fs::write(home.root_key(), b"a root kept here").expect("a root beside it");
         let mut prompt = Counting::new([LONG])
             .at_this_mac(keystore::Health::Live)
-            .touching([miss(tag)]);
+            .touching([miss(tag, &home)]);
         let refused = lock_touch_id(&home, &mut prompt).await.unwrap_err();
         assert_eq!(
             format!("{refused:#}"),

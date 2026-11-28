@@ -784,7 +784,9 @@ async fn lock_after_a_missed_make_shows_the_made_key() {
     let (refused, _) = lock(&home, &["touch-id"], &mut cancelled).await;
     assert_eq!(
         format!("{:#}", refused.unwrap_err()),
-        "Touch ID was cancelled\n  This command made no key."
+        "Touch ID did not open the new lock\n  \
+         It was cancelled, or the touch did not match.\n  \
+         This command made no key."
     );
     let (result, err) = lock(&home, &["passphrase"], &mut Counting::new([LONG])).await;
     result.unwrap();

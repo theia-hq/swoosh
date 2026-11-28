@@ -831,7 +831,8 @@ async fn set_touch_id(home: &Home, prompt: &mut impl Prompt) -> eyre::Result<Loc
         // added, since the new lock opens under every finger enrolled now.
         Some(Stored::Locked(locked)) => {
             if dead {
-                prompt.warn(&touch::Lines::of(Asked::MachineKey, &file, true).before_set_again());
+                let lines = touch::Lines::of(Asked::MachineKey, &file, true);
+                prompt.warn(&format!("{}{}", touch::WARNING, lines.before_set_again()));
             }
             // A blank line, so the prompts stand apart from what was said before them.
             prompt.warn("");
@@ -845,7 +846,12 @@ async fn set_touch_id(home: &Home, prompt: &mut impl Prompt) -> eyre::Result<Loc
     // keeps the passphrase, so no step offers to take it off.
     let before = Locks::after(&file, prompt)?;
     let root = Root::of(home)?;
-    let failed = touch::landed(set_by_touch(prompt, &lines, &home_lock, &file, act), &lines)?;
+    let adds = act.act();
+    let failed = touch::landed(
+        set_by_touch(prompt, &lines, &home_lock, &file, act),
+        &lines,
+        adds,
+    )?;
     let now = Now::after(&file, prompt);
     drop(home_lock);
     // A blank line, so the result stands apart from the wait.
@@ -973,9 +979,10 @@ impl<'a> ByTouch<'a> {
         act: TouchAct,
     ) -> eyre::Result<Option<String>> {
         let lines = touch::Lines::of(Asked::MachineKey, self.file, false);
-        prompt.say(&lines.waiting(act.act()));
+        let changes = act.act();
+        prompt.say(&lines.waiting(changes));
         let touch = Touch::on_machine_key(self.file.clone(), act);
-        touch::landed(prompt.touch(touch), &lines)
+        touch::landed(prompt.touch(touch), &lines, changes)
     }
 }
 
@@ -1186,21 +1193,39 @@ fn failure(touched: &touch::Touched) -> Option<String> {
     }
 }
 
-/// The refusal for a touch that did not land on a make: its cause as the head, then `detail`, the fact of
-/// what the key was left with, and after a failure its `failure` words, on a line of their own. `None` for a touch
-/// that landed.
+/// The refusal for a touch that did not land on a make: its cause as the head, then for a decline why it did
+/// not open, then `detail`, the fact of what the key was left with, last. A make has no key yet to name, so
+/// the key is the new lock. `None` for a touch that landed.
 fn missed(touched: touch::Touched, detail: &str) -> Option<eyre::Report> {
     let head = match touched {
         touch::Touched::Opened(_) => return None,
-        touch::Touched::Declined => "Touch ID was cancelled",
-        touch::Touched::NotHere => "Touch ID did not open the new lock on this Mac",
-        touch::Touched::TimedOut => touch::TIMED_OUT,
-        // The failure's `failure` row words on their own line after the fact, as the person reads the fact
-        // first.
-        touch::Touched::Failed(why) => {
-            let why = touch::failure(&why);
-            return Some(eyre::eyre!("Touch ID failed\n  {detail}\n  {why}"));
+        // The enclave answers a cancel, a touch that did not match and a system cancel alike, so the head
+        // names no one of them.
+        touch::Touched::Declined => {
+            format!("Touch ID did not open the new lock\n  {}", touch::DECLINED)
         }
+        touch::Touched::NotHere => "Touch ID did not open the new lock on this Mac".to_owned(),
+        touch::Touched::TimedOut => touch::TIMED_OUT.to_owned(),
+        touch::Touched::Failed(why) => match why.downcast_ref::<Refused>() {
+            // The enclave's own text is at `debug`, where the key file's refusal put it.
+            Some(refused) if refused.touch_failed() => {
+                "Touch ID could not open the new lock".to_owned()
+            }
+            // Any other refusal of the write keeps its own words, which name the file. A fix it ends in
+            // (`To fix it:`, after a blank line) stays last, so the fact goes between its rows and it.
+            Some(refused) => {
+                let words = refused.to_string();
+                return Some(match words.split_once("\n\n") {
+                    Some((rows, fix)) => eyre::eyre!("{rows}\n  {detail}\n\n{fix}"),
+                    None => eyre::eyre!("{words}\n  {detail}"),
+                });
+            }
+            // A failure that is not the key store's, escaped, on its own row.
+            None => format!(
+                "Touch ID did not open the new lock\n  failure   {}",
+                crate::escape::Escaped(&format!("{why:#}"))
+            ),
+        },
     };
     Some(eyre::eyre!("{head}\n  {detail}"))
 }

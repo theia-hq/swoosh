@@ -461,6 +461,29 @@ async fn root_lock_touch_id_on_a_copy_names_the_copy() {
     assert_eq!(prompt.touches()[0].file.path(), dir.join("root.key"));
 }
 
+/// Refused over ssh on a copy whose folder holds a space and a `~`, the command to run at the Mac names the
+/// copy single-quoted, so it runs as pasted. Red when the path prints bare.
+#[tokio::test]
+async fn root_lock_touch_id_elsewhere_names_a_copy_quoted() {
+    let home = scratch("root-lock-touch-id-copy-quoted");
+    holds(&home, &[live(OWN, "desk")], Vec::new()).await;
+    let dir = home.dir().with_extension("Mobile Documents~stick");
+    let _ = std::fs::remove_dir_all(&dir);
+    copy(&dir, &records(1, &[live(OWN, "desk")], Vec::new()));
+    let mut prompt =
+        Counting::new([PASS]).here(swoosh::touch::TouchHere::OverSsh("SSH_CONNECTION"));
+    let (result, _) = run(&home, Some(&dir), false, &mut prompt).await;
+    assert_eq!(
+        format!("{:#}", result.unwrap_err()),
+        format!(
+            "Touch ID is set at this Mac's own screen, not over ssh (SSH_CONNECTION is set); run it there: \
+             swoosh root lock touch-id '{}'",
+            dir.display()
+        )
+    );
+    assert_eq!(prompt.events(), 0);
+}
+
 /// Over ssh it is refused before any prompt, and names the variable.
 #[tokio::test]
 async fn root_lock_touch_id_over_ssh_is_refused_before_any_prompt() {
@@ -488,7 +511,7 @@ async fn root_lock_touch_id_declined_changes_nothing() {
     let (result, err) = run(&home, None, false, &mut prompt).await;
     assert_eq!(
         format!("{:#}", result.unwrap_err()),
-        "Touch ID did not open your root; nothing changed"
+        "Touch ID did not open your root\n  Nothing was changed."
     );
     assert!(err.is_empty());
 }
@@ -551,9 +574,9 @@ async fn root_lock_touch_id_over_a_dead_lock_says_to_check_touch_id_first() {
         prompt.warned(),
         [
             swoosh::touch::ROOT_BESIDE_PASSPHRASE,
-            "warning: Touch ID does not open your root on this Mac now.\n\
-             the new lock will open with every fingerprint now in Touch ID & Password; if one is not yours, \
-             press ctrl-c and remove it first."
+            "warning: Touch ID does not open your root on this Mac now\n  \
+             The new lock will open with every fingerprint now in Touch ID & Password.\n  \
+             If one is not yours, press ctrl-c and remove it first."
         ]
     );
 }

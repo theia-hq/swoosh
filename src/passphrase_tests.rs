@@ -114,10 +114,7 @@ fn a_wrong_passphrase_asks_again_up_to_three_times() {
     })
     .expect_err("three wrong passphrases refuse");
     assert_eq!(prompt.events(), TRIES);
-    assert_eq!(
-        prompt.said(),
-        vec!["that passphrase does not open this machine's key."; 2]
-    );
+    assert_eq!(prompt.said(), TRIED);
     assert_eq!(
         refused.to_string(),
         "that passphrase does not open this machine's key\n  \
@@ -131,11 +128,15 @@ fn a_wrong_passphrase_asks_again_up_to_three_times() {
         opener().unlock(&locked, Unlock::Passphrase(passphrase))
     })
     .expect("the third try opens");
-    assert_eq!(
-        prompt.said(),
-        vec!["that passphrase does not open your root."; 2]
-    );
+    assert_eq!(prompt.said(), TRIED);
 }
+
+/// The line after each wrong try but the last, counting what is left: it names no key, since the prompt
+/// above it does.
+const TRIED: [&str; 2] = [
+    "That passphrase does not open it (2 tries left).",
+    "That passphrase does not open it (1 try left).",
+];
 
 /// A round refused for a mismatch or a short passphrase asks both again, naming the reason; three rounds at
 /// most. Red when a mismatch ends the command, or a fourth round is asked.
