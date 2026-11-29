@@ -114,15 +114,56 @@ pub(super) const SPACED_TYPED: &str =
 /// A directory a command prints bare.
 pub(super) const PLAIN: &str = "/Volumes/STICK/swoosh-root";
 
-/// `error` as the composition root prints it: `error: {head}`, then `command` alone on the line under it,
-/// indented two, and that line holding to the screen law. Red when the command shares the head line, loses
-/// its indent, or prints a spaced path a shell splits.
-pub(super) fn refused_with(error: impl Into<eyre::Report>, head: &str, command: &str) {
+/// A directory of 40 scalars, as long as a path the screen law lets a command run past 80 on: held with it, a
+/// line past 80 is one the law would have let through, so each is counted here too.
+pub(super) const FORTY: &str = "/Volumes/STICK/swoosh/root-copy-november";
+
+/// `error` as the composition root prints it: `error: {above}`, then `command` alone on the line under it,
+/// indented four under the detail line that introduces it, and the whole refusal holding to the screen law.
+/// Red when the command shares a line, loses its indent, or prints a spaced path a shell splits.
+pub(super) fn refused_with(error: impl Into<eyre::Report>, above: &str, command: &str) {
     assert!(
-        command.starts_with("  swoosh "),
-        "a command alone, indented two: {command:?}"
+        command.starts_with("    swoosh "),
+        "a command alone, indented four: {command:?}"
     );
     let printed = crate::error_lines(&error.into(), &Vec::new());
-    assert_eq!(printed, format!("error: {head}\n{command}\n"));
-    crate::screen::law::holds(command).unwrap_or_else(|breach| panic!("{breach}"));
+    assert_eq!(printed, format!("error: {above}\n{command}\n"));
+    crate::screen::law::holds(&printed).unwrap_or_else(|breach| panic!("{breach}\n{printed}"));
+}
+
+/// Every line the four leaves print with a copy's directory in it, for a directory of [`FORTY`] scalars,
+/// holds the screen law and fits 80 columns, the commands included: one sentence a line, no line wrapped.
+/// The same-disk refusal is held in this build's form. Red when a line passes 80 or holds two sentences.
+#[test]
+fn every_root_line_with_a_forty_scalar_path_fits_80() {
+    use std::path::Path;
+
+    use swoosh::root::{BackupError, Copied, ForgetError, RestoreError, RootLockError};
+
+    assert_eq!(FORTY.chars().count(), 40);
+    let dir = || FORTY.into();
+    let refusals: [eyre::Report; 8] = [
+        RootLockError::NoCopy { dir: dir() }.into(),
+        RestoreError::NoCopy { dir: dir() }.into(),
+        ForgetError::NoCopy { dir: dir() }.into(),
+        RestoreError::Changed { dir: dir() }.into(),
+        ForgetError::Changed { dir: dir() }.into(),
+        BackupError::NotEmpty { dir: dir() }.into(),
+        ForgetError::Synced { dir: dir() }.into(),
+        ForgetError::SameDisk { dir: dir() }.into(),
+    ];
+    let screens = refusals
+        .iter()
+        .map(|refused| crate::error_lines(refused, &Vec::new()))
+        .chain(
+            [Copied::New, Copied::Replaced]
+                .map(|copied| super::backup::said(Path::new(FORTY), copied)),
+        );
+    for screen in screens {
+        crate::screen::law::holds(&screen).unwrap_or_else(|breach| panic!("{breach}\n{screen}"));
+        for line in screen.lines() {
+            assert!(line.chars().count() <= 80, "past 80: {line:?}\n{screen}");
+        }
+        assert!(screen.contains(FORTY), "the directory, whole: {screen}");
+    }
 }

@@ -4,6 +4,7 @@
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
+use swoosh::escape::path_cell;
 use swoosh::home::Home;
 
 use super::BackupCmd;
@@ -66,14 +67,7 @@ async fn root_backup_writes_root_key_and_devices_only() {
         std::fs::read(dir.join("devices")).unwrap(),
         std::fs::read(home.devices()).unwrap()
     );
-    let shown = dir.display();
-    assert_eq!(
-        err,
-        format!(
-            "copied your root to {shown}. Your root is still on this machine; to take it off:\n  swoosh \
-             root forget {shown}\n"
-        )
-    );
+    assert_eq!(err, copied(&dir));
     assert!(home.root_key().exists(), "the root stays on this machine");
 }
 
@@ -88,11 +82,13 @@ async fn root_backup_refuses_a_directory_that_is_not_empty() {
     std::fs::write(dir.join("notes.txt"), "mine").unwrap();
     let before = snapshot(&dir);
     let (refused, _) = backup(&home, &dir).await;
-    let shown = dir.display();
     assert_eq!(
         format!("{:#}", refused.unwrap_err()),
         format!(
-            "{shown} is not empty; name a new directory:\n  swoosh root backup {shown}/swoosh-root"
+            "that directory is not empty\n  dir    {}\n  Name a new directory:\n    swoosh root backup \
+             {}/swoosh-root",
+            path_cell(&dir),
+            dir.display()
         )
     );
     assert!(snapshot(&dir) == before, "the directory is left as it was");
@@ -202,11 +198,7 @@ async fn root_backup_says_when_it_replaced_a_relocked_key() {
     let home = scratch("backup-relocked");
     holds(&home, &[live(OWN, "desk")], Vec::new()).await;
     let dir = stick(&home);
-    let shown = dir.display();
-    let copied = format!(
-        "copied your root to {shown}. Your root is still on this machine; to take it off:\n  swoosh root \
-         forget {shown}\n"
-    );
+    let copied = copied(&dir);
     let (result, first) = backup(&home, &dir).await;
     result.unwrap();
     assert_eq!(first, copied, "a first backup replaces nothing");
@@ -230,13 +222,25 @@ async fn root_backup_says_when_it_replaced_a_relocked_key() {
     );
 }
 
-/// The line a backup prints after the success line when it replaced the key the copy in `dir` held.
-fn replaced(dir: &Path) -> String {
-    let shown = dir.display();
+/// The lines a backup into `dir` prints: its row as the row cuts it, its command bare, as a scratch path
+/// prints.
+fn copied(dir: &Path) -> String {
     format!(
-        "warning: the copy in {shown} was locked differently or damaged, so it was replaced; it now opens with \
-         your root's passphrase on this machine. If you gave the copy its own passphrase, set it again:\n  swoosh \
-         root lock {shown}\n"
+        "Copied your root.\n  copy   {}\nYour root is still on this machine.\nTo take it off:\n  swoosh root \
+         forget {}\n",
+        path_cell(dir),
+        dir.display()
+    )
+}
+
+/// The lines a backup prints after [`copied`]'s when it replaced the key the copy in `dir` held.
+fn replaced(dir: &Path) -> String {
+    format!(
+        "warning: the copy was locked differently or damaged, so it was replaced\n  copy   {}\n  It now opens \
+         with your root's passphrase on this machine.\n  If you gave the copy its own passphrase, set it \
+         again:\n    swoosh root lock {}\n",
+        path_cell(dir),
+        dir.display()
     )
 }
 
@@ -255,15 +259,7 @@ async fn root_backup_says_when_it_replaced_a_damaged_key() {
     std::fs::write(dir.join("root.key"), &bytes).unwrap();
     let (result, err) = backup(&home, &dir).await;
     result.unwrap();
-    let shown = dir.display();
-    assert_eq!(
-        err,
-        format!(
-            "copied your root to {shown}. Your root is still on this machine; to take it off:\n  swoosh \
-             root forget {shown}\n{}",
-            replaced(&dir)
-        )
-    );
+    assert_eq!(err, format!("{}{}", copied(&dir), replaced(&dir)));
     assert_eq!(
         std::fs::read(dir.join("root.key")).unwrap(),
         std::fs::read(home.root_key()).unwrap()
@@ -357,8 +353,9 @@ async fn root_backup_follows_a_homes_own_linked_root_key() {
     let _ = std::fs::remove_dir_all(&kept);
 }
 
-/// A directory that is not empty puts `root backup` alone under the refusal, the new directory quoted only
-/// when it holds a space. Red when the command shares the head line or prints a spaced path unquoted.
+/// A directory that is not empty is refused in a head with no path in it, the directory on a `dir` row, and
+/// `root backup` alone under the fix, the new directory quoted only when it holds a space. Red when the path
+/// moves into the head, the row takes another label, or the command shares a line.
 #[test]
 fn root_backup_of_a_full_dir_puts_root_backup_alone() {
     use crate::commands::root::root_tests::{PLAIN, SPACED, refused_with};
@@ -369,49 +366,40 @@ fn root_backup_of_a_full_dir_puts_root_backup_alone() {
     ] {
         refused_with(
             swoosh::root::BackupError::NotEmpty { dir: dir.into() },
-            &format!("{dir} is not empty; name a new directory:"),
-            &format!("  swoosh root backup {typed}"),
+            &format!("that directory is not empty\n  dir    {dir}\n  Name a new directory:"),
+            &format!("    swoosh root backup {typed}"),
         );
     }
 }
 
-/// The success line and the replaced-key warning each put their command alone under them, indented two,
-/// the directory quoted when it holds a space and bare when it needs nothing, and each command holds to
-/// the screen law. Red when a command shares its line or a spaced directory prints unquoted.
-#[tokio::test]
-async fn root_backup_puts_each_command_alone() {
-    let home = scratch("backup-alone");
-    holds(&home, &[live(OWN, "desk")], Vec::new()).await;
-    let spaced = home.dir().with_extension("my stick");
-    let _ = std::fs::remove_dir_all(&spaced);
-    let plain = stick(&home);
-    let quoted = format!("'{}'", spaced.display());
-    let bare = plain.display().to_string();
-    for (dir, typed) in [(&spaced, quoted), (&plain, bare)] {
-        backup(&home, dir).await.0.unwrap();
-        swoosh::root::lock(
-            &home,
-            Some(dir),
-            &mut swoosh::testkit::Counting::new([PASS, "another passphrase for the copy"]),
-        )
-        .await
-        .unwrap();
-        let (result, err) = backup(&home, dir).await;
-        result.unwrap();
-        let shown = dir.display();
-        let forget = format!("  swoosh root forget {typed}");
-        let lock = format!("  swoosh root lock {typed}");
+/// A backup says it copied, the directory on a `copy` row, and puts `root forget` alone under the way to take
+/// the root off; a replaced key adds a warning whose head has no path, the row again, and `root lock` alone.
+/// Each command quotes a directory with a space and leaves a plain one bare, and the lines hold to the screen
+/// law. Red when a word moves, a path moves into a head, a command shares a line, or a spaced directory
+/// prints unquoted.
+#[test]
+fn root_backup_puts_each_command_alone() {
+    use swoosh::root::Copied;
+
+    use crate::commands::root::root_tests::{PLAIN, SPACED, SPACED_TYPED};
+
+    for (dir, typed) in [(SPACED, SPACED_TYPED), (PLAIN, PLAIN)] {
+        let copied = format!(
+            "Copied your root.\n  copy   {dir}\nYour root is still on this machine.\nTo take it off:\n  swoosh \
+             root forget {typed}\n"
+        );
+        for kept in [Copied::New, Copied::Kept] {
+            assert_eq!(super::said(Path::new(dir), kept), copied);
+        }
+        let said = super::said(Path::new(dir), Copied::Replaced);
         assert_eq!(
-            err,
+            said,
             format!(
-                "copied your root to {shown}. Your root is still on this machine; to take it off:\n{forget}\n\
-                 warning: the copy in {shown} was locked differently or damaged, so it was replaced; it now \
-                 opens with your root's passphrase on this machine. If you gave the copy its own passphrase, \
-                 set it again:\n{lock}\n"
+                "{copied}warning: the copy was locked differently or damaged, so it was replaced\n  copy   \
+                 {dir}\n  It now opens with your root's passphrase on this machine.\n  If you gave the copy its \
+                 own passphrase, set it again:\n    swoosh root lock {typed}\n"
             )
         );
-        for command in [&forget, &lock] {
-            crate::screen::law::holds(command).unwrap_or_else(|breach| panic!("{breach}"));
-        }
+        crate::screen::law::holds(&said).unwrap_or_else(|breach| panic!("{breach}\n{said}"));
     }
 }

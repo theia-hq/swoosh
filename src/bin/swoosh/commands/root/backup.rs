@@ -5,10 +5,10 @@
 //! the copy is checked.
 
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use clap::Args;
-use swoosh::escape::EscapedPath;
+use swoosh::escape::{command_path, path_cell};
 use swoosh::home::Home;
 use swoosh::root::Copied;
 
@@ -28,25 +28,28 @@ impl BackupCmd {
 
     pub(crate) async fn backup(self, home: &Home, err: &mut impl Write) -> eyre::Result<()> {
         let copied = swoosh::root::backup(home, &self.dir).await?;
-        let dir = EscapedPath(&self.dir);
-        // The directory as a command names it, so the command runs as pasted.
-        let typed = swoosh::escape::command_path(&self.dir);
-        writeln!(
-            err,
-            "copied your root to {dir}. Your root is still on this machine; to take it off:\n  swoosh \
-             root forget {typed}"
-        )?;
-        // A key the copy held is replaced by this machine's, whatever locked it: said, never silent.
-        match copied {
-            Copied::Replaced => writeln!(
-                err,
-                "warning: the copy in {dir} was locked differently or damaged, so it was replaced; it now opens \
-                 with your root's passphrase on this machine. If you gave the copy its own passphrase, set it \
-                 again:\n  swoosh root lock {typed}"
-            )?,
-            Copied::New | Copied::Kept => {}
-        }
+        err.write_all(said(&self.dir, copied).as_bytes())?;
         Ok(())
+    }
+}
+
+/// What a backup into `dir` says: where the root is now, and, when a key the copy held was replaced by this
+/// machine's, whatever locked it, a warning, never silence.
+pub(super) fn said(dir: &Path, copied: Copied) -> String {
+    // The directory as its row shows it, escaped and cut to the row's room; as a command names it, so the
+    // command runs as pasted.
+    let (row, typed) = (path_cell(dir), command_path(dir));
+    let lines = format!(
+        "Copied your root.\n  copy   {row}\nYour root is still on this machine.\nTo take it off:\n  swoosh root \
+         forget {typed}\n"
+    );
+    match copied {
+        Copied::Replaced => format!(
+            "{lines}warning: the copy was locked differently or damaged, so it was replaced\n  copy   {row}\n  It \
+             now opens with your root's passphrase on this machine.\n  If you gave the copy its own passphrase, \
+             set it again:\n    swoosh root lock {typed}\n"
+        ),
+        Copied::New | Copied::Kept => lines,
     }
 }
 

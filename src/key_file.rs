@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use keystore::{Method, NewLock, Protection, PublicKey, Secret, Stored, Unlock};
 
-use crate::escape::{Escaped, LINE_WIDTH, columns, peer_cell, room};
+use crate::escape::{Escaped, columns, path_cell, room};
 use crate::home::Home;
 
 /// Whose key a key file holds, as a person knows it: the words every refusal of the file is said in.
@@ -686,16 +686,6 @@ fn variant(error: &keystore::Error) -> &'static str {
 
 /// The fix a loose file's refusal prints, before its operand.
 const CHMOD: &str = "  chmod 600 -- ";
-
-/// The room a row's value has after its label (`  file   `, `  copy   `, `  home   `, each as wide), less
-/// the line's last column, as [`room`] counts it.
-const ROW_ROOM: usize = LINE_WIDTH - "  file   ".len() - 1;
-
-/// `path` as a row's value: escaped, and cut to the room the row leaves, as every row of text swoosh did not
-/// write is, so a path of wide glyphs cannot wrap onto a line of its own.
-fn path_cell(path: &Path) -> String {
-    peer_cell(&path.to_string_lossy(), ROW_ROOM)
-}
 
 #[cfg(test)]
 #[path = "key_file_tests.rs"]
