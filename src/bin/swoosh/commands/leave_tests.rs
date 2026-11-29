@@ -112,12 +112,16 @@ async fn device(home: &Home, until: u64) {
     )
     .unwrap();
     config::write_signet(&swoosh::testkit::lock(), home, root.node_id()).unwrap();
-    let member = root
-        .member(
-            TestNode::seeded(OWN).verify_key(),
-            "laptop".parse().unwrap(),
-        )
-        .unwrap();
+    // The list's row ends when the standing does: a leave reads the date from the row.
+    let member = swoosh::roster::Member {
+        until,
+        ..root
+            .member(
+                TestNode::seeded(OWN).verify_key(),
+                "laptop".parse().unwrap(),
+            )
+            .unwrap()
+    };
     let doc = RosterDoc::with_revocations(
         Epoch(1),
         vec![member],
@@ -264,6 +268,36 @@ fn keep_root(home: &Home) {
         .unwrap()
         .write_all(&TestRoot::seeded(ROOT).seed())
         .unwrap();
+}
+
+/// Within a day of the leave, the line naming this machine on your root's list says `ending in` and the
+/// time left, in place of `until` and the date; a second past a day, the date. Red on any byte.
+#[tokio::test]
+async fn a_leave_within_a_day_of_the_end_says_the_time_left() {
+    let lists = |tag, until| async move {
+        let home = scratch(tag);
+        device(&home, until).await;
+        let ran = leave(&home, &[]).await;
+        ran.left();
+        hold(&ran.err);
+        ran.err
+    };
+    let tail = "To revoke it, run this where your root is kept:\n  swoosh revoke me/laptop\n";
+    assert_eq!(
+        lists("left-soon", TODAY + 5_400).await,
+        format!(
+            "{}\nYour root still lists this machine as me/laptop, ending in 1h 30m.\n{tail}",
+            left(ROOT)
+        )
+    );
+    assert_eq!(
+        lists("left-far", TODAY + DAY + 1).await,
+        format!(
+            "{}\nYour root still lists this machine as me/laptop until {}.\n{tail}",
+            left(ROOT),
+            swoosh::root::Date(TODAY + DAY + 1)
+        )
+    );
 }
 
 #[tokio::test]

@@ -248,19 +248,21 @@ impl JoinCmd {
             }
         }
         let key = format!("root:{pinned}");
-        let head = format!(
-            "This machine is now me/{}, a device of this root, until {}:",
-            invite.name,
-            Date(unix(held))
+        let name = format!(
+            "This machine is now me/{}, a device of this root,",
+            invite.name
         );
+        // Within a day, the time left in the date's place.
+        let lasts = match Date(unix(held)).left(unix(io.now)) {
+            Some(left) => format!("for {left}:"),
+            None => format!("until {}:", Date(unix(held))),
+        };
+        let head = format!("{name} {lasts}");
         // A long name takes the head past 80: it wraps before its date, so the key still follows the colon.
-        let joined = match head.split_once(" until ") {
-            Some((name, date)) if head.chars().count() > swoosh::escape::LINE_WIDTH => {
-                Block::default()
-                    .text(name.to_owned())
-                    .text(format!("until {date}"))
-            }
-            _ => Block::default().text(head),
+        let joined = if head.chars().count() > swoosh::escape::LINE_WIDTH {
+            Block::default().text(name).text(lasts)
+        } else {
+            Block::default().text(head)
         };
         screen = screen.block(joined.row([Cell::Token(&key)])).block(
             Block::default()

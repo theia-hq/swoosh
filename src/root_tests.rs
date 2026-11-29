@@ -3146,3 +3146,93 @@ async fn a_finish_after_a_join_to_another_root_keeps_that_roots_files() {
     }
     assert!(matches!(standing(&home).await, Standing::Device { pin, .. } if pin == root_id(OTHER)));
 }
+
+/// A date a day or less ahead of `now` gives the time left, a day exactly included; one further off or
+/// already passed gives none, and prints as the date. The span is its two coarsest units, never seconds.
+#[test]
+fn a_date_within_a_day_gives_the_time_left() {
+    let now = 1_798_027_200;
+    let left = |ahead| {
+        super::Date(now + ahead)
+            .left(now)
+            .map(|left| left.to_string())
+    };
+    assert_eq!(left(5_400).as_deref(), Some("1h 30m"));
+    assert_eq!(left(86_400).as_deref(), Some("1d"));
+    assert_eq!(left(3_661).as_deref(), Some("1h 1m"));
+    assert_eq!(left(59).as_deref(), Some("under 1m"));
+    assert_eq!(left(86_401), None);
+    assert_eq!(left(0), None);
+    assert_eq!(super::Date(now - 1).left(now), None);
+}
+
+/// A root act's own lines within a day of the act: a device skipped at its most renewals says its newest
+/// `ends in` the time left, and the first root's lines say `for` it; a second past a day, each its date.
+/// At a fixed clock. Red on any byte.
+#[test]
+fn a_root_act_within_a_day_says_the_time_left() {
+    const AT: u64 = 1_798_027_200;
+    let act = |rows: Vec<Member>| {
+        let list = records(1, rows, Vec::new(), Vec::new());
+        let mut act = super::Act::new(
+            &home("act-left"),
+            TestRoot::seeded(ROOT).node_id(),
+            None,
+            Some(&list),
+            Some(key(OWN)),
+        );
+        act.now = AT;
+        act
+    };
+    let skipped = |newest| {
+        let ids = [(1, AT + 60), (2, AT + 120), (3, AT + 180), (4, newest)]
+            .map(|(seed, expires)| id(seed, expires));
+        let laptop = Member {
+            until: newest,
+            ..row(LAPTOP, "laptop", ids.to_vec())
+        };
+        let mut out = Vec::new();
+        act(vec![own_row(), laptop]).list_renewals(&mut out);
+        String::from_utf8(out).unwrap()
+    };
+    assert_eq!(
+        skipped(AT + 5_400),
+        "me/laptop: not renewed, it already has 4 renewals in force (the newest ends in 1h 30m)\n"
+    );
+    assert_eq!(
+        skipped(AT + DAY + 1),
+        format!(
+            "me/laptop: not renewed, it already has 4 renewals in force (the newest until {})\n",
+            super::Date(AT + DAY + 1)
+        )
+    );
+    let made = |own, laptop| {
+        let rows = vec![
+            Member {
+                until: own,
+                ..own_row()
+            },
+            Member {
+                until: laptop,
+                ..row(LAPTOP, "laptop", Vec::new())
+            },
+        ];
+        let mut act = act(rows);
+        act.added.push(key(LAPTOP));
+        let mut out = Vec::new();
+        act.announce_made(&mut out);
+        let out = String::from_utf8(out).unwrap();
+        out.lines().nth(1).unwrap_or_default().to_owned()
+    };
+    assert_eq!(
+        made(AT + 5_400, AT + 30),
+        "This machine is me/desk for 1h 30m. me/laptop can join for under 1m."
+    );
+    assert_eq!(
+        made(AT + DAY + 1, AT + DAY + 1),
+        format!(
+            "This machine is me/desk until {date}. me/laptop can join until {date}.",
+            date = super::Date(AT + DAY + 1)
+        )
+    );
+}

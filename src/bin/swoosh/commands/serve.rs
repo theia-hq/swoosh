@@ -1195,7 +1195,7 @@ impl Until {
             .to_string(),
             None => swoosh::root::Date(self.at).to_string(),
         };
-        match span(self.left) {
+        match swoosh::root::Left(self.left).units() {
             Some(span) => format!("Serving until {end} ({span})."),
             None => format!("Serving until {end}."),
         }
@@ -1206,24 +1206,6 @@ impl core::fmt::Display for Until {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(&self.line(swoosh::root::local_time(self.at).as_ref()))
     }
-}
-
-/// A span as the `Serving until` line prints it: its two coarsest non-zero units of days, hours and
-/// minutes (`1h 30m`, `90d`), with no seconds. `None` under a minute, which has no such span.
-fn span(left: Duration) -> Option<String> {
-    let mut secs = left.as_secs();
-    let mut parts = Vec::new();
-    for (unit, per) in [("d", 86_400), ("h", 3_600), ("m", 60)] {
-        let n = secs / per;
-        if n > 0 {
-            parts.push(format!("{n}{unit}"));
-            secs %= per;
-        }
-        if parts.len() == 2 {
-            break;
-        }
-    }
-    (!parts.is_empty()).then(|| parts.join(" "))
 }
 
 /// Which of the `reach` rows a screen shows.

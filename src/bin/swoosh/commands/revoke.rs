@@ -371,7 +371,11 @@ impl RevokeCmd {
             self.no_root()?;
             let home_lock = HomeWrite::take(home).await?;
             let written = revoke_link(&home_lock, home, link)?;
-            Blocked::read(home, Revoked::Link, &written)?.landed(&Reach::Complete, err)?;
+            Blocked::read(home, Revoked::Link, &written)?.landed(
+                &Reach::Complete,
+                unix_now(),
+                err,
+            )?;
             return Ok(None);
         }
         let pin = pin(home).await;
@@ -429,7 +433,7 @@ impl RevokeCmd {
         };
         let home_lock = HomeWrite::take(home).await?;
         let written = revoke_link(&home_lock, home, link)?;
-        Blocked::read(home, Revoked::Link, &written)?.landed(&reach, err)?;
+        Blocked::read(home, Revoked::Link, &written)?.landed(&reach, unix_now(), err)?;
         Ok(None)
     }
 
@@ -497,7 +501,7 @@ impl RevokeCmd {
             }
             None => {
                 let reach = Reach::LocalOnly { until: row.until };
-                Blocked::read(home, target, &entries)?.landed(&reach, err)?;
+                Blocked::read(home, target, &entries)?.landed(&reach, unix_now(), err)?;
                 if links {
                     writeln!(err, "{LINKS_LINE}")?;
                 }
@@ -842,7 +846,7 @@ impl Publish {
             }
         };
         let reach = committed.offer(dial).await;
-        Blocked::read(home, self.target, &self.entries)?.landed(&reach, err)?;
+        Blocked::read(home, self.target, &self.entries)?.landed(&reach, unix_now(), err)?;
         if self.links {
             writeln!(err, "{LINKS_LINE}")?;
         }
@@ -881,8 +885,11 @@ async fn person_links(home: &Home, person: &Petname, err: &mut impl Write) -> ey
     }
     let entries: Vec<_> = given.into_iter().map(Revocation::Id).collect();
     swoosh::revoked::add(&home_lock, home, entries.iter().cloned())?;
-    Blocked::read(home, Revoked::Named(person.to_string()), &entries)?
-        .landed(&Reach::Complete, err)?;
+    Blocked::read(home, Revoked::Named(person.to_string()), &entries)?.landed(
+        &Reach::Complete,
+        unix_now(),
+        err,
+    )?;
     Ok(())
 }
 
@@ -933,7 +940,11 @@ async fn key_links(
         ),
         _ => what.to_owned(),
     };
-    Blocked::read(home, Revoked::Named(what), &entries)?.landed(&Reach::Complete, err)?;
+    Blocked::read(home, Revoked::Named(what), &entries)?.landed(
+        &Reach::Complete,
+        unix_now(),
+        err,
+    )?;
     for line in trailing {
         writeln!(err, "{line}")?;
     }

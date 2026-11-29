@@ -139,10 +139,15 @@ impl LeaveCmd {
             if let (Was::Device { until, .. }, Some(name)) = (&was, name) {
                 screen = screen.block(
                     Block::default()
-                        .text(format!(
-                            "Your root still lists this machine as me/{name} until {}.",
-                            Date(*until)
-                        ))
+                        .text(match Date(*until).left(unix(now)) {
+                            Some(left) => format!(
+                                "Your root still lists this machine as me/{name}, ending in {left}."
+                            ),
+                            None => format!(
+                                "Your root still lists this machine as me/{name} until {}.",
+                                Date(*until)
+                            ),
+                        })
                         .text("To revoke it, run this where your root is kept:".to_owned())
                         .command(format!("swoosh revoke me/{name}")),
                 );

@@ -33,7 +33,7 @@ use tightbeam::tunnel::{
 
 use super::{
     AT_LOGIN, Head, ReachRows, Reader, Scope, Serving, Stop, Until, admitting_lines, banner,
-    expire, log_bind, off_lines, span, supervised, waiting_warnings, warning,
+    expire, log_bind, off_lines, supervised, waiting_warnings, warning,
 };
 
 #[path = "serve_relative_tests.rs"]
@@ -454,7 +454,7 @@ fn serving_until_names_the_end_and_the_span() {
     assert_eq!(at(90), "Serving until 15:04 (1m).");
     assert_eq!(at(59), "Serving until 15:04.");
     assert_eq!(
-        span(Duration::from_secs(25 * 3600 + 61)),
+        swoosh::root::Left(Duration::from_secs(25 * 3600 + 61)).units(),
         Some("1d 1h".to_owned())
     );
     // With no time zone to read, the end is a date.

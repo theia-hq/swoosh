@@ -26,6 +26,8 @@ All notable changes to swoosh, newest first.
   15 minutes at most, and cannot be copied.
 
 ### Changed
+- **A date within 24 hours prints as the time left.** `status`, `invite`, `join`, `leave` and `revoke` say
+  `ends in 1h 30m` or `for 2h` where they said `until`, `ends on` and a date. Further off, or past, the UTC date stays.
 - **Touch ID messages say whether the command goes on.** A message starts with `error:` where the command stops, and with `warning:` where swoosh asks for the passphrase instead.
 - **`swoosh serve` ends on one line, `Stopped serving.`, and refuses a missing `file:` path.** Every end prints it
   on stderr after a blank line, with `--quiet` too; it printed `node stopped` on stdout, and `--quiet` withheld it.

@@ -441,6 +441,50 @@ impl fmt::Display for Date {
     }
 }
 
+impl Date {
+    /// The time left from `now` to this date, when it is ahead by a day or less: a line prints that in the
+    /// date's place, since a UTC date that close can name a day other than the reader's. `None` for a date
+    /// further off or already passed, which prints as the date.
+    pub fn left(self, now: u64) -> Option<Left> {
+        let left = self
+            .0
+            .checked_sub(now)
+            .filter(|left| (1..=DAY).contains(left))?;
+        Some(Left(Duration::from_secs(left)))
+    }
+}
+
+/// Time left, printed as its two coarsest non-zero units of days, hours and minutes (`1h 30m`, `90d`), with
+/// no seconds; under a minute, `under 1m`, no wider than the date it replaces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Left(pub Duration);
+
+impl Left {
+    /// The span's units, or `None` under a minute, which has none: a line that adds the span to a time it
+    /// already names drops it then.
+    pub fn units(self) -> Option<String> {
+        let mut secs = self.0.as_secs();
+        let mut parts = Vec::new();
+        for (unit, per) in [("d", DAY), ("h", 3_600), ("m", 60)] {
+            let n = secs / per;
+            if n > 0 {
+                parts.push(format!("{n}{unit}"));
+                secs %= per;
+            }
+            if parts.len() == 2 {
+                break;
+            }
+        }
+        (!parts.is_empty()).then(|| parts.join(" "))
+    }
+}
+
+impl fmt::Display for Left {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.units().as_deref().unwrap_or("under 1m"))
+    }
+}
+
 /// `secs` since the epoch in this machine's local time zone, or `None` when the system cannot say.
 pub fn local_time(secs: u64) -> Option<libc::tm> {
     let time = libc::time_t::try_from(secs).ok()?;
@@ -1416,9 +1460,21 @@ impl Act {
         for (name, newest) in skipped {
             let _ = writeln!(
                 out,
-                "me/{name}: not renewed, it already has {MAX_IDS} renewals in force (the newest until {})",
-                Date(newest)
+                "me/{name}: not renewed, it already has {MAX_IDS} renewals in force (the newest {})",
+                match Date(newest).left(self.now) {
+                    Some(left) => format!("ends in {left}"),
+                    None => format!("until {}", Date(newest)),
+                }
             );
+        }
+    }
+
+    /// How long a standing that ends at `until` lasts, after a verb: `for 2h` within a day of the act, and
+    /// `until <date>` past that.
+    fn lasts(&self, until: u64) -> String {
+        match Date(until).left(self.now) {
+            Some(left) => format!("for {left}"),
+            None => format!("until {}", Date(until)),
         }
     }
 
@@ -1430,9 +1486,9 @@ impl Act {
             .and_then(|own| self.book.rows.iter().find(|row| row.node == own));
         if let Some(own) = own {
             dates.push(format!(
-                "This machine is me/{} until {}.",
+                "This machine is me/{} {}.",
                 own.label,
-                Date(own.until)
+                self.lasts(own.until)
             ));
         }
         for row in self
@@ -1442,9 +1498,9 @@ impl Act {
             .filter(|row| self.added.contains(&row.node))
         {
             dates.push(format!(
-                "me/{} can join until {}.",
+                "me/{} can join {}.",
                 row.label,
-                Date(row.until)
+                self.lasts(row.until)
             ));
         }
         let _ = writeln!(

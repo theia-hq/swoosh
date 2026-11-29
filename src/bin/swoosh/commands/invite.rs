@@ -200,7 +200,7 @@ impl InviteCmd {
                 let from = own_key(home)?;
                 let own = from.verify_key().ok() == Some(key);
                 writeln!(out, "{}", Invite::bound(from, name.clone(), standing))?;
-                writeln!(err, "{}", needs_no_renewal(&name, until, own))?;
+                writeln!(err, "{}", needs_no_renewal(&name, until, unix_now(), own))?;
                 return Ok(());
             }
         }
@@ -293,6 +293,7 @@ impl InviteCmd {
         let committed = root.commit_to(err).await?;
         let row = root.rows().iter().find(|row| row.label == name).cloned();
         let until = row.as_ref().map_or(0, |row| row.until);
+        let now = root.records().now();
 
         // After the commit, and before the offer: the invite alone on stdout, then what it means.
         let invite = match issued.seed.clone() {
@@ -304,9 +305,9 @@ impl InviteCmd {
         let device = format!("me/{name}");
         if let Some(until) = issued.unchanged {
             let own_row = row.as_ref().is_some_and(|row| Some(row.node) == own);
-            writeln!(err, "{}", needs_no_renewal(&name, until, own_row))?;
+            writeln!(err, "{}", needs_no_renewal(&name, until, now, own_row))?;
         } else {
-            issued.lines(err, &device, until, ended)?;
+            issued.lines(err, &device, until, ended, now)?;
         }
 
         let reach = committed.offer(dial).await;
@@ -318,7 +319,7 @@ impl InviteCmd {
             && issued.unchanged.is_none()
             && row.as_ref().is_some_and(|row| Some(row.node) != own);
         if renewed_another {
-            crate::commands::reached::renewed(&device, until, &reach, err)?;
+            crate::commands::reached::renewed(&device, until, now, &reach, err)?;
         }
         Ok(())
     }
@@ -352,47 +353,53 @@ impl Issued {
 
     /// The lines after a new invite: how long it runs, and, for one that carries a key, who it makes the
     /// device and that it is not renewed on its own.
-    /// `ended` is the date a renewed device's standing had ended on, when it had.
+    /// `ended` is the date a renewed device's standing had ended on, when it had. Within a day of `now`, a
+    /// date ahead gives way to the time left: the run line already says it, so it drops its date.
     fn lines(
         &self,
         err: &mut impl Write,
         device: &str,
         until: u64,
         ended: Option<u64>,
+        now: u64,
     ) -> io::Result<()> {
         let date = Date(until);
+        let left = date.left(now);
         let span = swoosh::grants::humanize(self.duration);
         let had_ended = ended.map_or_else(String::new, |ended| {
             format!("; it had ended on {}", Date(ended))
         });
+        let until_date = left.map_or_else(|| format!(", until {date}"), |_| String::new());
         if self.default {
             writeln!(
                 err,
-                "{device} runs {span} from now, until {date} (the default; --expires sets 1h to \
+                "{device} runs {span} from now{until_date} (the default; --expires sets 1h to \
                  365d){had_ended}."
             )?;
         } else {
-            writeln!(
-                err,
-                "{device} runs {span} from now, until {date}{had_ended}."
-            )?;
+            writeln!(err, "{device} runs {span} from now{until_date}{had_ended}.")?;
         }
         match self.old_invite_until {
             Some(old) => writeln!(
                 err,
                 "{device}'s new key is inside this invite: send it privately. If {device} starts from its \
                  invite each time, give it this one the way it got the last (a runner: gh secret set \
-                 SWOOSH_INVITE). The old invite works until {}.",
-                Date(old)
+                 SWOOSH_INVITE). The old invite {}.",
+                match Date(old).left(now) {
+                    Some(left) => format!("ends in {left}"),
+                    None => format!("works until {}", Date(old)),
+                }
             )?,
             None if self.seed.is_some() => writeln!(
                 err,
-                "anyone holding this invite becomes {device} until {date}: send it privately."
+                "anyone holding this invite becomes {device} {}: send it privately.",
+                left.map_or_else(|| format!("until {date}"), |left| format!("for {left}"))
             )?,
             None => {}
         }
         if self.seed.is_some() {
-            writeln!(err, "it ends on {date} and is not renewed on its own")?;
+            let ends = left.map_or_else(|| format!("on {date}"), |left| format!("in {left}"));
+            writeln!(err, "it ends {ends} and is not renewed on its own")?;
         } else if self.duration.as_secs() < SHORT_LIVED {
             writeln!(
                 err,
@@ -558,8 +565,12 @@ fn own_duration(rows: &[Member], name: &DeviceLabel) -> Duration {
 
 /// Why a named device's stored standing printed: it needs no renewal. For another device, how it takes the
 /// line; this machine takes its standing from its own fold, and `join` refuses where the root is kept.
-fn needs_no_renewal(name: &DeviceLabel, until: u64, own: bool) -> String {
-    let head = format!("me/{name} needs no renewal (until {}).", Date(until));
+/// Within a day of `now`, the head gives the time left in place of the date.
+fn needs_no_renewal(name: &DeviceLabel, until: u64, now: u64, own: bool) -> String {
+    let head = match Date(until).left(now) {
+        Some(left) => format!("me/{name} needs no renewal (ends in {left})."),
+        None => format!("me/{name} needs no renewal (until {}).", Date(until)),
+    };
     if own {
         head
     } else {

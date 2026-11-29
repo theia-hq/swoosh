@@ -45,11 +45,11 @@ pub(crate) const OWED: &[Owed] = &[
     // The rest of a root act's lines, owed their law form: two sentences on a line, a command after a colon,
     // or a line past 80.
     Owed {
-        phrase: " can join until ",
+        phrase: " can join ",
         printed: "This machine is me/miraculouss-macbook-pro until 2027-02-25. me/tv can join until 2027-02-25.",
     },
     Owed {
-        phrase: " from now, until ",
+        phrase: "(the default; --expires sets 1h to 365d)",
         printed: "me/tv runs 90d from now, until 2027-02-25 (the default; --expires sets 1h to 365d).",
     },
     Owed {

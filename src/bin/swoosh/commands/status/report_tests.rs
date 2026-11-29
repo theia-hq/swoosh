@@ -595,6 +595,149 @@ async fn a_device_shows_the_due_lines_from_the_update() {
     assert!(!out.contains("use your root"), "{out}");
 }
 
+/// The report for `home` as `status` gathers and prints it, at `now` in unix seconds, held to the law.
+async fn status_at(home: &Home, now: u64) -> String {
+    let key = KeyFile::new(home.key()).load().unwrap();
+    let out = super::Report::gather(home, key.as_ref(), now)
+        .await
+        .unwrap()
+        .render();
+    held(&out).to_owned()
+}
+
+/// Within a day, a live date prints as the time left in the date's place and its prefix word's: `until`
+/// and `ends on` both become `ends in`, the span's two coarsest units and no seconds. A second past a day,
+/// the date as before. At a fixed `now`, before the stock date the holder's own row has. Red on any byte.
+#[tokio::test]
+async fn a_date_within_a_day_prints_the_time_left() {
+    let now: u64 = STANDING_UNTIL - 100 * DAY;
+    let device = |tag, until| async move {
+        let home = home(tag);
+        device_until(&home, until).await;
+        std::fs::write(
+            home.invited_by(),
+            format!("{}\nb\n", TestNode::seeded(LAPTOP).node_id()),
+        )
+        .expect("invited-by");
+        status_at(&home, now).await
+    };
+    let nag = |ends: &str| {
+        format!(
+            "\n\nThis machine {ends}.\nIt is not renewed on its own.\nWith your root:\n  swoosh invite \
+             <name>\n"
+        )
+    };
+    let out = device("left-device", now + 5_400).await;
+    assert_eq!(
+        out.lines().next(),
+        Some("this machine     me/b, your device ends in 1h 30m"),
+        "{out}"
+    );
+    assert!(out.ends_with(&nag("ends in 1h 30m")), "{out}");
+    let far = now + DAY + 1;
+    let out = device("far-device", far).await;
+    assert_eq!(
+        out.lines().next(),
+        Some(format!("this machine     me/b, your device until {}", Date(far)).as_str()),
+        "{out}"
+    );
+    assert!(
+        out.ends_with(&nag(&format!("ends on {}", Date(far)))),
+        "{out}"
+    );
+
+    let keeps = home("left-holder");
+    holds_rows(
+        &keeps,
+        // A 3h standing never falls due, so the row's state column is blank, padded to `this machine`.
+        vec![Member {
+            until: now + 5_400,
+            duration: 3 * 3_600,
+            ..row(LAPTOP, "nas")
+        }],
+        Vec::new(),
+    )
+    .await;
+    let out = status_at(&keeps, now).await;
+    let nas = out
+        .lines()
+        .find(|line| line.trim_start().starts_with("me/nas"))
+        .unwrap_or_else(|| panic!("a row for me/nas: {out}"));
+    assert_eq!(
+        nas,
+        format!(
+            "  me/nas   {}  {:12}  ends in 1h 30m",
+            short_key(LAPTOP),
+            ""
+        ),
+        "{out}"
+    );
+    assert!(
+        !out.contains(&Date(now + 5_400).to_string()),
+        "no date beside the span: {out}"
+    );
+}
+
+/// A key-carrying invite that ends within a day says `which ends in` and the time left, in place of `which
+/// ends on` and the date. Red on any byte.
+#[test]
+fn an_invite_ending_within_a_day_says_the_time_left() {
+    let now: u64 = 1_798_027_200;
+    let ci = Member {
+        until: now + 80 * DAY,
+        invite_until: now + 5_400,
+        ..row(LAPTOP, "ci")
+    };
+    let Some(super::Nag::Said(said)) = super::invite_ends(&ci, now) else {
+        panic!("a warning for an invite that ends within the window");
+    };
+    let mut screen = Vec::new();
+    crate::screen::Screen::default()
+        .block(super::said(&said))
+        .write(&mut screen)
+        .expect("the warning prints");
+    assert_eq!(
+        String::from_utf8(screen).expect("text"),
+        "me/ci's key came in its invite, which ends in 1h 30m.\n\
+         If it starts from that invite each time (a CI job, for example), run:\n  \
+         swoosh invite ci --new-key\n\
+         Then set its secret again.\n"
+    );
+}
+
+/// A link's date column at its edges, at a fixed `now`: a day or less ahead is the time left, `1d` at
+/// exactly a day and `under 1m` below one; a second past a day, or further, is the UTC date; a date
+/// passed is `ended` and the date. Red on any byte.
+#[tokio::test]
+async fn a_link_row_prints_the_time_left_only_within_a_day() {
+    let home = home("link-left");
+    let revoked = swoosh::revoked::open(&home).expect("no revocations");
+    let now: u64 = 1_798_027_200;
+    let state = |left: i64| {
+        let record = GrantRecord {
+            target: "ssh".parse().expect("a service"),
+            serves: None,
+            kind: GrantKind::Bearer,
+            delegation: Delegation::Sealed,
+            holder: ANYONE.to_owned(),
+            root_id: RevocationId::from_bytes(vec![7; 64]),
+            expiry: SystemTime::UNIX_EPOCH + Duration::from_secs(now.saturating_add_signed(left)),
+        };
+        super::link_row(&record, &revoked, now)[3].clone()
+    };
+    assert_eq!(state(5_400), "ends in 1h 30m");
+    assert_eq!(state(86_400), "ends in 1d");
+    assert_eq!(state(86_401), format!("until {}", Date(now + 86_401)));
+    assert_eq!(
+        state(90 * 86_400),
+        format!("until {}", Date(now + 90 * 86_400))
+    );
+    assert_eq!(state(59), "ends in under 1m");
+    assert_eq!(state(1), "ends in under 1m");
+    assert_eq!(state(0), format!("ended {}", Date(now)));
+    assert_eq!(state(-3_600), format!("ended {}", Date(now - 3_600)));
+}
+
 /// A home with no key: its directory and nothing in it.
 fn keyless(tag: &str) -> Home {
     let seq = SCRATCH_SEQ.fetch_add(1, Ordering::Relaxed);

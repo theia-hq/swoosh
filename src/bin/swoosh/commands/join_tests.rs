@@ -829,6 +829,47 @@ async fn join_result_is_the_signed_screen() {
     hold(&ran.err);
 }
 
+/// Within a day of the join, the head says `for` and the time left in place of `until` and the date, and
+/// a long name wraps it before the span as before its date; a second past a day, the date. At a fixed
+/// clock, far ahead of the wall clock. Red on any byte.
+#[tokio::test]
+async fn a_join_within_a_day_of_the_end_says_the_time_left() {
+    const AT: u64 = 3_900_000_000;
+    let head = |tag, name: &'static str, until| async move {
+        let home = scratch(tag);
+        let stdin = format!("{}\n", bound(ROOT, node(OWN), name, until));
+        let ran = run(
+            &home,
+            Setup {
+                stdin: &stdin,
+                now: at(AT),
+                ..Setup::default()
+            },
+        )
+        .await;
+        ran.joined();
+        hold(&ran.err);
+        let (head, _) = ran.err.split_once("\n  root:").unwrap();
+        head.to_owned()
+    };
+    assert_eq!(
+        head("join-soon", "laptop", AT + 5_400).await,
+        "This machine is now me/laptop, a device of this root, for 1h 30m:"
+    );
+    let long = "a-device-named-past-the-screen";
+    assert_eq!(
+        head("join-soon-long", long, AT + 5_400).await,
+        format!("This machine is now me/{long}, a device of this root,\nfor 1h 30m:")
+    );
+    assert_eq!(
+        head("join-far", "laptop", AT + DAY + 1).await,
+        format!(
+            "This machine is now me/laptop, a device of this root, until {}:",
+            swoosh::root::Date(AT + DAY + 1)
+        )
+    );
+}
+
 /// A name long enough to take the head past 80 wraps it before its date, at the same indent, so the head
 /// still ends in the colon the key follows. Red when the head passes 80.
 #[tokio::test]
