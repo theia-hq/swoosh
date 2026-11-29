@@ -26,6 +26,11 @@ All notable changes to swoosh, newest first.
   15 minutes at most, and cannot be copied.
 
 ### Changed
+- **`ping` prints a row per probe, and `speed` leads with the rate.**
+  `ping` prints the machine and its path, a round-trip time per probe, then a summary: `4 of 4 answered   min 0.6 ms   avg 66.2 ms   max 262.8 ms`.
+  A probe with no reply prints `no answer`, and `ping` exits 1 when none was answered.
+  `-v` is gone: every probe has a row.
+  `speed` prints the rate for each second, then a result under the path: `download   18.7 MiB/s   93.6 MiB in 5.0 s`.
 - **A date within 24 hours prints as the time left.** `status`, `invite`, `join`, `leave` and `revoke` say
   `ends in 1h 30m` or `for 2h` where they said `until`, `ends on` and a date. Further off, or past, the UTC date stays.
 - **Touch ID messages say whether the command goes on.** A message starts with `error:` where the command stops, and with `warning:` where swoosh asks for the passphrase instead.

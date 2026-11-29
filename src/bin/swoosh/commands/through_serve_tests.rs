@@ -904,7 +904,7 @@ fn ping_and_status_run_through_the_resident_on_its_held_session() {
         through_the_resident("ping", &["ping"], "bob/nas", async |home, contacts| {
             for argv in [
                 &["ping", "bob/nas", "-c", "2", "-i", "0.05"][..],
-                &["ping", "bob/nas", "-v", "-c", "1"],
+                &["ping", "bob/nas", "-c", "1"],
                 &["status", "bob/nas"],
             ] {
                 // The open `ping` route admits one run a second per caller, and every run here is the

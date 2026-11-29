@@ -6,7 +6,9 @@ use bifrost::RefusalDetail;
 use measure::{MethodRefusal, Refusal};
 use swoosh::serve::control_codec::{OpenLane, PathReply};
 
-use super::{failed_line, observed, path_line, print_path, refusal_line, title};
+use super::{
+    Measured, failed_line, interval_row, observed, path_line, refusal_line, report_over_time, title,
+};
 
 /// A method refusal carrying `detail`.
 fn method(code: MethodRefusal, detail: &str) -> Refusal {
@@ -198,39 +200,55 @@ fn relayed() -> bifrost::ConnInfo {
     }
 }
 
-/// `speed`'s part of the no-transport rule, on both paths: the title and the path row name the machine,
-/// the mode and the path, never the transport that carried the run.
+/// `speed`'s part of the no-transport rule, on both paths: the title names the machine and the
+/// direction, the path row the path, never the transport that carried the run.
 #[test]
 fn default_output_names_no_transport() {
     for (mode, title_line) in [
-        (measure::Mode::Down, "speed test to me/nas (down)"),
-        (measure::Mode::Up, "speed test to me/nas (up)"),
-        (measure::Mode::Bidir, "speed test to me/nas (bidir)"),
+        (measure::Mode::Down, "me/nas, download"),
+        (measure::Mode::Up, "me/nas, upload"),
+        (measure::Mode::Bidir, "me/nas, upload and download"),
     ] {
         assert_eq!(title("me/nas", mode), title_line);
     }
     for (info, row) in [
-        (direct(), "path: direct"),
-        (relayed(), "path: relayed through relay.example"),
-        (bifrost::ConnInfo::default(), "path: unknown"),
+        (direct(), "path       direct"),
+        (relayed(), "path       relayed through relay.example"),
+        (bifrost::ConnInfo::default(), "path       unknown"),
     ] {
-        assert_eq!(path_line(&info), row);
+        assert_eq!(path_line(&info, 11), row);
     }
-    let lines = [title("me/nas", measure::Mode::Down), path_line(&direct())];
+    let lines = [
+        title("me/nas", measure::Mode::Down),
+        path_line(&direct(), 11),
+    ];
     for line in lines {
         assert!(!line.contains("via"), "{line}");
         assert!(!line.contains("iroh"), "{line}");
     }
 }
 
-/// What a run through `serve` prints of `observed`: its stdout and its stderr.
-fn printed(observed: swoosh::observation::Observed) -> (String, String) {
+/// A download of 93.6 MiB in 5 s: 98146713 bytes, so the rate is 18.7 MiB/s.
+fn download() -> Measured {
+    Measured {
+        legs: vec![("download", 98_146_713)],
+        elapsed: core::time::Duration::from_secs(5),
+    }
+}
+
+/// What a measured run prints of `measured` and `observed`: its stdout and its stderr.
+fn printed_of(measured: &Measured, observed: swoosh::observation::Observed) -> (String, String) {
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    print_path(observed, &mut out, &mut err).unwrap();
+    measured.print(observed, &mut out, &mut err).unwrap();
     (
         String::from_utf8(out).unwrap(),
         String::from_utf8(err).unwrap(),
     )
+}
+
+/// What a measured download prints of `observed`.
+fn printed(observed: swoosh::observation::Observed) -> (String, String) {
+    printed_of(&download(), observed)
 }
 
 /// Through `serve` the path row comes from the Finish after the run. When the Finish fails there is no
@@ -239,12 +257,13 @@ fn printed(observed: swoosh::observation::Observed) -> (String, String) {
 fn the_path_row_through_serve_is_the_finishs_or_a_warning() {
     use swoosh::observation::{ObservationError, Observed};
 
+    let result = "download   18.7 MiB/s   93.6 MiB in 5.0 s\n";
     assert_eq!(
         printed(Observed {
             last: Ok(direct()),
             earlier: None,
         }),
-        ("path: direct\n".to_owned(), String::new())
+        (format!("\npath       direct\n{result}"), String::new())
     );
     assert_eq!(
         printed(Observed {
@@ -252,7 +271,7 @@ fn the_path_row_through_serve_is_the_finishs_or_a_warning() {
             earlier: None,
         }),
         (
-            String::new(),
+            format!("\n{result}"),
             "warning: could not read the path of this run\n".to_owned()
         )
     );
@@ -265,7 +284,7 @@ fn the_path_row_through_serve_is_the_finishs_or_a_warning() {
         last: Err(ObservationError::Unavailable),
         earlier: None,
     };
-    print_path(failed, &mut Vec::new(), &mut err).unwrap();
+    download().print(failed, &mut Vec::new(), &mut err).unwrap();
     assert_eq!(
         String::from_utf8(err.into_inner()).unwrap(),
         format!("{warning}warning:{warning:#} could not read the path of this run\n")
@@ -277,10 +296,104 @@ fn the_path_row_through_serve_is_the_finishs_or_a_warning() {
             earlier: Some(ObservationError::Unavailable),
         }),
         (
-            "path: relayed through relay.example\n".to_owned(),
+            format!("\npath       relayed through relay.example\n{result}"),
             String::new()
         )
     );
+}
+
+/// The result block, exact bytes per outcome: one direction, both, a slow one whose rate falls below a
+/// MiB, and nothing moved. The path row's value lines up with the rates, a column past the longest
+/// label, and every block holds the screen law.
+#[test]
+fn the_result_block_leads_with_the_rate() {
+    use core::time::Duration;
+
+    use swoosh::observation::Observed;
+
+    let read = || Observed {
+        last: Ok(direct()),
+        earlier: None,
+    };
+    for (measured, block) in [
+        (
+            download(),
+            "\npath       direct\ndownload   18.7 MiB/s   93.6 MiB in 5.0 s\n",
+        ),
+        (
+            Measured {
+                legs: vec![("upload", 52_428_800)],
+                elapsed: Duration::from_millis(5_004),
+            },
+            "\npath     direct\nupload   10.0 MiB/s   50.0 MiB in 5.0 s\n",
+        ),
+        (
+            Measured {
+                legs: vec![("upload", 10_485_760), ("download", 41_943_040)],
+                elapsed: Duration::from_secs(4),
+            },
+            "\npath       direct\nupload     2.5 MiB/s   10.0 MiB in 4.0 s\n\
+             download   10.0 MiB/s   40.0 MiB in 4.0 s\n",
+        ),
+        (
+            Measured {
+                legs: vec![("download", 2_560)],
+                elapsed: Duration::from_secs(5),
+            },
+            "\npath       direct\ndownload   512 B/s   2.5 KiB in 5.0 s\n",
+        ),
+        (
+            Measured {
+                legs: vec![("download", 0)],
+                elapsed: Duration::ZERO,
+            },
+            "\npath       direct\ndownload   0 B/s   0 B in 0.0 s\n",
+        ),
+    ] {
+        let (out, err) = printed_of(&measured, read());
+        assert_eq!(out, block);
+        assert!(err.is_empty(), "{err}");
+        crate::screen::law::holds(&out).unwrap();
+    }
+}
+
+/// The interval rows bring their own blank under the title, once, before the first: exact bytes for a
+/// run that moved nothing over two whole intervals, on the paused clock.
+#[tokio::test(start_paused = true)]
+async fn the_interval_rows_open_with_one_blank() {
+    let mut out = Vec::new();
+    let ticking = report_over_time(measure::Progress::new(), &mut out);
+    let _ = tokio::time::timeout(core::time::Duration::from_millis(2_500), ticking).await;
+    let out = String::from_utf8(out).unwrap();
+    assert_eq!(out, "\n  1 s         0 B/s\n  2 s         0 B/s\n");
+    crate::screen::law::holds(&out).unwrap();
+}
+
+/// An interval row: the whole seconds since the run started, then the rate over the interval,
+/// right-aligned in one column whatever its unit or the seconds' width.
+#[test]
+fn an_interval_row_is_its_second_then_its_rate() {
+    use core::time::Duration;
+
+    let second = Duration::from_secs(1);
+    for (since, bytes, row) in [
+        (
+            Duration::from_millis(1_003),
+            13_212_057,
+            "  1 s    12.6 MiB/s",
+        ),
+        (
+            Duration::from_millis(1_997),
+            16_462_643,
+            "  2 s    15.7 MiB/s",
+        ),
+        (Duration::from_secs(10), 21_390_950, "  10 s   20.4 MiB/s"),
+        (Duration::from_secs(3), 512, "  3 s       512 B/s"),
+        (Duration::from_secs(4), 0, "  4 s         0 B/s"),
+    ] {
+        assert_eq!(interval_row(since, bytes, second), row);
+        crate::screen::law::holds(row).unwrap();
+    }
 }
 
 /// A session whose one stream open fails with `error`, the way a refused or broken run ends.
@@ -434,8 +547,14 @@ async fn speed_own_bind_is_isolated_through_the_source() {
     // The transfer has ended and its halves are gone; the session and the reading keep the connection.
     assert_eq!(peer.closes(), 0, "still open when its path is read");
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    print_path(follow.finish().await, &mut out, &mut err).expect("written");
-    assert_eq!(String::from_utf8(out).expect("text"), "path: direct\n");
+    let measured = Measured {
+        legs: Vec::new(),
+        elapsed: core::time::Duration::ZERO,
+    };
+    measured
+        .print(follow.finish().await, &mut out, &mut err)
+        .expect("written");
+    assert_eq!(String::from_utf8(out).expect("text"), "\npath   direct\n");
     assert!(err.is_empty());
     drop(session);
     assert_eq!(peer.closes(), 1, "closed once the run let it go");
@@ -535,8 +654,21 @@ async fn speed_reads_its_own_path() {
     assert_eq!(peer.dials(), 2, "one connection of its own beside Main");
     let out = String::from_utf8(out.written).expect("text");
     let lines: Vec<&str> = out.lines().collect();
-    assert_eq!(lines.first(), Some(&"speed test to me/nas (down)"), "{out}");
-    assert!(lines.contains(&"path: direct"), "{out}");
+    // A run shorter than one interval has no interval rows: one blank between the title and the result
+    // block, never two.
+    assert_eq!(
+        lines[..3],
+        ["me/nas, download", "", "path       direct"],
+        "{out}"
+    );
+    assert_eq!(lines.len(), 4, "{out}");
+    assert!(
+        lines
+            .last()
+            .is_some_and(|row| row.starts_with("download   ")),
+        "{out}"
+    );
+    crate::screen::law::holds(&out).unwrap();
     assert!(err.is_empty(), "{}", String::from_utf8_lossy(&err));
 }
 

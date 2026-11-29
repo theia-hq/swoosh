@@ -2635,13 +2635,16 @@ mod tests {
     }
 
     /// `serve` shows how it is reached by default, so it has no `--verbose`: the flag is refused at parse
-    /// like any unknown one, with no stub and no alias. `ping -v` is its own flag and stays.
+    /// like any unknown one, with no stub and no alias. `ping` prints a row per probe by default, so it
+    /// has no `-v` either.
     #[test]
     fn serve_has_no_verbose_flag() {
         let error = Cli::try_parse_from(["swoosh", "serve", "--verbose"])
             .expect_err("serve takes no verbose flag");
         assert_eq!(error.kind(), clap::error::ErrorKind::UnknownArgument);
-        Cli::try_parse_from(["swoosh", "ping", "alice", "-v"]).expect("ping -v parses");
+        let error = Cli::try_parse_from(["swoosh", "ping", "alice", "-v"])
+            .expect_err("ping takes no verbose flag");
+        assert_eq!(error.kind(), clap::error::ErrorKind::UnknownArgument);
     }
 
     /// The bind's one mechanism is constructor selection: `--local` picks the persisted-minimal iroh
