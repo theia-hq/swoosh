@@ -285,7 +285,7 @@ pub(crate) fn shell_operand(path: &Path) -> Option<String> {
 
 /// `path` as a command swoosh prints names it: [`shell_operand`]'s form, so it runs as pasted, else, for a
 /// path no command can name as printed, its [`EscapedPath`] form, which a person reads but retypes.
-pub(crate) fn command_path(path: &Path) -> String {
+pub fn command_path(path: &Path) -> String {
     shell_operand(path).unwrap_or_else(|| EscapedPath(path).to_string())
 }
 

@@ -53,9 +53,9 @@ const SYNC_BOUND: Duration = Duration::from_secs(10);
 pub enum RestoreError {
     /// `<dir>` holds no root key.
     #[error(
-        "{} holds no copy of your root; make one first: swoosh root backup {}",
+        "{} holds no copy of your root; make one first:\n  swoosh root backup {}",
         EscapedPath(.dir),
-        EscapedPath(.dir)
+        crate::escape::command_path(.dir)
     )]
     NoCopy {
         /// The directory named.
@@ -111,9 +111,10 @@ pub enum RestoreError {
     /// The copy's key changed between the reads around its unlock, or its bytes, staged here, did not open
     /// as this root with the passphrase that opened the copy.
     #[error(
-        "the copy in {} changed while it was read; nothing was restored. Run it again: swoosh root restore {}",
+        "the copy in {} changed while it was read; nothing was restored. Run it again:\n  swoosh root \
+         restore {}",
         EscapedPath(.dir),
-        EscapedPath(.dir)
+        crate::escape::command_path(.dir)
     )]
     Changed {
         /// The directory named.

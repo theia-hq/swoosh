@@ -985,8 +985,8 @@ async fn root_backup_after_a_restore_keeps_the_copy() {
     assert_eq!(
         String::from_utf8(err).unwrap(),
         format!(
-            "copied your root to {shown}. Your root is still on this machine; to take it off: swoosh root \
-             forget {shown}\n"
+            "copied your root to {shown}. Your root is still on this machine; to take it off:\n  swoosh \
+             root forget {shown}\n"
         ),
         "the copy is kept, and no warning prints"
     );
@@ -1015,8 +1015,8 @@ async fn restore_refuses_a_copy_whose_key_changes_during_the_prompt() {
     assert_eq!(
         format!("{refused:#}"),
         format!(
-            "the copy in {shown} changed while it was read; nothing was restored. Run it again: swoosh root \
-             restore {shown}"
+            "the copy in {shown} changed while it was read; nothing was restored. Run it again:\n  swoosh \
+             root restore {shown}"
         )
     );
     assert!(!home.root_key().exists(), "the root was never written");
@@ -1195,4 +1195,28 @@ async fn serve_after_a_restore_on_a_device_whose_row_is_gone_refuses_the_copys_r
         "the restore cut its own row"
     );
     serves_only_the_live(&home, &standings).await;
+}
+
+/// Each refusal that names a command puts it alone under the refusal, the directory quoted only when it
+/// holds a space. Red when a command shares the head line or prints a spaced path unquoted.
+#[test]
+fn restore_refusals_put_the_command_alone() {
+    use swoosh::root::RestoreError;
+
+    use crate::commands::root::root_tests::{PLAIN, SPACED, SPACED_TYPED, refused_with};
+
+    for (dir, typed) in [(SPACED, SPACED_TYPED), (PLAIN, PLAIN)] {
+        refused_with(
+            RestoreError::NoCopy { dir: dir.into() },
+            &format!("{dir} holds no copy of your root; make one first:"),
+            &format!("  swoosh root backup {typed}"),
+        );
+        refused_with(
+            RestoreError::Changed { dir: dir.into() },
+            &format!(
+                "the copy in {dir} changed while it was read; nothing was restored. Run it again:"
+            ),
+            &format!("  swoosh root restore {typed}"),
+        );
+    }
 }

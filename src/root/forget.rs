@@ -156,9 +156,9 @@ pub enum ForgetError {
     NotHere,
     /// Check 3: no copy in `<dir>`.
     #[error(
-        "{} holds no copy of your root; make one first: swoosh root backup {}",
+        "{} holds no copy of your root; make one first:\n  swoosh root backup {}",
         EscapedPath(.dir),
-        EscapedPath(.dir)
+        crate::escape::command_path(.dir)
     )]
     NoCopy {
         /// The directory named.
@@ -215,10 +215,10 @@ pub enum ForgetError {
     },
     /// Under the lock: a file of the copy is not the one check 4 read.
     #[error(
-        "the copy in {} changed during the checks; your root is still on this machine. Run it again: swoosh \
-         root forget {}",
+        "the copy in {} changed during the checks; your root is still on this machine. Run it \
+         again:\n  swoosh root forget {}",
         EscapedPath(.dir),
-        EscapedPath(.dir)
+        crate::escape::command_path(.dir)
     )]
     Changed {
         /// The directory named.
@@ -228,12 +228,12 @@ pub enum ForgetError {
     /// one line, saying what landed and what did not.
     #[error(
         "brought the copy in {} up to date; your root is still on this machine. {} is in a synced folder: \
-         once the update reaches the cloud, choose Remove Download on {}, then run it again: swoosh root \
-         forget {}",
+         once the update reaches the cloud, choose Remove Download on {}, then run it again:\n  swoosh \
+         root forget {}",
         EscapedPath(.dir),
         EscapedPath(.dir),
         EscapedPath(.dir),
-        EscapedPath(.dir)
+        crate::escape::command_path(.dir)
     )]
     Synced {
         /// The directory named.
@@ -253,10 +253,10 @@ fn same_disk(dir: &Path) -> String {
     );
     if cfg!(target_os = "macos") {
         format!(
-            "{line}\nIf {} is in iCloud Drive or another synced folder, choose Remove Download on it, then: \
-             swoosh root forget {}",
+            "{line}\nIf {} is in iCloud Drive or another synced folder, choose Remove Download on it, \
+             then:\n  swoosh root forget {}",
             EscapedPath(dir),
-            EscapedPath(dir)
+            crate::escape::command_path(dir)
         )
     } else {
         line

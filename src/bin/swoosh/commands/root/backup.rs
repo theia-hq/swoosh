@@ -29,10 +29,12 @@ impl BackupCmd {
     pub(crate) async fn backup(self, home: &Home, err: &mut impl Write) -> eyre::Result<()> {
         let copied = swoosh::root::backup(home, &self.dir).await?;
         let dir = EscapedPath(&self.dir);
+        // The directory as a command names it, so the command runs as pasted.
+        let typed = swoosh::escape::command_path(&self.dir);
         writeln!(
             err,
-            "copied your root to {dir}. Your root is still on this machine; to take it off: swoosh root forget \
-             {dir}"
+            "copied your root to {dir}. Your root is still on this machine; to take it off:\n  swoosh \
+             root forget {typed}"
         )?;
         // A key the copy held is replaced by this machine's, whatever locked it: said, never silent.
         match copied {
@@ -40,7 +42,7 @@ impl BackupCmd {
                 err,
                 "warning: the copy in {dir} was locked differently or damaged, so it was replaced; it now opens \
                  with your root's passphrase on this machine. If you gave the copy its own passphrase, set it \
-                 again: swoosh root lock {dir}"
+                 again:\n  swoosh root lock {typed}"
             )?,
             Copied::New | Copied::Kept => {}
         }
