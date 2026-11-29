@@ -33,9 +33,9 @@ pub enum RootLockError {
     NotHere,
     /// `<dir>` holds no root key.
     #[error(
-        "{} holds no copy of your root; make one first: swoosh root backup {}",
+        "{} holds no copy of your root; make one first:\n  swoosh root backup {}",
         EscapedPath(.dir),
-        EscapedPath(.dir)
+        crate::escape::command_path(.dir)
     )]
     NoCopy {
         /// The directory named.

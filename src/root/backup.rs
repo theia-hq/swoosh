@@ -32,9 +32,9 @@ pub enum BackupError {
     NotHere,
     /// `<dir>` holds something other than a copy of this root.
     #[error(
-        "{} is not empty; name a new directory: swoosh root backup {}",
+        "{} is not empty; name a new directory:\n  swoosh root backup {}",
         EscapedPath(.dir),
-        EscapedPath(&.dir.join("swoosh-root"))
+        crate::escape::command_path(&.dir.join("swoosh-root"))
     )]
     NotEmpty {
         /// The directory named.

@@ -172,7 +172,9 @@ async fn root_forget_of_a_dir_with_no_copy_names_root_backup() {
     let shown = empty.display();
     assert_eq!(
         refusal(result),
-        format!("{shown} holds no copy of your root; make one first: swoosh root backup {shown}")
+        format!(
+            "{shown} holds no copy of your root; make one first:\n  swoosh root backup {shown}"
+        )
     );
     assert!(home.root_key().exists());
 }
@@ -419,7 +421,7 @@ async fn root_forget_into_a_synced_copy_writes_the_list_and_stops() {
         format!(
             "brought the copy in {shown} up to date; your root is still on this machine. {shown} is in a \
              synced folder: once the update reaches the cloud, choose Remove Download on {shown}, then run it \
-             again: swoosh root forget {shown}"
+             again:\n  swoosh root forget {shown}"
         )
     );
     assert!(err.is_empty(), "one line, the refusal: {err}");
@@ -742,4 +744,49 @@ async fn root_forget_refuses_the_roots_own_file_as_its_copy() {
         "the root's own file is no copy"
     );
     assert!(home.root_key().exists());
+}
+
+/// Each refusal that names a command puts it alone under the refusal, the directory quoted only when it
+/// holds a space; the same-disk one names a command only on macOS. Red when a command shares its line or
+/// prints a spaced path unquoted.
+#[test]
+fn root_forget_refusals_put_the_command_alone() {
+    use swoosh::root::ForgetError;
+
+    use crate::commands::root::root_tests::{PLAIN, SPACED, SPACED_TYPED, refused_with};
+
+    for (dir, typed) in [(SPACED, SPACED_TYPED), (PLAIN, PLAIN)] {
+        let forget = format!("  swoosh root forget {typed}");
+        refused_with(
+            ForgetError::NoCopy { dir: dir.into() },
+            &format!("{dir} holds no copy of your root; make one first:"),
+            &format!("  swoosh root backup {typed}"),
+        );
+        refused_with(
+            ForgetError::Changed { dir: dir.into() },
+            &format!(
+                "the copy in {dir} changed during the checks; your root is still on this machine. Run it again:"
+            ),
+            &forget,
+        );
+        refused_with(
+            ForgetError::Synced { dir: dir.into() },
+            &format!(
+                "brought the copy in {dir} up to date; your root is still on this machine. {dir} is in a synced \
+                 folder: once the update reaches the cloud, choose Remove Download on {dir}, then run it again:"
+            ),
+            &forget,
+        );
+        if cfg!(target_os = "macos") {
+            refused_with(
+                ForgetError::SameDisk { dir: dir.into() },
+                &format!(
+                    "{dir} is on the same disk as this machine's home, so if this disk is lost, your root is \
+                     lost with it. Copy your root to another disk first.\nIf {dir} is in iCloud Drive or \
+                     another synced folder, choose Remove Download on it, then:"
+                ),
+                &forget,
+            );
+        }
+    }
 }

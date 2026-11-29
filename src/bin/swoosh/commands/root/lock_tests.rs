@@ -646,3 +646,18 @@ async fn root_lock_refuses_a_copy_whose_key_file_is_a_link() {
     assert_eq!(std::fs::read(home.root_key()).unwrap(), kept);
     assert!(opens(&home.root_key(), PASS));
 }
+
+/// A copy named that holds no root puts `root backup` alone under the refusal, its directory quoted only
+/// when it holds a space. Red when the command shares the head line or prints a spaced path unquoted.
+#[test]
+fn root_lock_of_a_dir_with_no_copy_puts_root_backup_alone() {
+    use crate::commands::root::root_tests::{PLAIN, SPACED, SPACED_TYPED, refused_with};
+
+    for (dir, typed) in [(SPACED, SPACED_TYPED), (PLAIN, PLAIN)] {
+        refused_with(
+            swoosh::root::RootLockError::NoCopy { dir: dir.into() },
+            &format!("{dir} holds no copy of your root; make one first:"),
+            &format!("  swoosh root backup {typed}"),
+        );
+    }
+}

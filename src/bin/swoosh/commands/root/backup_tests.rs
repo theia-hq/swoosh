@@ -70,8 +70,8 @@ async fn root_backup_writes_root_key_and_devices_only() {
     assert_eq!(
         err,
         format!(
-            "copied your root to {shown}. Your root is still on this machine; to take it off: swoosh root \
-             forget {shown}\n"
+            "copied your root to {shown}. Your root is still on this machine; to take it off:\n  swoosh \
+             root forget {shown}\n"
         )
     );
     assert!(home.root_key().exists(), "the root stays on this machine");
@@ -92,7 +92,7 @@ async fn root_backup_refuses_a_directory_that_is_not_empty() {
     assert_eq!(
         format!("{:#}", refused.unwrap_err()),
         format!(
-            "{shown} is not empty; name a new directory: swoosh root backup {shown}/swoosh-root"
+            "{shown} is not empty; name a new directory:\n  swoosh root backup {shown}/swoosh-root"
         )
     );
     assert!(snapshot(&dir) == before, "the directory is left as it was");
@@ -204,8 +204,8 @@ async fn root_backup_says_when_it_replaced_a_relocked_key() {
     let dir = stick(&home);
     let shown = dir.display();
     let copied = format!(
-        "copied your root to {shown}. Your root is still on this machine; to take it off: swoosh root forget \
-         {shown}\n"
+        "copied your root to {shown}. Your root is still on this machine; to take it off:\n  swoosh root \
+         forget {shown}\n"
     );
     let (result, first) = backup(&home, &dir).await;
     result.unwrap();
@@ -235,7 +235,7 @@ fn replaced(dir: &Path) -> String {
     let shown = dir.display();
     format!(
         "warning: the copy in {shown} was locked differently or damaged, so it was replaced; it now opens with \
-         your root's passphrase on this machine. If you gave the copy its own passphrase, set it again: swoosh \
+         your root's passphrase on this machine. If you gave the copy its own passphrase, set it again:\n  swoosh \
          root lock {shown}\n"
     )
 }
@@ -259,8 +259,8 @@ async fn root_backup_says_when_it_replaced_a_damaged_key() {
     assert_eq!(
         err,
         format!(
-            "copied your root to {shown}. Your root is still on this machine; to take it off: swoosh root \
-             forget {shown}\n{}",
+            "copied your root to {shown}. Your root is still on this machine; to take it off:\n  swoosh \
+             root forget {shown}\n{}",
             replaced(&dir)
         )
     );
@@ -355,4 +355,63 @@ async fn root_backup_follows_a_homes_own_linked_root_key() {
         std::fs::read(&target).unwrap()
     );
     let _ = std::fs::remove_dir_all(&kept);
+}
+
+/// A directory that is not empty puts `root backup` alone under the refusal, the new directory quoted only
+/// when it holds a space. Red when the command shares the head line or prints a spaced path unquoted.
+#[test]
+fn root_backup_of_a_full_dir_puts_root_backup_alone() {
+    use crate::commands::root::root_tests::{PLAIN, SPACED, refused_with};
+
+    for (dir, typed) in [
+        (SPACED, format!("'{SPACED}/swoosh-root'")),
+        (PLAIN, format!("{PLAIN}/swoosh-root")),
+    ] {
+        refused_with(
+            swoosh::root::BackupError::NotEmpty { dir: dir.into() },
+            &format!("{dir} is not empty; name a new directory:"),
+            &format!("  swoosh root backup {typed}"),
+        );
+    }
+}
+
+/// The success line and the replaced-key warning each put their command alone under them, indented two,
+/// the directory quoted when it holds a space and bare when it needs nothing, and each command holds to
+/// the screen law. Red when a command shares its line or a spaced directory prints unquoted.
+#[tokio::test]
+async fn root_backup_puts_each_command_alone() {
+    let home = scratch("backup-alone");
+    holds(&home, &[live(OWN, "desk")], Vec::new()).await;
+    let spaced = home.dir().with_extension("my stick");
+    let _ = std::fs::remove_dir_all(&spaced);
+    let plain = stick(&home);
+    let quoted = format!("'{}'", spaced.display());
+    let bare = plain.display().to_string();
+    for (dir, typed) in [(&spaced, quoted), (&plain, bare)] {
+        backup(&home, dir).await.0.unwrap();
+        swoosh::root::lock(
+            &home,
+            Some(dir),
+            &mut swoosh::testkit::Counting::new([PASS, "another passphrase for the copy"]),
+        )
+        .await
+        .unwrap();
+        let (result, err) = backup(&home, dir).await;
+        result.unwrap();
+        let shown = dir.display();
+        let forget = format!("  swoosh root forget {typed}");
+        let lock = format!("  swoosh root lock {typed}");
+        assert_eq!(
+            err,
+            format!(
+                "copied your root to {shown}. Your root is still on this machine; to take it off:\n{forget}\n\
+                 warning: the copy in {shown} was locked differently or damaged, so it was replaced; it now \
+                 opens with your root's passphrase on this machine. If you gave the copy its own passphrase, \
+                 set it again:\n{lock}\n"
+            )
+        );
+        for command in [&forget, &lock] {
+            crate::screen::law::holds(command).unwrap_or_else(|breach| panic!("{breach}"));
+        }
+    }
 }

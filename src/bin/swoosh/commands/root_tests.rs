@@ -101,3 +101,28 @@ fn bare_root_prints_the_groups_help() {
     assert_eq!(refused.exit_code(), 2);
     assert!(refused.to_string().contains("backup"), "{refused}");
 }
+
+/// A directory with spaces in it, as the four leaves' refusals are held with it: no piece between its spaces
+/// reaches the 40 scalars the screen law lets a command run past 80 on, so only its quoting does.
+pub(super) const SPACED: &str =
+    "/Volumes/Backup Stick/swoosh/the root copy from the desk in November";
+
+/// [`SPACED`] as a command prints it, typed out here rather than built by the helper it holds.
+pub(super) const SPACED_TYPED: &str =
+    "'/Volumes/Backup Stick/swoosh/the root copy from the desk in November'";
+
+/// A directory a command prints bare.
+pub(super) const PLAIN: &str = "/Volumes/STICK/swoosh-root";
+
+/// `error` as the composition root prints it: `error: {head}`, then `command` alone on the line under it,
+/// indented two, and that line holding to the screen law. Red when the command shares the head line, loses
+/// its indent, or prints a spaced path a shell splits.
+pub(super) fn refused_with(error: impl Into<eyre::Report>, head: &str, command: &str) {
+    assert!(
+        command.starts_with("  swoosh "),
+        "a command alone, indented two: {command:?}"
+    );
+    let printed = crate::error_lines(&error.into(), &Vec::new());
+    assert_eq!(printed, format!("error: {head}\n{command}\n"));
+    crate::screen::law::holds(command).unwrap_or_else(|breach| panic!("{breach}"));
+}
