@@ -156,8 +156,8 @@ pub enum ForgetError {
     NotHere,
     /// Check 3: no copy in `<dir>`.
     #[error(
-        "{} holds no copy of your root; make one first:\n  swoosh root backup {}",
-        EscapedPath(.dir),
+        "no copy of your root\n  copy   {}\n  Make one first:\n    swoosh root backup {}",
+        crate::escape::path_cell(.dir),
         crate::escape::command_path(.dir)
     )]
     NoCopy {
@@ -215,9 +215,9 @@ pub enum ForgetError {
     },
     /// Under the lock: a file of the copy is not the one check 4 read.
     #[error(
-        "the copy in {} changed during the checks; your root is still on this machine. Run it \
-         again:\n  swoosh root forget {}",
-        EscapedPath(.dir),
+        "the copy changed during the checks\n  copy   {}\n  Your root is still on this machine.\n  Run it \
+         again:\n    swoosh root forget {}",
+        crate::escape::path_cell(.dir),
         crate::escape::command_path(.dir)
     )]
     Changed {
@@ -225,14 +225,12 @@ pub enum ForgetError {
         dir: PathBuf,
     },
     /// Check 6 wrote this machine's list into a synced copy, and the run stops until it is evicted again:
-    /// one line, saying what landed and what did not.
+    /// one refusal, saying what landed and what did not.
     #[error(
-        "brought the copy in {} up to date; your root is still on this machine. {} is in a synced folder: \
-         once the update reaches the cloud, choose Remove Download on {}, then run it again:\n  swoosh \
-         root forget {}",
-        EscapedPath(.dir),
-        EscapedPath(.dir),
-        EscapedPath(.dir),
+        "brought the copy up to date\n  copy   {}\n  Your root is still on this machine.\n  The copy is in a \
+         synced folder.\n  Once the update reaches the cloud, choose Remove Download on it.\n  Then run it \
+         again:\n    swoosh root forget {}",
+        crate::escape::path_cell(.dir),
         crate::escape::command_path(.dir)
     )]
     Synced {
@@ -244,22 +242,21 @@ pub enum ForgetError {
     Root(#[from] RootError),
 }
 
-/// Check 4's same-disk refusal, with the line macOS adds for a synced folder.
+/// Check 4's same-disk refusal, with the lines macOS adds for a synced folder.
 fn same_disk(dir: &Path) -> String {
-    let line = format!(
-        "{} is on the same disk as this machine's home, so if this disk is lost, your root is lost with it. \
-         Copy your root to another disk first.",
-        EscapedPath(dir)
+    let lines = format!(
+        "the copy is on the same disk as this machine's home\n  copy   {}\n  If this disk is lost, your root is \
+         lost with it.\n  Copy your root to another disk first.",
+        crate::escape::path_cell(dir)
     );
     if cfg!(target_os = "macos") {
         format!(
-            "{line}\nIf {} is in iCloud Drive or another synced folder, choose Remove Download on it, \
-             then:\n  swoosh root forget {}",
-            EscapedPath(dir),
+            "{lines}\n  If the copy is in iCloud Drive or a synced folder, choose Remove Download.\n  Then \
+             run:\n    swoosh root forget {}",
             crate::escape::command_path(dir)
         )
     } else {
-        line
+        lines
     }
 }
 

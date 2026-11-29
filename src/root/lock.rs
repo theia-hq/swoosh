@@ -15,7 +15,6 @@ use keystore::{Method, NewLock, Passphrase, Unlock};
 use tightbeam::identity::AsVerifyKey as _;
 
 use super::{RootError, header_key, read_header};
-use crate::escape::EscapedPath;
 use crate::home::{Home, HomeWrite};
 use crate::key_file::KeyFile;
 use crate::passphrase::{Asked, Prompt};
@@ -33,8 +32,8 @@ pub enum RootLockError {
     NotHere,
     /// `<dir>` holds no root key.
     #[error(
-        "{} holds no copy of your root; make one first:\n  swoosh root backup {}",
-        EscapedPath(.dir),
+        "no copy of your root\n  copy   {}\n  Make one first:\n    swoosh root backup {}",
+        crate::escape::path_cell(.dir),
         crate::escape::command_path(.dir)
     )]
     NoCopy {

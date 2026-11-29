@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use clap::Parser as _;
 use keystore::{KeyFile, Passphrase, Protection};
 use nauthy::{Link, VerifyKey};
+use swoosh::escape::path_cell;
 use swoosh::home::Home;
 use swoosh::roster::RosterDoc;
 use swoosh::standing::Standing;
@@ -981,12 +982,13 @@ async fn root_backup_after_a_restore_keeps_the_copy() {
         .backup(&home, &mut err)
         .await
         .unwrap();
-    let shown = dir.display();
     assert_eq!(
         String::from_utf8(err).unwrap(),
         format!(
-            "copied your root to {shown}. Your root is still on this machine; to take it off:\n  swoosh \
-             root forget {shown}\n"
+            "Copied your root.\n  copy   {}\nYour root is still on this machine.\nTo take it off:\n  swoosh \
+             root forget {}\n",
+            path_cell(&dir),
+            dir.display()
         ),
         "the copy is kept, and no warning prints"
     );
@@ -1011,12 +1013,13 @@ async fn restore_refuses_a_copy_whose_key_changes_during_the_prompt() {
         .restore(&home, &mut prompt)
         .await
         .expect_err("refused");
-    let shown = dir.display();
     assert_eq!(
         format!("{refused:#}"),
         format!(
-            "the copy in {shown} changed while it was read; nothing was restored. Run it again:\n  swoosh \
-             root restore {shown}"
+            "the copy changed while it was read\n  copy   {}\n  Nothing was restored.\n  Run it again:\n    \
+             swoosh root restore {}",
+            path_cell(&dir),
+            dir.display()
         )
     );
     assert!(!home.root_key().exists(), "the root was never written");
@@ -1197,8 +1200,10 @@ async fn serve_after_a_restore_on_a_device_whose_row_is_gone_refuses_the_copys_r
     serves_only_the_live(&home, &standings).await;
 }
 
-/// Each refusal that names a command puts it alone under the refusal, the directory quoted only when it
-/// holds a space. Red when a command shares the head line or prints a spaced path unquoted.
+/// Each refusal that names a command says so in a head with no path in it, the directory on a `copy` row,
+/// each fact a sentence of its own, and the command alone under the line that introduces it, the directory
+/// quoted only when it holds a space. Red when a word moves, a path moves into a head, a command shares a
+/// line, or a spaced path prints unquoted.
 #[test]
 fn restore_refusals_put_the_command_alone() {
     use swoosh::root::RestoreError;
@@ -1208,15 +1213,15 @@ fn restore_refusals_put_the_command_alone() {
     for (dir, typed) in [(SPACED, SPACED_TYPED), (PLAIN, PLAIN)] {
         refused_with(
             RestoreError::NoCopy { dir: dir.into() },
-            &format!("{dir} holds no copy of your root; make one first:"),
-            &format!("  swoosh root backup {typed}"),
+            &format!("no copy of your root\n  copy   {dir}\n  Make one first:"),
+            &format!("    swoosh root backup {typed}"),
         );
         refused_with(
             RestoreError::Changed { dir: dir.into() },
             &format!(
-                "the copy in {dir} changed while it was read; nothing was restored. Run it again:"
+                "the copy changed while it was read\n  copy   {dir}\n  Nothing was restored.\n  Run it again:"
             ),
-            &format!("  swoosh root restore {typed}"),
+            &format!("    swoosh root restore {typed}"),
         );
     }
 }

@@ -7,6 +7,7 @@ use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 
 use keystore::{KeyFile, Passphrase, Protection};
+use swoosh::escape::path_cell;
 use swoosh::home::Home;
 use swoosh::passphrase::{Asked, Choice, Prompt};
 use swoosh::root::{Disk, Place, RealDisk};
@@ -169,11 +170,12 @@ async fn root_forget_of_a_dir_with_no_copy_names_root_backup() {
         &FakeDisk::new(&home),
     )
     .await;
-    let shown = empty.display();
     assert_eq!(
         refusal(result),
         format!(
-            "{shown} holds no copy of your root; make one first:\n  swoosh root backup {shown}"
+            "no copy of your root\n  copy   {}\n  Make one first:\n    swoosh root backup {}",
+            path_cell(&empty),
+            empty.display()
         )
     );
     assert!(home.root_key().exists());
@@ -187,11 +189,11 @@ async fn root_forget_refuses_a_copy_on_the_homes_filesystem() {
     let mut prompt = Counting::new([PASS]);
     let (result, _) = forget(&home, &dir, &mut prompt, &RealDisk).await;
     let refusal = refusal(result);
-    let shown = dir.display();
     assert!(
         refusal.starts_with(&format!(
-            "{shown} is on the same disk as this machine's home, so if this disk is lost, your root is lost \
-             with it. Copy your root to another disk first."
+            "the copy is on the same disk as this machine's home\n  copy   {}\n  If this disk is lost, your \
+             root is lost with it.\n  Copy your root to another disk first.",
+            path_cell(&dir)
         )),
         "{refusal}"
     );
@@ -415,16 +417,17 @@ async fn root_forget_into_a_synced_copy_writes_the_list_and_stops() {
         ..FakeDisk::new(&home)
     };
     let (result, err) = forget(&home, &dir, &mut Counting::new([PASS]), &disk).await;
-    let shown = dir.display();
     assert_eq!(
         refusal(result),
         format!(
-            "brought the copy in {shown} up to date; your root is still on this machine. {shown} is in a \
-             synced folder: once the update reaches the cloud, choose Remove Download on {shown}, then run it \
-             again:\n  swoosh root forget {shown}"
+            "brought the copy up to date\n  copy   {}\n  Your root is still on this machine.\n  The copy is in \
+             a synced folder.\n  Once the update reaches the cloud, choose Remove Download on it.\n  Then run \
+             it again:\n    swoosh root forget {}",
+            path_cell(&dir),
+            dir.display()
         )
     );
-    assert!(err.is_empty(), "one line, the refusal: {err}");
+    assert!(err.is_empty(), "the refusal alone: {err}");
     assert!(home.root_key().exists(), "nothing deleted");
     assert_eq!(
         std::fs::read(dir.join("devices")).unwrap(),
@@ -445,8 +448,8 @@ async fn root_forget_confirms_the_copy_by_device_and_inode_under_the_lock() {
     });
     let (result, _) = forget(&home, &dir, &mut prompt, &FakeDisk::new(&home)).await;
     assert!(refusal(result).starts_with(&format!(
-        "the copy in {} changed during the checks",
-        dir.display()
+        "the copy changed during the checks\n  copy   {}\n",
+        path_cell(&dir)
     )));
     assert!(home.root_key().exists());
 }
@@ -543,8 +546,8 @@ async fn root_forget_refuses_a_copy_rewritten_in_place_under_the_same_inode() {
     let (result, _) = forget(&home, &dir, &mut prompt, &FakeDisk::new(&home)).await;
     assert!(
         refusal(result).starts_with(&format!(
-            "the copy in {} changed during the checks",
-            dir.display()
+            "the copy changed during the checks\n  copy   {}\n",
+            path_cell(&dir)
         )),
         "the in-place rewrite is caught"
     );
@@ -565,8 +568,8 @@ async fn root_forget_refuses_a_copy_rewritten_in_place_once_the_lock_is_taken() 
     let (result, _) = forget(&home, &dir, &mut Counting::new([PASS]), &disk).await;
     assert!(
         refusal(result).starts_with(&format!(
-            "the copy in {} changed during the checks",
-            dir.display()
+            "the copy changed during the checks\n  copy   {}\n",
+            path_cell(&dir)
         )),
         "the rewrite under the lock is caught"
     );
@@ -631,8 +634,8 @@ fn root_forget_never_blocks_on_a_pipe_swapped_in_under_the_lock() {
         .expect("forget does not block on the pipe");
     assert!(
         result.unwrap_err().starts_with(&format!(
-            "the copy in {} changed during the checks",
-            dir.display()
+            "the copy changed during the checks\n  copy   {}\n",
+            path_cell(&dir)
         )),
         "the pipe is refused as a change"
     );
@@ -746,9 +749,10 @@ async fn root_forget_refuses_the_roots_own_file_as_its_copy() {
     assert!(home.root_key().exists());
 }
 
-/// Each refusal that names a command puts it alone under the refusal, the directory quoted only when it
-/// holds a space; the same-disk one names a command only on macOS. Red when a command shares its line or
-/// prints a spaced path unquoted.
+/// Each refusal that names a command says so in a head with no path in it, the directory on a `copy` row,
+/// each fact a sentence of its own, and the command alone under the line that introduces it, the directory
+/// quoted only when it holds a space; the same-disk one names a command only on macOS. Red when a word moves,
+/// a path moves into a head, a command shares a line, or a spaced path prints unquoted.
 #[test]
 fn root_forget_refusals_put_the_command_alone() {
     use swoosh::root::ForgetError;
@@ -756,37 +760,49 @@ fn root_forget_refusals_put_the_command_alone() {
     use crate::commands::root::root_tests::{PLAIN, SPACED, SPACED_TYPED, refused_with};
 
     for (dir, typed) in [(SPACED, SPACED_TYPED), (PLAIN, PLAIN)] {
-        let forget = format!("  swoosh root forget {typed}");
+        let forget = format!("    swoosh root forget {typed}");
         refused_with(
             ForgetError::NoCopy { dir: dir.into() },
-            &format!("{dir} holds no copy of your root; make one first:"),
-            &format!("  swoosh root backup {typed}"),
+            &format!("no copy of your root\n  copy   {dir}\n  Make one first:"),
+            &format!("    swoosh root backup {typed}"),
         );
         refused_with(
             ForgetError::Changed { dir: dir.into() },
             &format!(
-                "the copy in {dir} changed during the checks; your root is still on this machine. Run it again:"
+                "the copy changed during the checks\n  copy   {dir}\n  Your root is still on this machine.\n  Run \
+                 it again:"
             ),
             &forget,
         );
         refused_with(
             ForgetError::Synced { dir: dir.into() },
             &format!(
-                "brought the copy in {dir} up to date; your root is still on this machine. {dir} is in a synced \
-                 folder: once the update reaches the cloud, choose Remove Download on {dir}, then run it again:"
+                "brought the copy up to date\n  copy   {dir}\n  Your root is still on this machine.\n  The copy \
+                 is in a synced folder.\n  Once the update reaches the cloud, choose Remove Download on it.\n  \
+                 Then run it again:"
             ),
             &forget,
+        );
+        let same_disk = format!(
+            "the copy is on the same disk as this machine's home\n  copy   {dir}\n  If this disk is lost, your \
+             root is lost with it.\n  Copy your root to another disk first."
         );
         if cfg!(target_os = "macos") {
             refused_with(
                 ForgetError::SameDisk { dir: dir.into() },
                 &format!(
-                    "{dir} is on the same disk as this machine's home, so if this disk is lost, your root is \
-                     lost with it. Copy your root to another disk first.\nIf {dir} is in iCloud Drive or \
-                     another synced folder, choose Remove Download on it, then:"
+                    "{same_disk}\n  If the copy is in iCloud Drive or a synced folder, choose Remove \
+                     Download.\n  Then run:"
                 ),
                 &forget,
             );
+        } else {
+            let printed = crate::error_lines(
+                &ForgetError::SameDisk { dir: dir.into() }.into(),
+                &Vec::new(),
+            );
+            assert_eq!(printed, format!("error: {same_disk}\n"));
+            crate::screen::law::holds(&printed).unwrap_or_else(|breach| panic!("{breach}"));
         }
     }
 }

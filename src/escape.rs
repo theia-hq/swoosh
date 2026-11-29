@@ -259,6 +259,16 @@ impl fmt::Display for EscapedPath<'_> {
     }
 }
 
+/// The room a row's value has after its label (`  file   `, `  copy   `, `  home   `, `  dir    `, each as
+/// wide), less the line's last column, as [`room`] counts it.
+const ROW_ROOM: usize = LINE_WIDTH - "  file   ".len() - 1;
+
+/// `path` as a row's value: escaped, and cut to the room the row leaves, as every row of text swoosh did not
+/// write is, so a path of wide glyphs cannot wrap onto a line of its own.
+pub fn path_cell(path: &Path) -> String {
+    peer_cell(&path.to_string_lossy(), ROW_ROOM)
+}
+
 /// `path` as a printed command's operand, so the command runs as pasted: bare where it starts with `/` or `.` and
 /// holds only characters no shell reads specially; else single-quoted, a `'` in it written `'\''`, so a
 /// `~` anywhere (zsh's `extendedglob` reads one mid-word), or a leading `=` or `-`, is never expanded or
