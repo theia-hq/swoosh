@@ -17,6 +17,8 @@ static SEQ: AtomicU32 = AtomicU32::new(0);
 /// 2026-12-23, midday UTC.
 const UNTIL: u64 = 1_798_027_200;
 
+const DAY: u64 = 24 * 60 * 60;
+
 /// The refusal when the read-back does not hold the block, for `me/laptop`.
 const UNCONFIRMED: &str = "this command could not confirm that me/laptop is blocked here\n  To see what is revoked:\n    swoosh status";
 
@@ -52,10 +54,15 @@ fn missed(name: &str, why: Why) -> Missed {
     }
 }
 
-/// The screen `blocked` prints for `reach`, held to the screen law.
+/// The screen `blocked` prints for `reach`, held to the screen law, at a clock far before any date it names.
 fn landed(blocked: &Blocked, reach: &Reach) -> String {
+    landed_at(blocked, reach, 0)
+}
+
+/// [`landed`] at `now`, in unix seconds.
+fn landed_at(blocked: &Blocked, reach: &Reach, now: u64) -> String {
     let mut err = Vec::new();
-    blocked.landed(reach, &mut err).unwrap();
+    blocked.landed(reach, now, &mut err).unwrap();
     let screen = String::from_utf8(err).unwrap();
     if let Err(breach) = crate::screen::law::holds(&screen) {
         panic!("{breach}\n{screen}");
@@ -82,6 +89,48 @@ fn the_landed_set_comes_from_the_read_back_not_the_ask() {
     let held = [Revocation::Key(key(0x11))];
     let refused = Blocked::read(&home, Revoked::Named("me/laptop".into()), &held).unwrap_err();
     assert_eq!(format!("{refused:#}"), UNCONFIRMED);
+}
+
+/// Within a day of the revoke, a date the other devices admit it to gives way to `for` and the time left;
+/// a second past a day, the date. Red on any byte.
+#[test]
+fn a_revoke_admitted_within_a_day_says_the_time_left() {
+    let (_home, blocked) = laptop_blocked("left");
+    let published = Reach::Published {
+        took: vec!["me/desk".into()],
+        missed: vec![missed("me/phone", Why::Silent)],
+        until: Some(UNTIL),
+    };
+    let never = |now| {
+        landed_at(&blocked, &published, now)
+            .lines()
+            .find(|line| line.starts_with("A device that never syncs"))
+            .unwrap_or_default()
+            .to_owned()
+    };
+    assert_eq!(
+        never(UNTIL - 5_400),
+        "A device that never syncs admits it for 1h 30m."
+    );
+    assert_eq!(
+        never(UNTIL - DAY - 1),
+        format!("A device that never syncs admits it until {}.", Date(UNTIL))
+    );
+    let local = |now| {
+        landed_at(&blocked, &Reach::LocalOnly { until: UNTIL }, now)
+            .lines()
+            .find(|line| line.starts_with("Your other devices"))
+            .unwrap_or_default()
+            .to_owned()
+    };
+    assert_eq!(
+        local(UNTIL - 30),
+        "Your other devices admit it for under 1m."
+    );
+    assert_eq!(
+        local(UNTIL - DAY - 1),
+        format!("Your other devices admit it until {}.", Date(UNTIL))
+    );
 }
 
 /// Each reach prints the revoke, then a row per place it reached, in one order and only with a value, then
@@ -252,7 +301,7 @@ fn a_link_is_never_printed_and_an_invite_behind_says_so() {
 fn a_renewal_prints_where_it_reached() {
     let renewed = |reach: &Reach| {
         let mut err = Vec::new();
-        super::renewed("me/laptop", UNTIL, reach, &mut err).unwrap();
+        super::renewed("me/laptop", UNTIL, 0, reach, &mut err).unwrap();
         let screen = String::from_utf8(err).unwrap();
         if let Err(breach) = crate::screen::law::holds(&screen) {
             panic!("{breach}\n{screen}");
@@ -295,4 +344,30 @@ fn a_renewal_prints_where_it_reached() {
     ] {
         assert_eq!(renewed(&none), "", "{none:?}");
     }
+}
+
+/// A renewal that ends within a day says the time left in place of `until` and the date, after a comma; a
+/// second past a day, the date. Red on any byte.
+#[test]
+fn a_renewal_ending_within_a_day_says_the_time_left() {
+    let renewed = |now| {
+        let mut err = Vec::new();
+        let held = Reach::Held {
+            missed: Vec::new(),
+            until: None,
+        };
+        super::renewed("me/laptop", UNTIL, now, &held, &mut err).unwrap();
+        let screen = String::from_utf8(err).unwrap();
+        if let Err(breach) = crate::screen::law::holds(&screen) {
+            panic!("{breach}\n{screen}");
+        }
+        screen.lines().next().unwrap_or_default().to_owned()
+    };
+    assert_eq!(renewed(UNTIL - 5_400), "Renewed me/laptop, ends in 1h 30m.");
+    assert_eq!(renewed(UNTIL - 86_400), "Renewed me/laptop, ends in 1d.");
+    assert_eq!(renewed(UNTIL - 30), "Renewed me/laptop, ends in under 1m.");
+    assert_eq!(
+        renewed(UNTIL - 86_401),
+        format!("Renewed me/laptop until {}.", Date(UNTIL))
+    );
 }

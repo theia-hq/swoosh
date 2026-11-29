@@ -78,8 +78,19 @@ impl Blocked {
     }
 
     /// The screen for where the revoke reached, on `err`: the revoke and its rows, each only where it has
-    /// a value, then what follows from them a blank line below.
-    pub(crate) fn landed(&self, reach: &Reach, err: &mut impl io::Write) -> io::Result<()> {
+    /// a value, then what follows from them a blank line below. Within a day of `now`, a date the other
+    /// devices admit it to gives way to the time left.
+    pub(crate) fn landed(
+        &self,
+        reach: &Reach,
+        now: u64,
+        err: &mut impl io::Write,
+    ) -> io::Result<()> {
+        // `for 2h` within a day, `until <date>` past that.
+        let lasts = |until: u64| match Date(until).left(now) {
+            Some(left) => format!("for {left}"),
+            None => format!("until {}", Date(until)),
+        };
         let target = self.target.name();
         let (took, silent, refused) = match reach {
             Reach::Published { took, missed, .. } => (
@@ -125,7 +136,7 @@ impl Blocked {
                 let after = match until {
                     None => after,
                     Some(until) => after
-                        .text(format!("A device that never syncs admits it until {}.", Date(*until)))
+                        .text(format!("A device that never syncs admits it {}.", lasts(*until)))
                         .text(
                             "Anyone who shared with your root admits your devices until each one's date."
                                 .into(),
@@ -159,10 +170,7 @@ impl Blocked {
                     Cell::Word("not told; your root is not here"),
                 ]),
                 after
-                    .text(format!(
-                        "Your other devices admit it until {}.",
-                        Date(*until)
-                    ))
+                    .text(format!("Your other devices admit it {}.", lasts(*until)))
                     .text("To block it everywhere, run this where your root is kept:".into())
                     .command(format!("swoosh revoke {}", self.target.typed()))
                     .text("Or, with a copy of your root:".into())
@@ -285,10 +293,12 @@ pub(crate) fn invite_behind(device: &str, err: &mut impl io::Write) -> io::Resul
 
 /// What `invite` prints after renewing another device by name: where the renewal reached, a row per
 /// place, then how the device takes it if it reaches none of them. Nothing for a reach no renewal makes
-/// (`Complete`, `LocalOnly`), nor for `Behind`, whose screen [`invite_behind`] prints.
+/// (`Complete`, `LocalOnly`), nor for `Behind`, whose screen [`invite_behind`] prints. Within a day of
+/// `now`, the head gives the time left in place of the date.
 pub(crate) fn renewed(
     device: &str,
     until: u64,
+    now: u64,
     reach: &Reach,
     err: &mut impl io::Write,
 ) -> io::Result<()> {
@@ -308,7 +318,10 @@ pub(crate) fn renewed(
     .fold(
         Block::default()
             .column(COLUMN)
-            .text(format!("Renewed {device} until {}.", Date(until))),
+            .text(match Date(until).left(now) {
+                Some(left) => format!("Renewed {device}, ends in {left}."),
+                None => format!("Renewed {device} until {}.", Date(until)),
+            }),
         |block, (label, names)| block.row([Cell::Word(label), Cell::Names(names)]),
     );
     let after = if silent.is_empty() {

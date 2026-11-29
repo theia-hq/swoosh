@@ -417,7 +417,7 @@ impl Report {
                 if until <= now {
                     format!("{shown}, ended {}", Date(until))
                 } else {
-                    format!("{shown}, your device until {}", Date(until))
+                    format!("{shown}, your device {}", until_line(until, now))
                 }
             }
         });
@@ -450,7 +450,7 @@ impl Report {
             let renews = own_row.is_some_and(|row| {
                 swoosh::root::renew_by(row.until, row.duration, row.seeded).is_some()
             });
-            let mut said = vec![Said::line(format!("{me} ends on {}.", Date(until)))];
+            let mut said = vec![Said::line(format!("{me} {}.", ends_line(until, now)))];
             if renews {
                 said.push(Said::line(
                     "It renews the next time you use your root, when this machine next syncs.",
@@ -485,7 +485,7 @@ impl Report {
                         Some(by) => format!("renew by {}", Date(by)),
                         None => String::new(),
                     };
-                    (state, format!("until {}", Date(row.until)))
+                    (state, until_line(row.until, now))
                 };
                 // The key column tells apart a revoked device and a live one that took its name (O2: the
                 // line names the machine).
@@ -739,6 +739,22 @@ async fn restored_lines(home: &Home) -> eyre::Result<Nag> {
     ))
 }
 
+/// A live date where a line says `until <date>`: `ends in 1h 30m` within a day, the date past that.
+fn until_line(at: u64, now: u64) -> String {
+    match Date(at).left(now) {
+        Some(left) => format!("ends in {left}"),
+        None => format!("until {}", Date(at)),
+    }
+}
+
+/// A live date where a line says `ends on <date>`: `ends in 1h 30m` within a day, the date past that.
+fn ends_line(at: u64, now: u64) -> String {
+    match Date(at).left(now) {
+        Some(left) => format!("ends in {left}"),
+        None => format!("ends on {}", Date(at)),
+    }
+}
+
 /// The day a live row falls due to renew, once that day has come.
 fn due(row: &DeviceRow, now: u64) -> Option<u64> {
     if row.revoked || row.until <= now {
@@ -965,8 +981,8 @@ fn invite_ends(row: &Member, now: u64) -> Option<Nag> {
     warns.then(|| {
         Nag::said([
             Said::line(format!(
-                "me/{name}'s key came in its invite, which ends on {}.",
-                Date(ends)
+                "me/{name}'s key came in its invite, which {}.",
+                ends_line(ends, now)
             )),
             Said::line("If it starts from that invite each time (a CI job, for example), run:"),
             Said::command(format!("swoosh invite {name} --new-key")),
@@ -1046,7 +1062,7 @@ fn link_row(record: &GrantRecord, revoked: &Denylist, now: u64) -> [String; 4] {
     } else if ends <= now {
         format!("ended {}", Date(ends))
     } else {
-        format!("until {}", Date(ends))
+        until_line(ends, now)
     };
     [id, record.target.as_str().to_owned(), holder, state]
 }

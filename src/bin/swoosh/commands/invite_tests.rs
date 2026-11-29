@@ -1233,6 +1233,105 @@ async fn a_named_renewal_at_four_prints_the_stored_standing() {
     );
 }
 
+/// A fixed clock for the date rows: no wall clock moves a span under them.
+const AT: u64 = 1_798_027_200;
+
+/// A device that needs no renewal says the time left within a day of the run, in place of `until` and the
+/// date, and the date a second past a day. Red on any byte.
+#[test]
+fn a_renewal_needing_none_within_a_day_says_the_time_left() {
+    let head = |until| {
+        let line = super::needs_no_renewal(&name("tv"), until, AT, true);
+        if let Err(breach) = crate::screen::law::holds(&line) {
+            panic!("{breach}\n{line}");
+        }
+        line
+    };
+    assert_eq!(head(AT + 5_400), "me/tv needs no renewal (ends in 1h 30m).");
+    assert_eq!(head(AT + DAY), "me/tv needs no renewal (ends in 1d).");
+    assert_eq!(
+        head(AT + DAY + 1),
+        format!("me/tv needs no renewal (until {}).", Date(AT + DAY + 1))
+    );
+}
+
+/// The lines after an invite, at a fixed clock: within a day the run line drops its date, the key-carrying
+/// lines say `for` and `ends in` the time left, and a rekey's old invite `ends in` it; a second past a
+/// day, each says its date. A past `had ended` date stays a date. Red on any byte.
+#[test]
+fn an_invite_ending_within_a_day_says_the_time_left() {
+    let lines = |until, old: Option<u64>, seed: bool, default: bool, ended: Option<u64>| {
+        let issued = super::Issued {
+            standing: standing(TV, until),
+            seed: seed.then(|| zeroize::Zeroizing::new([7; 32])),
+            duration: Duration::from_secs(2 * HOUR),
+            default,
+            old_invite_until: old,
+            unchanged: None,
+        };
+        let mut err = Vec::new();
+        issued.lines(&mut err, "me/tv", until, ended, AT).unwrap();
+        String::from_utf8(err).unwrap()
+    };
+    let soon = AT + 2 * HOUR;
+    let far = AT + DAY + 1;
+    let short =
+        "it ends on its date and is not renewed on its own, so a leaked copy dies with it\n";
+    assert_eq!(
+        lines(soon, None, false, false, None),
+        format!("me/tv runs 2h from now.\n{short}")
+    );
+    assert_eq!(
+        lines(soon, None, false, true, Some(AT - DAY)),
+        format!(
+            "me/tv runs 2h from now (the default; --expires sets 1h to 365d); it had ended on {}.\n{short}",
+            Date(AT - DAY)
+        )
+    );
+    assert_eq!(
+        lines(far, None, false, false, None),
+        format!("me/tv runs 2h from now, until {}.\n{short}", Date(far))
+    );
+    assert_eq!(
+        lines(soon, None, true, false, None),
+        "me/tv runs 2h from now.\nanyone holding this invite becomes me/tv for 2h: send it privately.\n\
+         it ends in 2h and is not renewed on its own\n"
+    );
+    assert_eq!(
+        lines(far, None, true, false, None),
+        format!(
+            "me/tv runs 2h from now, until {date}.\nanyone holding this invite becomes me/tv until {date}: \
+             send it privately.\nit ends on {date} and is not renewed on its own\n",
+            date = Date(far)
+        )
+    );
+    let rekey = |old| {
+        format!(
+            "me/tv runs 2h from now.\nme/tv's new key is inside this invite: send it privately. If me/tv starts \
+             from its invite each time, give it this one the way it got the last (a runner: gh secret set \
+             SWOOSH_INVITE). The old invite {old}.\nit ends in 2h and is not renewed on its own\n"
+        )
+    };
+    assert_eq!(
+        lines(soon, Some(AT + 5_400), true, false, None),
+        rekey("ends in 1h 30m")
+    );
+    assert_eq!(
+        lines(soon, Some(far), true, false, None),
+        rekey(&format!("works until {}", Date(far)))
+    );
+    // Each line the law holds today still holds; the run line past 80 and the rekey line are owed theirs.
+    for screen in [
+        lines(soon, None, false, false, None),
+        lines(soon, None, true, false, None),
+        lines(far, None, true, false, None),
+    ] {
+        if let Err(breach) = crate::screen::law::holds(&screen) {
+            panic!("{breach}\n{screen}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_named_renewal_under_a_day_signs_nothing() {
     let home = scratch("under-a-day");
