@@ -37,7 +37,7 @@ Note: the `<a id>` anchors below preserve the old per-command anchors, so existi
 - <a id="send"></a>[`swoosh send`](commands/send.md): push a file or directory to a machine
 - <a id="sync"></a>[`swoosh sync`](commands/sync.md): bring your device list up to date with your other devices, both ways
 - <a id="contact"></a>[`swoosh contact`](commands/contact.md): save or remove another person's key under a name
-- <a id="identity"></a>[`swoosh identity`](commands/identity.md): back up, restore, or protect this machine's key
+- <a id="lock"></a>[`swoosh lock`](commands/lock.md): show or change how this machine's key, or your root, is locked
 - <a id="invite"></a>[`swoosh invite`](commands/invite.md): add one of your devices, or renew it; bare invite lists what is due
 - <a id="join"></a>[`swoosh join`](commands/join.md): make this machine one of your devices, from an invite
 - <a id="leave"></a>[`swoosh leave`](commands/leave.md): stop being one of your devices

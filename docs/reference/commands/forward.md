@@ -12,9 +12,9 @@ Usage: swoosh forward [OPTIONS] <machine> <service> <port | unix:<path> | ->
   <port | unix:<path> | ->  A local port, unix:<path>, or - for stdout
 ```
 
-**Example.** On `nas`, serve the database: `swoosh serve db=tcp:localhost:5432`. On your laptop:
+**Example.** On `nas`, serve the database: `swoosh serve db=tcp:localhost:5432`. On your laptop (sample output):
 
-<!-- manual: long-running port bind -->
+<!-- manual: long-running port bind; the first line is the bytes tests/reach_cut.rs pins, the second prints at a terminal only -->
 ```console
 $ swoosh forward me/nas db 5432
 Forwarding db on me/nas to 127.0.0.1:5432.

@@ -9,6 +9,8 @@ machine's list; a bare `serve` serves that list, or `ping` and `speed` if no lis
 ```
 Usage: swoosh serve [OPTIONS] [service]...
   [service]...               Serve exactly these for this run, without saving them
+  --with <service>           Also serve this service, for this run
+  --without <service>        Omit a saved/default service for this run
   --public <service>         Open these services to anyone, comma-separated
   --public-unsafe <service>  Open these raw streams to anyone
   --expires <d>              Serve for this long, then stop (30m, 2h, 1d)
@@ -44,10 +46,31 @@ Each file a receive service lands prints one line on stderr, such as
 no name here shows its whole key, and the file name goes on the next line.
 The sender chooses the name, so control characters in it are shown escaped. If stderr falls behind, some
 lines are dropped and a line says how many.
-The banner gives this machine's name, when it has one, and its key, how peers reach it under `reach`, and what it serves. With
-`--expires` it then says when `serve` stops (`Serving until 15:04 (1h 30m).`). At a terminal, with no service
-manager running `serve`, it ends with `Press ctrl-c to stop.` To start `serve` at login, see
-[Run a node at login](../../use-cases/run-at-login.md).
+The banner prints on stdout when `serve` is ready. It gives this machine's name when it has one, its key,
+how peers reach it under `reach`, and what it serves. With `--expires` it ends with when `serve` stops. At a
+terminal, with no service manager running `serve`, it ends with `Press ctrl-c to stop.` To start `serve` at
+login, see [Run a node at login](../../use-cases/run-at-login.md). Output from a new home with no name, run from a
+script, so without the ctrl-c line:
+
+<!-- live-run: key, addresses, port and stop time vary; the key and addresses are elided -->
+```console
+$ swoosh serve --expires 1h ssh tv=tcp:127.0.0.1:8096
+swoosh is serving
+
+  key            ed01b3k4…
+
+reach
+  internet       on
+  this network   192.168.x.x:59314
+
+serving
+  selection  this run only (not saved)
+  ssh        your devices  sshd:
+  tv         your devices  tcp:127.0.0.1:8096
+
+Serving until 21:08 (1h).
+```
+
 `--quiet` (or `SWOOSH_QUIET`) prints no banner and no per-file lines; refusals, warnings, the `Stopped by`
 line and `Stopped serving.` still print.
 However `serve` ends (`--expires`, `swoosh stop`, ctrl-c, a service manager's stop), it prints a blank line
