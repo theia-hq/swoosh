@@ -4,110 +4,131 @@ You have a laptop, a desktop, and maybe a home server. You want to reach any of 
 others, wherever you are, without a public IP, a VPN, or a port forward. Enroll each machine under your
 one identity once; after that they all reach each other by name.
 
-This uses your [signet, devices, and membership](../keys.md#identity-your-signet-and-your-devices). Nothing
-here is per-service: a device you enroll gets into everything you run.
+This uses your [root and devices](../keys.md#identity-your-signet-and-your-devices). Nothing here is
+per-service: a device you enroll reaches everything your devices serve.
 
 ## Enroll a second device
 
-Your **signet** lives on the first machine you ran swoosh on. From it, create an invite for the new
-machine:
+Your **root** is kept on the first machine you add a device from. On the new machine, install swoosh
+([Getting started](../getting-started.md)) and run `swoosh join`. It makes the machine's key and prints the
+line to run where your root is kept:
 
-<!-- capture: swoosh invite add laptop -->
+<!-- live-run: the key and the name differ per run; `laptop` replaces the name it was captured with; shown from a terminal, where it then waits for the invite -->
 ```console
-$ swoosh invite add laptop
-invite:….ed01hcq6…
-
-recorded me/laptop -> ed01imv3ljql6kjn  [derived]
-hand this invite to the machine (a SECRET: adopting it becomes this identity and trusts your signet).
+$ swoosh join
+This machine's key: ed01xit3ttgrt4l2amqm3dne66e2ohl3y2w7g7khznwcxqszwxskcpma
+On the machine where your root is kept:  swoosh invite laptop ed01xit3ttgrt4l2amqm3dne66e2ohl3y2w7g7khznwcxqszwxskcpma
+Then paste the invite here:
 ```
 
-A derived invite is a secret. Move it to the new machine over something private and save the whole printed
-line to a file, the `invite:` prefix included. The file must be `0600` (`chmod 600 invite.txt`), or
-`adopt` refuses it. Reading from a file keeps the secret out of the process list:
+Run that line where your root is kept. The first time, it makes your root and asks you to choose its
+passphrase; after that it asks for the passphrase each time you add, renew or revoke a device. It prints the
+invite, which holds no secret and joins only the machine that made that key:
 
-<!-- capture: swoosh adopt @invite.txt -->
+<!-- live-run: the root, the dates and the invite differ per run; the invite is one long line, cut here with …; `laptop` replaces the name it was captured with -->
 ```console
-$ swoosh adopt @invite.txt
-adopted this machine as ed01imv3ljql6kjn  [mine]
-trusting signet ed01hcq6…: `swoosh serve` now admits its members and delegates.
-compare that signet with the owner out of band before serving: the token is not signed by the signet it names, so it alone does not prove who sent it.
-stored your membership badge: this device now reaches your gated services.
+$ swoosh invite laptop ed01xit3ttgrt4l2amqm3dne66e2ohl3y2w7g7khznwcxqszwxskcpma
+Root passphrase:
+me/laptop will be one of your own devices: it reaches everything your devices serve.
+invite:ed016uhcii7rrh32jb76cdssftkzbdrlkfc7nad3veish26j5jtw54ua.…
+me/laptop runs 90d from now, until 2027-02-28 (the default; --expires sets 1h to 365d).
 ```
 
-An invite is a token, not proof of who sent it: compare that signet with the owner out of band before
-serving. The laptop is now a device your signet vouches for. Repeat once per machine. To keep the secret from
-travelling at all, make the key ON the new machine first (`swoosh status --key` prints it) and sign for that
-key with `swoosh invite add laptop --for <key>` instead.
+Paste it into the waiting `swoosh join` on the new machine, or pipe a file to it:
+`swoosh join < laptop.invite`.
+
+<!-- live-run: the root and the date differ per run; the lines about locking the key are cut -->
+```console
+This machine is now me/laptop, a device of this root, until 2027-02-28:
+  root:ed01q4yf4w4ya6mbn3zdswlqpvbh7xsllkavdiuh6nmuh7ceie2eot2a
+
+An invite alone does not prove who sent it.
+On the machine that keeps your root, check that swoosh status shows that key.
+If it does not, leave this root:
+  swoosh leave
+```
+
+An invite is a token, not proof of who sent it: compare that root with the `key` row under `your root` in
+`swoosh status` where your root is kept. The laptop is now one of your devices. Repeat once per machine. A
+machine with no console takes `swoosh invite <name> --new-key`, whose invite carries the key and is a
+secret: [CI runner](ci-runner.md) shows it.
 
 ## Reach any of them
 
-On the machine you want to reach, stay online:
+On the machine you want to reach, stay online. A device serves what its saved list says; `swoosh serve` with
+service names serves exactly those for this run:
 
-<!-- live-run: the announced LAN address is this host's, one line each; 192.168.x.x stands in for yours -->
+<!-- live-run: the key and the network address differ per run -->
 ```console
-$ swoosh serve
-swoosh ready
+$ swoosh serve ssh ping speed
+swoosh is serving
 
-    ed01lezchywdg2izx5bvyaka433iqzg4oxbt7j2aoxp7tjtyq2a7jjqq
+  key            ed01innk7onrsvq76ndhyshcee6sj74moeqym233akcdqojqamejolkq
 
-how peers reach you
-  internet   automatic; peers reach you by the key above, even across NATs
-  records    n0's public discovery: your addresses, for anyone with your key
-  local      automatic; your devices just need the key (mDNS), announced at:
-             192.168.x.x:58131
+reach
+  internet       on
+  this network   172.20.10.3:61929
 
 serving
-  family-gated   your devices + peers you've granted
-    ping    round-trip probe
-    speed   throughput test
-
-ctrl-c to stop
+  selection  this run only (not saved)
+  ssh        your devices  sshd:
+  ping       your devices  ping:
+  speed      your devices  speed:
 ```
 
-Save its key under a name once, then reach it by name from any of your devices. Because both machines
-carry your membership, the gate admits you with nothing to present:
+Sample output. The banner also has a `this machine` row, such as `me/desk`, when the machine has a name. At a terminal it ends with `Press ctrl-c to stop.` Every device of yours is named
+`me/<name>`, so reach it by that name from any other device. Both machines are yours, so the gate admits you
+with nothing to present:
 
-<!-- capture: swoosh contact add desk ed01hcq6balrlxwadoj6w5kuws7teeydqwewgekucw2duevh72yu6k2q -->
+<!-- live-run: round-trip times differ per run; this run was on one network, so the path is direct; `me/desk` replaces the name it was captured with -->
 ```console
-$ swoosh contact add desk ed01hcq6balrlxwadoj6w5kuws7teeydqwewgekucw2duevh72yu6k2q
-Added desk -> ed01hcq6balr….
+$ swoosh ping me/desk -c 4
+me/desk, direct
+
+    0.3 ms
+    0.5 ms
+    0.6 ms
+    0.5 ms
+
+4 of 4 answered   min 0.3 ms   avg 0.5 ms   max 0.6 ms
 ```
 
-<!-- live-run: real iroh RTT over the internet, non-deterministic; 135.129.x.x masks the peer's address; re-capture before release -->
+Over the internet the first line can read `relayed through <relay>` until a direct path forms; see
+[transports](../transports.md#iroh). `swoosh status me/desk` shows the same in one line, and for your own
+devices what each one serves:
+
+<!-- live-run: the path and the time differ per run; `me/desk` replaces the name it was captured with -->
 ```console
-$ swoosh ping desk -c 4
-desk/default
-  path: direct
-  4 sent, 4 received, 0% loss
-  rtt min/avg/max/mdev = 41.843/113.534/299.872/93.169 ms
+$ swoosh status me/desk
+me/desk   reachable, direct, 1.2 ms; serving ssh, tv
 ```
 
-Reach output names the contact and the device (`desk/default`); a key saved without a device name is
-filed as `default`.
+`swoosh speed me/desk` measures throughput the same way.
 
 ## ssh in, keyless setup
 
-If the desktop serves its shell, ssh to it by name over the overlay. It uses your normal ssh keys; there
-is no public IP or port to expose:
+If the desktop serves its shell, ssh to it by name over the overlay. There is no public IP or port to
+expose:
 
 <!-- manual: interactive ssh -->
 ```console
-$ swoosh ssh desk
+$ swoosh ssh me/desk
 ```
 
-The desktop offers its shell once with `swoosh serve ssh` (a keyless shell, gated to your signet)
-or points at an existing sshd with `swoosh serve ssh=tcp:127.0.0.1:22`.
+The desktop offers its shell once with `swoosh serve ssh` (a keyless shell, for your devices only) or points
+at an existing sshd with `swoosh serve ssh=tcp:127.0.0.1:22` to use your normal ssh keys. To serve it on
+every start, save it with `swoosh service add ssh`.
 
 ## The limit
 
-A device carrying your membership reaches every gated service on any node you run. If a device is lost or
-stolen, revoke it where your root is kept: `swoosh revoke me/laptop`. It says which of your devices took
-it and which did not. A revoke lands live: it takes effect on the next dial, typically within a couple of seconds, no restart. It does
-not cut a session already in progress; the held connection drains. See
+A device of yours reaches every service any of your devices serves. If a device is lost or stolen, revoke it
+where your root is kept: `swoosh revoke me/laptop`. It blocks the device on this machine, asks for your root's
+passphrase, and says which of your devices took the revoke and which did not. A running `swoosh serve` picks
+it up without a restart. A device that never syncs keeps admitting the revoked one until its date. See
 [revocation](../keys.md#revocation).
 
 ## Next
 
-- [Keys](../keys.md#device) what a device and membership are.
+- [Keys](../keys.md) what a root and a device are.
 - [Family media center](family-media-center.md) a box the whole household reaches, owned by no one.
-- [Commands](../reference/commands.md#ssh) ssh, reach, and send over the overlay.
+- [Commands](../reference/commands.md#ssh) ssh, ping, and send over the overlay.

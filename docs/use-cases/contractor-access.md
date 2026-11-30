@@ -4,73 +4,85 @@ You are bringing in a contractor for a few weeks. They need one service on one m
 build box, and nothing else. When the engagement ends, access ends. No shared password to rotate, no VPN
 account to remember to delete.
 
-Give them a [grant](../keys.md#grant) bound to their [fleet](../keys.md#fleet) with a short life. It is
-theft-resistant (only their machines can use it), it covers whatever laptop they work from, and it goes
-away on its own.
+Give them a link to that one service with a short life. Only their machines can use it, it covers every
+machine they own, and it ends on its own.
 
-## Grant one service, timed
+## Share one service, timed
 
-Record the contractor's signet (they read it from the `key` row under `your root` in `swoosh status` on their machine and send it), then
-grant their fleet the one service, with an expiry:
+The contractor installs swoosh ([Getting started](../getting-started.md)). Ask them for their root: on their
+machine, the `key` row under `your root` in `swoosh status`. A contractor with one machine and no root can
+send that machine's key (`swoosh status --key`) instead; save it as `contractor/laptop` and share to that
+name.
 
-<!-- capture: swoosh grant issue ssh --for fleet:contractor --expires 14d -->
+On the build box, save the contractor's root under a name, and make sure the box lists `ssh` among the
+services it serves:
+
+<!-- live-run: the root key differs per run -->
 ```console
-$ swoosh contact signet contractor ed01o6vqymgz727gazsni37uoify447gropuhsuduzd6lbn4q5iscxfq
-recorded contractor's signet -> ed01o6vqymgz727g
+$ swoosh contact add contractor root:ed01kjlxf3j52iczpxujf7enec2knb7jwho5ota2oj7pcit3jtw2e5eq
+Saved root:ed01kjlxf3j5… as contractor's root.
 
-$ swoosh grant issue ssh --for fleet:contractor --expires 14d
-issued a fleet-bound grant for `ssh` to fleet signet ed01o6vqymgz727g…
-  every device that signet vouches for can use it (theft-resistant); expires in 14d
-  revoke: swoosh revoke ed01o6vqymgz727g…
-swoosh:ed01hcq6…
+$ swoosh service add ssh
+Added ssh to the saved list.
 ```
 
-Hand them the `swoosh:` link. On the build box, serve the shell gated:
+Then share `ssh` with them for 14 days:
+
+<!-- live-run: the end date and the link differ per run; the link is one long line, cut here with … -->
+```console
+$ swoosh share ssh contractor --expires 14d
+All of contractor's machines can open a shell on this machine until 14 Dec 2026 (14d).
+the link dials this machine: it works while this machine serves ssh.
+This link is for the next bare swoosh serve.
+Saved policy does not mark ssh off.
+That shell can reach your other devices.
+
+swoosh:ed016uhcii7rrh32jb76cdssftkzbdrlkfc7nad3veish26j5jtw54ua.clwaecx7aefa6ylvorug64tjor4v6ytpovxgicrymvsdamllnjwhqzrtni2te2…
+
+To stop sharing with contractor:
+  swoosh revoke contractor
+```
+
+Hand them the `swoosh:` line. On the build box, serve:
 
 <!-- manual: long-running serve -->
 ```console
-$ swoosh serve ssh
+$ swoosh serve
 ```
 
 ## What the contractor does
 
-They present the link when they ssh in. Any machine their signet vouches for can use it, so their work
+They give the link where they would give a machine name. Any machine of theirs can use it, so their work
 laptop and their spare both reach the box, with the same link:
 
 <!-- manual: interactive ssh -->
 ```console
-$ swoosh ssh swoosh:ed01hcq6…
+$ swoosh ssh swoosh:<the whole link>
 ```
 
 They reach `ssh` and nothing else. The link names one service; the gate refuses everything it does not
 name.
 
-## What you have issued
+## What you have shared
 
-<!-- live-run: this machine's key and the link's id and end differ per run -->
+`swoosh status` lists each link you made under `links you shared`, with the end date:
+
+<!-- live-run: the link's id, the root and the end differ per run; only this block of the report is shown -->
 ```console
 $ swoosh status
-this machine     not one of your devices yet
-  key            ed01slc6uxmtglqlm77rtvyq6mkcwkd5nhumkipcpkgoemdmxchhoa6a
-  lock           none
-  serving        ping, speed, when swoosh serve runs
-  home           /home/ada/.local/state/swoosh
-
+…
 contacts
-  contractor  root:ed01o6vqymgz…
+  contractor  root:ed01kjlxf3j5…
 
 links you shared
-  a4a0e014  ssh  root:ed01o6vqymgz…  until 2026-10-08
-
-to join yours, paste its invite into: swoosh join
-to make your root on this machine: swoosh invite <name> <key>
+  9bcd00e7  ssh  root:ed01kjlxf3j5…  until 2026-12-14
 ```
 
 ## Cut them off
 
-The link expires on its own at the end of the engagement. To cut access early, revoke their fleet:
+The link ends on its own at the end of the engagement. To cut access early, revoke the contractor:
 
-<!-- capture: swoosh revoke contractor -->
+<!-- live-run: the contact's name here is contractor -->
 ```console
 $ swoosh revoke contractor
 Revoked contractor.
@@ -80,13 +92,13 @@ Revoked contractor.
 
 ## The limit
 
-A revoke lands live: it takes effect on the box's next dial, typically within a couple of seconds, no
-restart. It does not cut a session already in progress. A fleet-bound grant also stays usable from any device the contractor still
-holds until it expires or you revoke it, so keep the expiry short. See
-[revocation](../keys.md#revocation).
+A link is for whoever holds a machine of the contractor's until it ends or you revoke it, so keep the expiry
+short. `swoosh share` says `That shell can reach your other devices`, so share it only from a box you accept
+that for. A revoke needs no restart: a running `swoosh serve` picks it up
+and ends the sessions open under that link. See [revocation](../keys.md#revocation).
 
 ## Next
 
-- [Keys](../keys.md#the-one-trade) bound versus delegable, and why.
-- [CI runner](ci-runner.md) a machine credential you can revoke, for automation.
+- [Keys](../keys.md) what a device and a link are.
+- [CI runner](ci-runner.md) a machine you can revoke, for automation.
 - [Commands](../reference/commands.md#share) `share` makes a link and shorter copies; [revoke](../reference/commands.md#revoke) takes them back.

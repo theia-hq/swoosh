@@ -8,9 +8,10 @@ Everything below runs on the machine that should stay reachable. A bare `swoosh 
 machine's saved list of services, so add what it should serve first. The examples serve a
 [gated](../keys.md#the-gate) shell ([serve](../reference/commands/serve.md) covers every service form):
 
-<!-- manual: runs on the machine that stays reachable, not here -->
+<!-- live-run: run on a throwaway home; the service manager steps below are not run here -->
 ```console
 $ swoosh service add ssh
+Added ssh to the saved list.
 ```
 
 ## On Linux: a systemd user service
