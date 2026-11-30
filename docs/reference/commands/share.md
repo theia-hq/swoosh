@@ -28,9 +28,20 @@ Usage: swoosh share [OPTIONS] <service> [who]
 $ swoosh share ssh bob/laptop
 bob/laptop can open a shell on this machine until 15:04 (1h).
 the link dials this machine: it works while this machine serves ssh.
-that shell can reach your other devices.
+That shell can reach your other devices.
+
 swoosh:ed01…
+
+To stop sharing with bob/laptop:
+  swoosh revoke bob/laptop
+That ends every link given to it, not only this one.
 ```
+
+Sample output; the end time and the link differ per run. Every share ends by saying how to take it back. For
+a person (`bob`) it is `To stop sharing with bob:` and `  swoosh revoke bob`. For a machine, as above, it adds
+the last line, because revoking a machine ends every link given to it. A link to `anyone` has no name to
+revoke, so it prints `To revoke only this link, save it to a file and run swoosh revoke <file>.` and `Or pipe
+it to swoosh revoke -.`; with `--save` it prints `To revoke only this link:` and `  swoosh revoke <path>`.
 
 **Things to know.** Only the link goes to stdout, so `swoosh share ssh anyone --once > ssh.link` captures it
 alone. A link for a person, a machine or a key works only there and cannot be copied; a link for `anyone`

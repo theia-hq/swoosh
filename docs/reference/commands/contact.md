@@ -16,7 +16,7 @@ Usage: swoosh contact [OPTIONS] <COMMAND>
 <!-- capture: swoosh contact add alice/desk ed01hcq6balrlxwadoj6w5kuws7teeydqwewgekucw2duevh72yu6k2q -->
 ```console
 $ swoosh contact add alice/desk ed01hcq6balrlxwadoj6w5kuws7teeydqwewgekucw2duevh72yu6k2q
-added alice/desk -> ed01hcq6balr…
+Added alice/desk -> ed01hcq6balr….
 ```
 
 **Things to know.** The name's shape decides what is saved. `alice/laptop` is one machine: `swoosh ping

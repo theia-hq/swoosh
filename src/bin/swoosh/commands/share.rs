@@ -34,7 +34,7 @@ use bifrost::NodeId;
 use clap::Args;
 use nauthy::{Cap, CapError, Link, Service};
 use swoosh::contacts::{ContactRef, Contacts, ContactsStore, ME, Petname};
-use swoosh::escape::EscapedPath;
+use swoosh::escape::{EscapedPath, command_path};
 use swoosh::grants::{self, Delegation, GrantKind, GrantRecord, Grants};
 use swoosh::home::{Home, HomeWrite};
 use swoosh::names::NameError;
@@ -387,13 +387,13 @@ impl Issue {
             && self.uses == Uses::UntilItEnds
         {
             let gives = if runs_code {
-                format!("{service} opens a shell on this machine")
+                "It opens a shell on this machine."
             } else {
-                format!("whoever holds a link to anyone could use {service} any number of times")
+                "Whoever holds the link could use it any number of times."
             };
             eyre::bail!(
-                "{gives}; share it with a person: swoosh share {service} <person>\nor make a link that \
-                 works once: swoosh share {service} anyone --once"
+                "{service} cannot be shared with anyone\n  {gives}\n  Share it with a person instead:\n    \
+                 swoosh share {service} <person>"
             );
         }
         let gives = Gives::of(service, serves);
@@ -427,14 +427,18 @@ impl Issue {
                 err,
                 "{service} was reported unavailable; making this link does not enable it."
             )?,
-            ShareBasis::Next { off: false } => writeln!(
-                err,
-                "this link is for the next bare `swoosh serve`; {service} is not marked off in saved policy."
-            )?,
-            ShareBasis::Next { off: true } => writeln!(
-                err,
-                "this link is for the next bare `swoosh serve`; {service} remains unavailable while marked off in saved policy. Making this link does not enable it."
-            )?,
+            ShareBasis::Next { off: false } => {
+                writeln!(err, "This link is for the next bare swoosh serve.")?;
+                writeln!(err, "Saved policy does not mark {service} off.")?;
+            }
+            ShareBasis::Next { off: true } => {
+                writeln!(err, "This link is for the next bare swoosh serve.")?;
+                writeln!(
+                    err,
+                    "Saved policy marks {service} off, so it stays unavailable."
+                )?;
+                writeln!(err, "Making this link does not enable it.")?;
+            }
         }
         match (bound.bind, runs_code) {
             (Bind::Anyone, true) => writeln!(
@@ -446,11 +450,22 @@ impl Issue {
                 "anyone holding this link can use it: send it privately."
             )?,
             (Bind::Device(_) | Bind::Fleet(_), true) => {
-                writeln!(err, "that shell can reach your other devices.")?;
+                writeln!(err, "That shell can reach your other devices.")?;
             }
             (Bind::Device(_) | Bind::Fleet(_), false) => {}
         }
-        delivered.print(out)
+        // The signed shape: the result, a blank line, the link alone on stdout, a blank line, then how to
+        // take it back. Read before the link prints: a saved link is taken back from its file.
+        let take_back = bound.stop.lines(&delivered);
+        writeln!(err)?;
+        err.flush()?;
+        delivered.print(out)?;
+        out.flush()?;
+        writeln!(err)?;
+        for line in take_back {
+            writeln!(err, "{line}")?;
+        }
+        Ok(())
     }
 
     /// The bind the recipient names, with what the ledger records for it. A person is the root saved for
@@ -470,12 +485,13 @@ impl Issue {
                     holder: grants::ANYONE.to_owned(),
                     subject: Subject::Named(ANYONE.to_owned()),
                     who: ANYONE.to_owned(),
+                    stop: Stop::Anyone,
                 }
             }
             Recipient::Person(person) => {
                 let Some(root) = contacts.signet(person).map(|saved| saved.node) else {
                     eyre::bail!(
-                        "{person} has no root saved here: swoosh contact add {person} <root key>"
+                        "{person} has no root saved here:\n  swoosh contact add {person} <root key>"
                     );
                 };
                 Bound::fleet(home, root, &person.to_string()).await?
@@ -495,6 +511,7 @@ impl Issue {
                             who: "Every machine of this root",
                             key: root.to_string(),
                         },
+                        stop: Stop::Root(root.key()),
                         ..Bound::fleet(home, root.key(), &root.to_string()).await?
                     }
                 }
@@ -504,18 +521,26 @@ impl Issue {
                     [one] => one.node,
                     _ => eyre::bail!("{device} names more than one device; name exactly one"),
                 };
-                Bound::machine(node, Subject::Named(device.to_string()))?
+                Bound::machine(
+                    node,
+                    Subject::Named(device.to_string()),
+                    Stop::Device(device.to_string()),
+                )?
             }
             // A key is one machine: its name here when the book saves it as one, else the key itself.
             Recipient::Key(key) => {
-                let subject = match contacts.saved_at(key) {
-                    Some(name) if name.device().is_some() => Subject::Named(name.to_string()),
-                    _ => Subject::Unsaved {
+                let saved = contacts
+                    .saved_at(key)
+                    .filter(|name| name.device().is_some());
+                let stop = Stop::machine(saved.as_ref(), *key);
+                let subject = match saved {
+                    Some(name) => Subject::Named(name.to_string()),
+                    None => Subject::Unsaved {
                         who: "The machine with this key",
                         key: key.to_string(),
                     },
                 };
-                Bound::machine(*key, subject)?
+                Bound::machine(*key, subject, stop)?
             }
         })
     }
@@ -577,6 +602,82 @@ struct Bound {
     subject: Subject,
     /// The recipient as a refusal names it.
     who: String,
+    /// How the link is taken back.
+    stop: Stop,
+}
+
+/// How a link made here is taken back, as its result says after the link. Each command ends the link and
+/// any other this machine gave the same holder, except a link for anyone, which only its own text names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Stop {
+    /// Every machine of a saved person: revoked by the person's name.
+    Person(String),
+    /// One machine of a saved person: revoked by `<person>/<name>`.
+    Device(String),
+    /// One machine no device name here holds: revoked by its whole key.
+    Machine(NodeId),
+    /// Every machine of a root no name here holds: revoked by its whole key, bare. `root:<key>` would end
+    /// the root everywhere, not the links given to it.
+    Root(NodeId),
+    /// Anyone: revoked by the link itself, from its file or on stdin.
+    Anyone,
+}
+
+impl Stop {
+    /// One machine, by `key`: by the device name the book saves it as, as the share names it, unless that
+    /// name is `me/<name>`, whose revoke ends the device itself rather than the links given to it.
+    fn machine(saved: Option<&ContactRef>, key: NodeId) -> Self {
+        match saved {
+            Some(name) if name.device().is_some() && name.petname().as_str() != ME => {
+                Self::Device(name.to_string())
+            }
+            _ => Self::Machine(key),
+        }
+    }
+
+    /// The lines that say it, for the link as `delivered` put it.
+    fn lines(&self, delivered: &Delivered<'_>) -> Vec<String> {
+        // A device's or a key's command ends every link that holder was given, so the last line says so.
+        const EVERY_LINK: &str = "That ends every link given to it, not only this one.";
+        match (self, delivered) {
+            (Self::Person(person), _) => vec![
+                format!("To stop sharing with {person}:"),
+                format!("  swoosh revoke {person}"),
+            ],
+            (Self::Device(device), _) => vec![
+                format!("To stop sharing with {device}:"),
+                format!("  swoosh revoke {device}"),
+                EVERY_LINK.to_owned(),
+            ],
+            (Self::Machine(key), _) => vec![
+                "To stop sharing with that machine:".to_owned(),
+                format!("  swoosh revoke {key}"),
+                EVERY_LINK.to_owned(),
+            ],
+            (Self::Root(key), _) => vec![
+                "To stop sharing with that root:".to_owned(),
+                format!("  swoosh revoke {key}"),
+            ],
+            (Self::Anyone, Delivered::Saved(path)) => vec![
+                "To revoke only this link:".to_owned(),
+                format!("  swoosh revoke {}", command_path(&revocable(path))),
+            ],
+            (Self::Anyone, Delivered::Printed(_)) => vec![
+                "To revoke only this link, save it to a file and run swoosh revoke <file>."
+                    .to_owned(),
+                "Or pipe it to swoosh revoke -.".to_owned(),
+            ],
+        }
+    }
+}
+
+/// `path` as `revoke` reads a path: one that starts `./`, `/` or `~/`, so a relative `--save` file is not
+/// read as a person's name.
+fn revocable(path: &Path) -> PathBuf {
+    if swoosh::peer::is_path(&path.to_string_lossy()) {
+        return path.to_owned();
+    }
+    Path::new(".").join(path)
 }
 
 /// Who the line that says what a link gives starts with: a name, or, for a key no name here holds, a
@@ -595,7 +696,7 @@ enum Subject {
 
 impl Bound {
     /// One machine, by its key: a sealed link only that machine can use.
-    fn machine(node: NodeId, subject: Subject) -> eyre::Result<Self> {
+    fn machine(node: NodeId, subject: Subject, stop: Stop) -> eyre::Result<Self> {
         Ok(Self {
             bind: Bind::Device(node.verify_key()?),
             kind: GrantKind::Device,
@@ -603,6 +704,7 @@ impl Bound {
             holder: node.to_string(),
             subject,
             who: node.to_string(),
+            stop,
         })
     }
 
@@ -623,6 +725,7 @@ impl Bound {
             holder: root.to_string(),
             subject: Subject::Named(format!("All of {who}'s machines")),
             who: who.to_owned(),
+            stop: Stop::Person(who.to_owned()),
         })
     }
 }
@@ -704,12 +807,12 @@ fn copy(
     let ends = source
         .cap()
         .valid_until()?
-        .ok_or_else(|| eyre::eyre!("this link carries no end date; nothing was copied."))?;
+        .ok_or_else(|| eyre::eyre!("this link carries no end date; nothing was copied"))?;
     let left = ends
         .duration_since(now)
         .ok()
         .filter(|left| !left.is_zero())
-        .ok_or_else(|| eyre::eyre!("this link has ended; nothing was copied."))?;
+        .ok_or_else(|| eyre::eyre!("this link has ended; nothing was copied"))?;
     // A copy ends where `--expires` asked only when that is sooner than its link; otherwise it ends with its
     // link, and its line says so rather than print a span nobody typed.
     let asked = expires.filter(|asked| asked.duration() < left);
@@ -723,8 +826,8 @@ fn copy(
     let delivered = Delivered::new(&copy, save)?;
     let until = Until::from_now(span, asked);
     match asked {
-        Some(_) => writeln!(err, "the copy works until {until}.")?,
-        None => writeln!(err, "the copy works until {until}, when its link ends.")?,
+        Some(_) => writeln!(err, "The copy works until {until}.")?,
+        None => writeln!(err, "The copy works until {until}, when its link ends.")?,
     }
     writeln!(
         err,
@@ -844,10 +947,10 @@ fn read_stdin(stdin: impl Read) -> eyre::Result<Link> {
     stdin
         .take(MAX_STDIN)
         .read_to_string(&mut text)
-        .map_err(|_| Usage("stdin held no link.".to_owned()))?;
+        .map_err(|_| Usage("stdin held no link".to_owned()))?;
     let text = text.trim();
     if !swoosh::link::is_prefixed(text) {
-        return Err(Usage("stdin held no link.".to_owned()).into());
+        return Err(Usage("stdin held no link".to_owned()).into());
     }
     swoosh::link::parse(text).map_err(|error| Usage(format!("stdin: {error}")).into())
 }

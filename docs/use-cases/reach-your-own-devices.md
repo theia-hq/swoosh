@@ -70,7 +70,7 @@ carry your membership, the gate admits you with nothing to present:
 <!-- capture: swoosh contact add desk ed01hcq6balrlxwadoj6w5kuws7teeydqwewgekucw2duevh72yu6k2q -->
 ```console
 $ swoosh contact add desk ed01hcq6balrlxwadoj6w5kuws7teeydqwewgekucw2duevh72yu6k2q
-added desk -> ed01hcq6balrlxwa
+Added desk -> ed01hcq6balr….
 ```
 
 <!-- live-run: real iroh RTT over the internet, non-deterministic; 135.129.x.x masks the peer's address; re-capture before release -->

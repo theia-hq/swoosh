@@ -25,7 +25,7 @@ fn a_name_outside_the_alphabet_refuses() {
     assert_eq!(
         "a.b".parse::<Name>().map_err(|error| error.to_string()),
         Err(
-            "a.b is not a name: a name uses a-z, 0-9 and -, and starts with a letter or digit."
+            "a.b is not a name: a name uses a-z, 0-9 and -, and starts with a letter or digit"
                 .to_owned()
         )
     );

@@ -72,6 +72,26 @@ struct Served {
 }
 
 impl Served {
+    /// The first stderr line holding `text` and the `after` lines that follow it, joined, once they are all
+    /// printed.
+    fn stderr_block(&self, text: &str, after: usize) -> String {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let lines = self.stderr.lock().unwrap();
+            if let Some(at) = lines.iter().position(|line| line.contains(text))
+                && lines.len() > at + after
+            {
+                return lines[at..=at + after].join("\n");
+            }
+            assert!(
+                Instant::now() < deadline,
+                "serve printed no block with {text:?}: {lines:?}"
+            );
+            drop(lines);
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
     /// The first line on its stderr that contains `text`, waiting a bounded time for the reader to catch up.
     fn stderr_line(&self, text: &str) -> String {
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -745,9 +765,8 @@ fn serve_warns_of_sshd_under_a_name_with_links_for_another_target() {
 
     let served = serve(&scratch.0, &["ssh=sshd:"]);
     assert_eq!(
-        served.stderr_line("live links"),
-        "warning: ssh has live links made when it served tcp:localhost:22 or nothing, and they are refused \
-         while it serves something else (swoosh status lists them under links you shared)"
+        served.stderr_block("live links", 3),
+        "warning: ssh has live links made when it served tcp:localhost:22 or nothing\n  They are refused while it serves something else.\n  To see them, look under \"links you shared\":\n    swoosh status"
     );
     let stderr = served.stderr.lock().unwrap().join("\n");
     assert!(
@@ -771,11 +790,10 @@ async fn serve_warns_of_a_shell_over_an_anyone_link_and_its_gate_refuses_it() {
     let link = swoosh::link::parse(&swoosh(&scratch.0, &["share", "ssh", "anyone"])).unwrap();
 
     let served = serve(&scratch.0, &["ssh=sshd:"]);
-    let warning = served.stderr_line("live links");
+    let warning = served.stderr_block("live links", 3);
     assert_eq!(
         warning,
-        "warning: ssh has live links made when it served tcp:localhost:22, and they are refused while it \
-         serves something else (swoosh status lists them under links you shared)"
+        "warning: ssh has live links made when it served tcp:localhost:22\n  They are refused while it serves something else.\n  To see them, look under \"links you shared\":\n    swoosh status"
     );
     assert!(!warning.contains("swoosh revoke"), "{warning}");
 
@@ -801,13 +819,12 @@ fn serve_warns_of_recv_under_a_name_with_anyone_links_for_another_target() {
     std::fs::create_dir_all(&dir).unwrap();
     let entry = format!("drop=recv:{}", dir.display());
     let served = serve(&scratch.0, &[&entry]);
-    let warning = served.stderr_line("live links");
+    let warning = served.stderr_block("live links", 3);
     drop(served);
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(
         warning,
-        "warning: drop has live links made when it served nothing, and they are refused while it serves \
-         something else (swoosh status lists them under links you shared)"
+        "warning: drop has live links made when it served nothing\n  They are refused while it serves something else.\n  To see them, look under \"links you shared\":\n    swoosh status"
     );
 }
 

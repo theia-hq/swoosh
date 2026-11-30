@@ -558,3 +558,18 @@ fn a_torsioned_key_inside_a_roster_update_is_refused() {
         )))
     );
 }
+
+/// A list holding a key no one can hold prints in the person's words: the list and the key, never a
+/// `device key`. Red when the old wording returns.
+#[test]
+fn no_device_key_in_print() {
+    let refused = FormatError::BadKey(nauthy::KeyError::HasTorsion).to_string();
+    assert_eq!(
+        refused,
+        format!(
+            "the list holds a key that is not usable: {}",
+            nauthy::KeyError::HasTorsion
+        )
+    );
+    assert!(!refused.contains("device key"), "{refused}");
+}

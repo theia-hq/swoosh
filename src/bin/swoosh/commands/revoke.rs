@@ -250,7 +250,7 @@ impl RevokeCmd {
                 key_links(home, &[key], &short, err).await?;
                 Ok(None)
             }
-            Target::Stdin => Err(Usage("stdin held no link.".to_owned()).into()),
+            Target::Stdin => Err(Usage("stdin held no link".to_owned()).into()),
         }
     }
 
@@ -273,7 +273,7 @@ impl RevokeCmd {
         }
         let key = typed.key();
         if own_key(home)?.is_some_and(|own| key.verify_key().is_ok_and(|key| key == own)) {
-            eyre::bail!("that is this machine's key, not a root.");
+            eyre::bail!("that is this machine's key, not a root");
         }
         // Classified first, with no lock, prompt or write: a root this machine knows stays a root when a
         // list of devices also names its key, so only a key no root here is asked as a device's.
@@ -299,7 +299,7 @@ impl RevokeCmd {
                 None => eyre::eyre!("{ROOT_NEEDS_TERMINAL}"),
             })?;
         if answer == token::Typed::Other {
-            eyre::bail!("that was not {}; nothing was revoked.", typed.token());
+            eyre::bail!("that was not {}; nothing was revoked", typed.token());
         }
 
         match &kind {
@@ -339,11 +339,10 @@ impl RevokeCmd {
             writeln!(err, "{line}")?;
         }
         if kind.admitted() && swoosh::home::serve_running(home).await {
-            writeln!(
-                err,
-                "sessions from devices of {root} end now, yours too if you reached this machine as one."
-            )?;
-            writeln!(err, "sessions through links this machine made stay open.")?;
+            // Wrapped at its comma, the next line on at the same indent, so it fits 80 with any root.
+            writeln!(err, "Sessions from devices of {root} end now,")?;
+            writeln!(err, "yours too if you reached this machine as one.")?;
+            writeln!(err, "Sessions through links this machine made stay open.")?;
         }
         Ok(())
     }
@@ -381,7 +380,8 @@ impl RevokeCmd {
         let pin = pin(home).await;
         if pin.is_none_or(|pin| pin != issuer) {
             eyre::bail!(
-                "this link was issued by {}, not by this machine or your root. Revoke it where it was issued.",
+                "this link was issued by {}, not by this machine or your root\n  Revoke it where it was \
+                 issued.",
                 short(&issuer)
             );
         }
@@ -423,7 +423,7 @@ impl RevokeCmd {
         // No list of your devices here carries it: it has ended, or this machine has not seen its device
         // yet. Until it ends, your other devices may admit it.
         let Some(ends) = link.cap().expiry().ok().flatten().map(unix_secs) else {
-            eyre::bail!("this link carries no end date; nothing revoked.");
+            eyre::bail!("this link carries no end date; nothing revoked");
         };
         let reach = if ends <= unix_now() {
             self.no_root()?;
@@ -459,7 +459,7 @@ impl RevokeCmd {
         };
         if own_key(home)?.is_some_and(|own| own == row.key) {
             eyre::bail!(
-                "me/{name} is this machine. To stop being one of your devices: swoosh leave"
+                "me/{name} is this machine\n  To stop being one of your devices:\n    swoosh leave"
             );
         }
 
@@ -689,7 +689,8 @@ impl Kind {
             )],
             Self::Contact(person) => vec![
                 format!("{root} is {person}'s root; this machine will never trust it again."),
-                format!("to stop sharing with {person} instead: swoosh revoke {person}"),
+                format!("to stop sharing with {person} instead:"),
+                format!("  swoosh revoke {person}"),
             ],
             Self::Unknown => vec![format!(
                 "this machine does not know {root}, and will never trust it."
@@ -702,12 +703,15 @@ impl Kind {
         match self {
             Self::Holder(_) => vec![
                 format!("retired {root}, your root, on this machine."),
-                "to make a new root: swoosh invite <name> <key>".to_owned(),
-                "tell your contacts; each of them runs: swoosh contact add <you> <new root key>"
-                    .to_owned(),
+                "to make a new root:".to_owned(),
+                "  swoosh invite <name> <key>".to_owned(),
+                "tell your contacts; each of them runs:".to_owned(),
+                "  swoosh contact add <you> <new root key>".to_owned(),
             ],
             // `left <root> for good.` is said from the latch read back ([`Blocked::left`]), before this.
-            Self::Device { .. } => vec!["to join a new root: swoosh join".to_owned()],
+            Self::Device { .. } => {
+                vec!["to join a new root:".to_owned(), "  swoosh join".to_owned()]
+            }
             // Said from the latch read back ([`Blocked::for_good`]), never from here.
             Self::Contact(_) | Self::Unknown => Vec::new(),
         }
@@ -730,12 +734,12 @@ async fn device_key(home: &Home, key: NodeId) -> eyre::Result<Option<String>> {
         };
         return Ok(Some(if person.as_str() == ME {
             format!(
-                "that is me/{name}'s key, not a root; to revoke the device: swoosh revoke me/{name}"
+                "that is me/{name}'s key, not a root; to revoke the device:\n  swoosh revoke me/{name}"
             )
         } else {
             format!(
-                "that is {person}/{name}'s key, not a root; to take back the links this machine gave it: \
-                 swoosh revoke {person}/{name}"
+                "that is {person}/{name}'s key, not a root\n  To take back the links this machine gave \
+                 it:\n    swoosh revoke {person}/{name}"
             )
         }));
     }
@@ -854,10 +858,8 @@ impl Publish {
             err,
             "me/{name} can never rejoin your devices with its current key."
         )?;
-        writeln!(
-            err,
-            "to add {name} again, first run this at its console: swoosh leave --new-key"
-        )?;
+        writeln!(err, "To add {name} again, first run this at its console:")?;
+        writeln!(err, "  swoosh leave --new-key")?;
         Ok(reach)
     }
 }
@@ -881,7 +883,7 @@ async fn person_links(home: &Home, person: &Petname, err: &mut impl Write) -> ey
     let home_lock = HomeWrite::take(home).await?;
     let given = given_to(home, &holders).await?;
     if given.is_empty() {
-        eyre::bail!("no link from this machine was given to {person}; nothing revoked.");
+        eyre::bail!("no link from this machine was given to {person}; nothing revoked");
     }
     let entries: Vec<_> = given.into_iter().map(Revocation::Id).collect();
     swoosh::revoked::add(&home_lock, home, entries.iter().cloned())?;
@@ -898,7 +900,9 @@ async fn person_links(home: &Home, person: &Petname, err: &mut impl Write) -> ey
 fn unknown(error: ResolveError) -> eyre::Report {
     match error {
         ResolveError::UnknownPetname(person) => {
-            eyre::eyre!("{person} is not one of your contacts (`swoosh status`)")
+            eyre::eyre!(
+                "{person} is not one of your contacts\n  To list your contacts:\n    swoosh status"
+            )
         }
         other => other.into(),
     }
@@ -928,9 +932,10 @@ async fn key_links(
     }
     if revoked == 0 {
         let mut lines = vec![format!(
-            "no link from this machine was given to {what}; nothing revoked."
+            "no link from this machine was given to {what}; nothing revoked"
         )];
-        lines.extend(trailing);
+        // Under the refusal's head, what else the key is reads as its detail, two in.
+        lines.extend(trailing.iter().map(|line| format!("  {line}")));
         eyre::bail!("{}", lines.join("\n"));
     }
     let what = match (rooted, keys) {
@@ -965,9 +970,11 @@ async fn also(home: &Home, key: NodeId) -> eyre::Result<Vec<String>> {
         && let Some(member) = doc.members().iter().find(|member| member.node == verify)
     {
         let name = &member.label;
-        lines.push(format!(
-            "{short} is also your device me/{name}: `swoosh revoke me/{name}` revokes the device."
-        ));
+        lines.extend([
+            format!("{short} is also your device me/{name}."),
+            "To revoke the device:".to_owned(),
+            format!("  swoosh revoke me/{name}"),
+        ]);
     }
     let store = ContactsStore::open(home).await?;
     let contacts = store.contacts();
@@ -985,9 +992,12 @@ async fn also(home: &Home, key: NodeId) -> eyre::Result<Vec<String>> {
         }
     }
     for root in roots {
-        lines.push(format!(
-            "{short} is also {root}. This did not end the root. To end a root: swoosh revoke --help"
-        ));
+        lines.extend([
+            format!("{short} is also {root}."),
+            "This did not end the root.".to_owned(),
+            "To end a root:".to_owned(),
+            "  swoosh revoke --help".to_owned(),
+        ]);
     }
     Ok(lines)
 }
@@ -1030,10 +1040,10 @@ fn read_stdin(stdin: impl Read) -> eyre::Result<Link> {
     stdin
         .take(MAX_STDIN)
         .read_to_string(&mut text)
-        .map_err(|_| Usage("stdin held no link.".to_owned()))?;
+        .map_err(|_| Usage("stdin held no link".to_owned()))?;
     let text = text.trim();
     if !swoosh::link::is_prefixed(text) {
-        return Err(Usage("stdin held no link.".to_owned()).into());
+        return Err(Usage("stdin held no link".to_owned()).into());
     }
     swoosh::link::parse(text).map_err(|error| Usage(format!("stdin: {error}")).into())
 }

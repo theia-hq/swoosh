@@ -37,9 +37,10 @@ async fn contact_rm_me_is_refused() {
     let error = remove(&home, "me/desk")
         .await
         .expect_err("a removal under me/ refuses");
-    assert!(
-        format!("{error:#}").contains("swoosh revoke me/<name>"),
-        "the refusal names revoke: {error:#}"
+    assert_eq!(
+        crate::error_lines(&error, &Vec::new()),
+        crate::commands::contact::add::add_tests::ME_REFUSED,
+        "the refusal is add's, byte for byte"
     );
     assert_eq!(
         std::fs::read(home.contacts()).expect("read the book"),
@@ -116,16 +117,22 @@ async fn contact_rm_with_live_links_refuses() {
     let error = remove(&home, "alice").await.expect_err("live links refuse");
     assert_eq!(
         format!("{error:#}"),
-        "links you shared with alice are live (2): revoke them first: swoosh revoke alice"
+        "links you shared with alice are live (2): revoke them first:\n  swoosh revoke alice"
     );
     let device = remove(&home, "alice/macbook")
         .await
         .expect_err("a device's live link refuses");
     assert_eq!(
         format!("{device:#}"),
-        "links you shared with alice/macbook are live (1): revoke them first: swoosh revoke \
+        "links you shared with alice/macbook are live (1): revoke them first:\n  swoosh revoke \
          alice/macbook"
     );
+    for refused in [&error, &device] {
+        let printed = crate::error_lines(refused, &Vec::new());
+        if let Err(breach) = crate::screen::law::holds(&printed) {
+            panic!("{breach}\n{printed}");
+        }
+    }
     assert_eq!(
         std::fs::read(home.contacts()).expect("read the book"),
         before,

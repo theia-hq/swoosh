@@ -129,7 +129,7 @@ async fn add_machine(home: &Home, name: &ContactRef, key: NodeId) -> eyre::Resul
     }
     let short = swoosh::credential::short(&key);
     match saved {
-        Saved::Created => println!("added {name} -> {short}"),
+        Saved::Created => println!("Added {name} -> {short}."),
         Saved::Unchanged | Saved::Unlearned => println!("{name} already -> {short} (unchanged)"),
     }
     Ok(())
@@ -166,7 +166,7 @@ async fn add_root(
     match saved {
         Saved::Created => {
             store.save(&home_lock)?;
-            writeln!(err, "saved {} as {person}'s root.", root.short())?;
+            writeln!(err, "Saved {} as {person}'s root.", root.short())?;
         }
         Saved::Unlearned => {
             store.save(&home_lock)?;
@@ -332,4 +332,4 @@ fn second_name(at: &ContactRef, key: NodeId) -> String {
 
 #[cfg(test)]
 #[path = "add_tests.rs"]
-mod add_tests;
+pub(crate) mod add_tests;

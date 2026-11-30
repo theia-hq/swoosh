@@ -652,7 +652,7 @@ fn invite_refuses_a_name_outside_the_rule() {
     let error = Cli::try_parse_from(["invite", "bad.name", key.as_str()]).unwrap_err();
     assert!(
         error.to_string().contains(
-            "bad.name is not a name: a name uses a-z, 0-9 and -, and starts with a letter or digit."
+            "bad.name is not a name: a name uses a-z, 0-9 and -, and starts with a letter or digit"
         ),
         "{error}"
     );

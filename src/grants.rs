@@ -687,9 +687,9 @@ impl LinksForAnother {
         )
     }
 
-    /// The line after the name: what the links were made for, that the gate refuses them, and where to
-    /// find their holders. One sentence for every engine: the gate refuses such a link per use, so the
-    /// links open nothing and no fix is owed before the start.
+    /// The lines after the name: what the links were made for, then, each on its own line, that the gate
+    /// refuses them and where to find their holders. The same for every engine: the gate refuses such a
+    /// link per use, so the links open nothing and no fix is owed before the start.
     fn reason(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let targets: Vec<&str> = self
             .targets
@@ -698,8 +698,8 @@ impl LinksForAnother {
             .collect();
         write!(
             f,
-            "has live links made when it served {targets}, and they are refused while it serves something \
-             else (swoosh status lists them under links you shared)",
+            "has live links made when it served {targets}\n  They are refused while it serves something \
+             else.\n  To see them, look under \"links you shared\":\n    swoosh status",
             targets = targets.join(" or "),
         )
     }

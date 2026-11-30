@@ -99,27 +99,6 @@ pub(crate) const OWED: &[Owed] = &[
         printed: "me/nas holds a different list of your devices. Kept every revoked key from both; your next \
                   swoosh invite or swoosh revoke settles it.",
     },
-    // `revoke`'s own lines (SW4f).
-    Owed {
-        phrase: "Your root revoked the device it stands for already.",
-        printed: "revoked the link: blocked here. Your root revoked the device it stands for already.",
-    },
-    Owed {
-        phrase: "This did not end the root.",
-        printed: "ed01eajmxegk… is also alice's root. This did not end the root. To end a root: swoosh revoke \
-                  --help",
-    },
-    Owed {
-        phrase: "sessions from devices of ",
-        printed: "sessions from devices of root:ed01rbfyqv7u… end now, yours too if you reached this machine \
-                  as one.",
-    },
-    // `serve`'s warning of links made for another target passes 80: f11's words replace it (SW4f).
-    Owed {
-        phrase: "and they are refused while it serves something else",
-        printed: "warning: drop has live links made when it served nothing, and they are refused while it serves \
-                  something else (swoosh status lists them under links you shared)",
-    },
     // `leave --new-key`'s path line passes 80 under a long home.
     Owed {
         phrase: "kept the old key at ",

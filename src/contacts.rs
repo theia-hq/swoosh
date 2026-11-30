@@ -657,10 +657,12 @@ impl core::fmt::Display for ContactRef {
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum ResolveError {
     /// No such petname in this store.
-    #[error("{0} is not saved here: swoosh contact add {0}/<name> <key>")]
+    #[error("{0} is not saved here:\n  swoosh contact add {0}/<name> <key>")]
     UnknownPetname(Petname),
     /// The petname exists but has no device by that label.
-    #[error("contact '{petname}' has no device '{device}'; `swoosh status` lists your contacts")]
+    #[error(
+        "contact '{petname}' has no device '{device}'\n  To list your contacts:\n    swoosh status"
+    )]
     UnknownDevice {
         /// The known petname.
         petname: Petname,

@@ -168,7 +168,7 @@ impl From<Name> for String {
 pub enum NameError {
     /// The text broke the rule: empty, too long, a character outside `a-z`, `0-9` and `-`, or a first
     /// character that is not a letter or digit.
-    #[error("{0} is not a name: a name uses a-z, 0-9 and -, and starts with a letter or digit.")]
+    #[error("{0} is not a name: a name uses a-z, 0-9 and -, and starts with a letter or digit")]
     NotAName(String),
     /// The name is one of the [`RESERVED`](Name::RESERVED), which never name a person or a device.
     #[error("{0} is reserved: pick another name")]
