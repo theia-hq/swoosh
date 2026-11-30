@@ -123,7 +123,7 @@ fn resolve_unknown_name_is_a_clean_error_not_an_empty_dial() {
     // A bare person saves a root, which no dial reaches, so the line names the machine form.
     assert_eq!(
         ResolveError::UnknownPetname(petname("ghost")).to_string(),
-        "ghost is not saved here: swoosh contact add ghost/<name> <key>"
+        "ghost is not saved here:\n  swoosh contact add ghost/<name> <key>"
     );
 
     let mut contacts = Contacts::default();
@@ -135,6 +135,15 @@ fn resolve_unknown_name_is_a_clean_error_not_an_empty_dial() {
             petname: petname("alice"),
             device: device("desktop"),
         })
+    );
+    // The fix is a command, so it stands alone on its line under the sentence that leads to it.
+    assert_eq!(
+        ResolveError::UnknownDevice {
+            petname: petname("alice"),
+            device: device("desktop"),
+        }
+        .to_string(),
+        "contact 'alice' has no device 'desktop'\n  To list your contacts:\n    swoosh status"
     );
 }
 
@@ -500,4 +509,17 @@ async fn a_revoked_pin_lists_no_device_under_me() {
     assert!(resolve(revoked.contacts(), &desk).is_err());
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A contacts file holding text that is no key says so in the word the person uses, `key`, never `node id`.
+/// Red when the old wording returns.
+#[test]
+fn an_unreadable_key_in_the_contacts_file_is_named_a_key() {
+    let error = "not-a-key"
+        .parse::<NodeId>()
+        .expect_err("no key parses from this");
+    assert_eq!(
+        StoreError::NodeId(error).to_string(),
+        "the contacts file holds an invalid key"
+    );
 }

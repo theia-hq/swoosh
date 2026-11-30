@@ -26,6 +26,8 @@ All notable changes to swoosh, newest first.
   15 minutes at most, and cannot be copied.
 
 ### Changed
+- **`contact`, `share` and `revoke` put each command on its own line.** Their results
+  start with a capital and end with a period.
 - **`ping` prints a row per probe, and `speed` leads with the rate.**
   `ping` prints the machine and its path, a round-trip time per probe, then a summary: `4 of 4 answered   min 0.6 ms   avg 66.2 ms   max 262.8 ms`.
   A probe with no reply prints `no answer`, and `ping` exits 1 when none was answered.

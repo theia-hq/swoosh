@@ -6,7 +6,7 @@
 use core::sync::atomic::{AtomicU32, Ordering};
 use core::time::Duration;
 use std::os::unix::fs::PermissionsExt as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use bifrost::NodeId;
@@ -203,7 +203,7 @@ async fn share_person_without_root_refuses() {
         let ran = share(&home, &["ssh", who]).await;
         assert_eq!(
             ran.refusal(),
-            format!("{who} has no root saved here: swoosh contact add {who} <root key>")
+            format!("{who} has no root saved here:\n  swoosh contact add {who} <root key>")
         );
         assert!(ran.out.is_empty(), "no link prints: {}", ran.out);
     }
@@ -301,13 +301,14 @@ async fn share_link_copy_defaults_to_the_sources_remaining_time() {
     );
     let first = copy.err.lines().next().unwrap();
     assert!(
-        first.starts_with("the copy works until ") && first.ends_with(", when its link ends."),
+        first.starts_with("The copy works until ") && first.ends_with(", when its link ends."),
         "a copy that ends with its link prints no span: {}",
         copy.err
     );
+    // A copy says no take-back: its last line is the warning, with no blank line after.
     assert!(
         copy.err
-            .contains("anyone holding this link can use it: send it privately."),
+            .ends_with("\nanyone holding this link can use it: send it privately.\n"),
         "{}",
         copy.err
     );
@@ -435,7 +436,7 @@ async fn share_expires_is_one_hour_to_a_year() {
         "a copy takes a span under an hour"
     );
     assert!(
-        copy.err.starts_with("the copy works until "),
+        copy.err.starts_with("The copy works until "),
         "{}",
         copy.err
     );
@@ -600,10 +601,26 @@ async fn every_share_states_what_it_gives() {
         let mut rest = vec![format!(
             "the link dials this machine: it works while this machine serves {}.",
             args[0]
-        ), format!("this link is for the next bare `swoosh serve`; {} is not marked off in saved policy.", args[0])];
+        ), "This link is for the next bare swoosh serve.".to_owned(),
+            format!("Saved policy does not mark {} off.", args[0])];
         // A shell shared with a person says what it reaches beyond this machine.
         if args[0] == "ssh" {
-            rest.push("that shell can reach your other devices.".to_owned());
+            rest.push("That shell can reach your other devices.".to_owned());
+        }
+        // Every share ends, a blank line on either side of the link, with how to stop it: the person, or
+        // the machine by its name, a key saved as `bob/laptop` included.
+        rest.extend([String::new(), String::new()]);
+        if args[1] == "bob" {
+            rest.extend([
+                "To stop sharing with bob:".to_owned(),
+                "  swoosh revoke bob".to_owned(),
+            ]);
+        } else {
+            rest.extend([
+                "To stop sharing with bob/laptop:".to_owned(),
+                "  swoosh revoke bob/laptop".to_owned(),
+                "That ends every link given to it, not only this one.".to_owned(),
+            ]);
         }
         assert_eq!(lines[1..], rest, "{args:?}");
     }
@@ -630,7 +647,7 @@ async fn every_share_states_what_it_gives() {
         "the end is a date: {date:?}"
     );
     assert_eq!(
-        lines[3],
+        lines[4],
         "anyone holding this link can use it: send it privately."
     );
 }
@@ -967,8 +984,8 @@ async fn share_ssh_with_anyone_is_refused_and_mints_nothing() {
     );
     assert_eq!(
         format!("error: {error:#}"),
-        "error: ssh opens a shell on this machine; share it with a person: swoosh share ssh <person>\n\
-         or make a link that works once: swoosh share ssh anyone --once"
+        "error: ssh cannot be shared with anyone\n  It opens a shell on this machine.\n  Share it with a \
+         person instead:\n    swoosh share ssh <person>"
     );
     assert!(ran.out.is_empty(), "no link prints: {}", ran.out);
     assert!(rows(&home).await.is_empty(), "no row is written");
@@ -996,9 +1013,8 @@ async fn an_anyone_link_to_an_engine_never_open_to_anyone_is_refused() {
         assert_eq!(
             ran.refusal(),
             format!(
-                "whoever holds a link to anyone could use {service} any number of times; share it with a \
-                 person: swoosh share {service} <person>\nor make a link that works once: swoosh share {service} \
-                 anyone --once"
+                "{service} cannot be shared with anyone\n  Whoever holds the link could use it any number of \
+                 times.\n  Share it with a person instead:\n    swoosh share {service} <person>"
             ),
         );
         share(&home, &[service, "anyone", "--once"]).await.made();
@@ -1061,8 +1077,13 @@ async fn once_on_a_service_that_runs_no_code_works_once() {
         lines[1..],
         [
             "the link dials this machine: it works while this machine serves db.",
-            "this link is for the next bare `swoosh serve`; db is not marked off in saved policy.",
+            "This link is for the next bare swoosh serve.",
+            "Saved policy does not mark db off.",
             "anyone holding this link can use it: send it privately.",
+            "",
+            "",
+            "To revoke only this link, save it to a file and run swoosh revoke <file>.",
+            "Or pipe it to swoosh revoke -.",
         ]
     );
     let gate = gate(&home, &["db=tcp:localhost:5432"]).await;
@@ -1083,7 +1104,7 @@ async fn an_explicit_shell_link_works_once_and_expires_in_15_minutes() {
         "it ends in 15 minutes"
     );
     let lines: Vec<&str> = ran.err.lines().collect();
-    assert_eq!(lines.len(), 4, "{}", ran.err);
+    assert_eq!(lines.len(), 9, "{}", ran.err);
     assert!(
         lines[0].starts_with("anyone can open a shell on this machine, once, until ")
             && lines[0].ends_with(" (15m)."),
@@ -1094,8 +1115,13 @@ async fn an_explicit_shell_link_works_once_and_expires_in_15_minutes() {
         lines[1..],
         [
             "the link dials this machine: it works while this machine serves ssh.",
-            "this link is for the next bare `swoosh serve`; ssh is not marked off in saved policy.",
+            "This link is for the next bare swoosh serve.",
+            "Saved policy does not mark ssh off.",
             "that shell can reach your other devices: send the link privately.",
+            "",
+            "",
+            "To revoke only this link, save it to a file and run swoosh revoke <file>.",
+            "Or pipe it to swoosh revoke -.",
         ]
     );
     let [row] = rows(&home).await.try_into().ok().unwrap();
@@ -1290,11 +1316,13 @@ async fn off_retains_the_exact_target_without_enabling_a_route() {
         let before = std::fs::read(home.serve_toml()).unwrap();
         let ran = share(&home, &["demo", "anyone"]).await;
         ran.made();
-        assert!(ran.err.lines().any(|line| line == if live {
-            "demo was reported unavailable; making this link does not enable it."
+        let said = if live {
+            "demo was reported unavailable; making this link does not enable it.\n"
         } else {
-            "this link is for the next bare `swoosh serve`; demo remains unavailable while marked off in saved policy. Making this link does not enable it."
-        }));
+            "This link is for the next bare swoosh serve.\nSaved policy marks demo off, so it stays \
+             unavailable.\nMaking this link does not enable it.\n"
+        };
+        assert!(ran.err.contains(said), "{}", ran.err);
         assert_eq!(
             rows(&home)
                 .await
@@ -1461,7 +1489,7 @@ async fn a_name_in_serve_toml_is_folded_as_serve_folds_it() {
     let ran = share(&home, &["web", "anyone"]).await;
     assert!(
         ran.refusal()
-            .starts_with("web opens a shell on this machine;"),
+            .starts_with("web cannot be shared with anyone\n  It opens a shell on this machine."),
         "{}",
         ran.refusal()
     );
@@ -1705,5 +1733,205 @@ async fn a_saved_relative_target_is_shared_only_from_a_running_serve() {
     assert_eq!(
         rows(&home).await[0].serves.as_ref().unwrap().as_str(),
         "file:/srv/site"
+    );
+}
+
+/// What `share` printed, and its refusal as `main` prints it, held to the screen law.
+fn held(ran: &Ran) {
+    let mut screens = vec![ran.out.clone(), ran.err.clone()];
+    if let Err(error) = &ran.result {
+        screens.push(crate::error_lines(error, &Vec::new()));
+    }
+    for screen in screens {
+        if let Err(breach) = crate::screen::law::holds(&screen) {
+            panic!("{breach}\n{screen}");
+        }
+    }
+}
+
+/// The link, and nothing else, is what `share` writes to stdout: for anyone, for a person and for a copy,
+/// whatever its stderr says. Red when another byte reaches stdout.
+#[tokio::test]
+async fn share_link_alone_on_stdout() {
+    let home = scratch("alone").await;
+    with_bob(&home).await;
+    let anyone = share(&home, &["demo", "anyone"]).await;
+    let bob = share(&home, &["ssh", "bob"]).await;
+    let source = anyone.link();
+    let copy = share_with(
+        &home,
+        &["-"],
+        format!("{}\n", swoosh::link::Link::from(source)).as_bytes(),
+    )
+    .await;
+    for ran in [anyone, bob, copy] {
+        let link = ran.link();
+        assert_eq!(
+            ran.out,
+            format!("{}\n", swoosh::link::Link::from(link)),
+            "{}",
+            ran.err
+        );
+    }
+}
+
+/// Every screen `share` prints holds the screen law: what a link gives and where it works, the policy lines,
+/// a copy's, and each refusal the people and links words set: a service no one may share with anyone, a
+/// person with no root, stdin with no link. Red on any break.
+#[tokio::test]
+async fn every_share_screen_holds_the_law() {
+    let home = scratch("law").await;
+    with_bob(&home).await;
+    serving(
+        &home,
+        &[
+            "ssh=sshd:",
+            "demo=echo:",
+            "inbox=recv:",
+            "db=tcp:localhost:5432",
+        ],
+    );
+    let mut runs = Vec::new();
+    for args in [
+        &["demo", "anyone"][..],
+        &["db", "anyone", "--expires", "7d"],
+        &["ssh", "bob"],
+        &["ssh", "bob/laptop"],
+        &["ssh", "anyone"],
+        &["inbox", "anyone"],
+        &["ssh", "anyone", "--once"],
+        &["ssh", "carol"],
+        &["ssh", "ghost/laptop"],
+        &["ssh", "bob/phone"],
+    ] {
+        runs.push(share(&home, args).await);
+    }
+    let source = runs[0].link();
+    runs.push(
+        share_with(
+            &home,
+            &["-"],
+            format!("{}\n", swoosh::link::Link::from(source)).as_bytes(),
+        )
+        .await,
+    );
+    runs.push(share_with(&home, &["-"], b"no link here").await);
+    ServeToml::update(&swoosh::testkit::lock(), &home, |toml| {
+        toml.off.insert("demo".to_owned());
+    })
+    .unwrap();
+    runs.push(share(&home, &["demo", "anyone"]).await);
+    for ran in &runs {
+        held(ran);
+    }
+    assert!(
+        runs.iter().filter(|ran| ran.result.is_err()).count() >= 4,
+        "the refusals were printed"
+    );
+}
+
+/// How a link is taken back, after it, in the signed shape: on stderr a blank line before the link and one
+/// after, then the block; on stdout the link, or its file's path, alone. A person and one of their machines
+/// are named; a key and a root no name holds, by the whole key, a root's without `root:`; a link to anyone,
+/// the two ways to revoke that link alone, or the command for the file it was saved to. Each command stands
+/// alone and parses as the binary parses it. Red when a block or a blank line changes, a command stops
+/// running as printed, or `To take it back:` returns.
+#[tokio::test]
+async fn a_share_says_how_to_take_it_back() {
+    let home = scratch("take-back").await;
+    with_bob(&home).await;
+    let machine = NodeId::from_ed25519_secret(&[0x55; 32]);
+    let root = TestRoot::seeded(0x56).node_id();
+    let (key, typed_root) = (machine.to_string(), format!("root:{root}"));
+    let saved = path_in(&home, "demo.link");
+    let saved = saved.to_str().unwrap();
+    let every = "That ends every link given to it, not only this one.";
+    let cases: [(Vec<&str>, String); 6] = [
+        (
+            vec!["ssh", "bob"],
+            "To stop sharing with bob:\n  swoosh revoke bob\n".to_owned(),
+        ),
+        (
+            vec!["ssh", "bob/laptop"],
+            format!("To stop sharing with bob/laptop:\n  swoosh revoke bob/laptop\n{every}\n"),
+        ),
+        (
+            vec!["ssh", &key],
+            format!("To stop sharing with that machine:\n  swoosh revoke {machine}\n{every}\n"),
+        ),
+        (
+            vec!["ssh", &typed_root],
+            format!("To stop sharing with that root:\n  swoosh revoke {root}\n"),
+        ),
+        (
+            vec!["demo", "anyone"],
+            "To revoke only this link, save it to a file and run swoosh revoke <file>.\nOr pipe it to \
+             swoosh revoke -.\n"
+                .to_owned(),
+        ),
+        (
+            vec!["demo", "anyone", "--save", saved],
+            format!(
+                "To revoke only this link:\n  swoosh revoke {}\n",
+                swoosh::escape::command_path(Path::new(saved))
+            ),
+        ),
+    ];
+    for (args, block) in cases {
+        let ran = share(&home, &args).await;
+        let printed = ran.made();
+        let (before, after) = ran
+            .err
+            .split_once("\n\n\n")
+            .unwrap_or_else(|| panic!("{args:?}: no blank line on either side: {}", ran.err));
+        assert!(!before.is_empty(), "{args:?}: {}", ran.err);
+        assert_eq!(after, block, "{args:?}");
+        assert!(!printed.contains('\n'), "{args:?}: one stdout line");
+        assert!(!ran.err.contains("To take it back"), "{}", ran.err);
+        let commands: Vec<&str> = after
+            .lines()
+            .filter_map(|line| line.strip_prefix("  "))
+            .collect();
+        for command in commands {
+            if let Err(error) = crate::Cli::try_parse_from(command.split_whitespace()) {
+                panic!("{command} does not run as printed: {error}");
+            }
+        }
+        held(&ran);
+    }
+}
+
+/// A key saved as a contact's machine is taken back by that name; one saved as your own `me/<name>`, or
+/// not at all, by the key, since `revoke me/<name>` ends the device. Red when `me/<name>` is printed.
+#[test]
+fn a_key_saved_as_your_device_is_taken_back_by_the_key() {
+    let key = TestNode::seeded(BOB_LAPTOP).node_id();
+    let named = |text: &str| text.parse::<swoosh::contacts::ContactRef>().unwrap();
+    assert_eq!(
+        super::Stop::machine(Some(&named("bob/laptop")), key),
+        super::Stop::Device("bob/laptop".to_owned())
+    );
+    assert_eq!(
+        super::Stop::machine(Some(&named("me/laptop")), key),
+        super::Stop::Machine(key)
+    );
+    assert_eq!(super::Stop::machine(None, key), super::Stop::Machine(key));
+}
+
+/// A relative `--save` path is named so `revoke` reads it as a path, never as a person. Red when the `./`
+/// goes, and `revoke` reads `demo.link` as a name.
+#[test]
+fn a_saved_link_is_revoked_by_a_path() {
+    assert_eq!(
+        super::revocable(Path::new("demo.link")),
+        Path::new("./demo.link")
+    );
+    assert_eq!(
+        super::revocable(Path::new("../demo.link")),
+        Path::new("./../demo.link")
+    );
+    assert_eq!(
+        super::revocable(Path::new("/tmp/demo.link")),
+        Path::new("/tmp/demo.link")
     );
 }

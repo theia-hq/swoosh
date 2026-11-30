@@ -47,25 +47,30 @@ impl ContactCmd {
     }
 }
 
-/// The guidance for a typed name under `me/`: this person's own devices are listed by their root, never
-/// typed into the address book.
-const ME_IS_YOUR_ROOTS: &str = "`me/` lists your devices, and your root decides it. Add one with `swoosh \
-                                invite <name> <key>`; remove one with `swoosh revoke me/<name>`.";
+/// The refusal for a typed name under `me/`: this person's own devices are listed by their root, never typed
+/// into the address book. A type of its own, so `main` prints its lines whole, under the leaf's usage, rather
+/// than in clap's `invalid value` frame.
+#[derive(Debug, Clone, Copy, thiserror::Error)]
+#[error(
+    "me is not a contact name; your root lists your devices\n  To add a device, run this where your root is \
+     kept:\n    swoosh invite <name> <key>\n  To remove one:\n    swoosh revoke me/<name>"
+)]
+pub struct MeIsYourRoots;
 
 /// Refuse a name under `me/`, before anything is written.
 fn refuse_me(name: &ContactRef) -> eyre::Result<()> {
     if name.petname().as_str() == "me" {
-        eyre::bail!(ME_IS_YOUR_ROOTS);
+        return Err(MeIsYourRoots.into());
     }
     Ok(())
 }
 
 /// Parse the name `contact add` saves, at the clap boundary (exit 2): a contact address whose person is not
 /// reserved. `me` gets its own guidance; `root` and `anyone` name nobody.
-fn new_contact(text: &str) -> Result<ContactRef, String> {
+fn new_contact(text: &str) -> Result<ContactRef, Box<dyn core::error::Error + Send + Sync>> {
     let name: ContactRef = text.parse().map_err(|error: NameError| error.to_string())?;
     if name.petname().as_str() == "me" {
-        return Err(ME_IS_YOUR_ROOTS.to_owned());
+        return Err(MeIsYourRoots.into());
     }
     name.petname()
         .clone()

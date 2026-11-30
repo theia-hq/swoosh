@@ -459,7 +459,8 @@ fn error_lines(report: &eyre::Report, on: &impl screen::Paint) -> String {
 /// [`invite::ROOT_IS_NO_MACHINE`], and a `serve --admit` given a machine's key with
 /// [`serve::ADMIT_TAKES_A_ROOT`]. A `forward` whose `--peer` gives one key more addresses than one dial
 /// takes is refused with [`transport::CrowdedHints`]. A reserved word in a service slot is refused with
-/// [`ReservedService`](swoosh::names::ReservedService)'s line. A serve argument conflict between positional definitions and relative flags uses a fixed message instead of echoing operand values. Every other error is clap's own. Refused here, at parse, so nothing is
+/// [`ReservedService`](swoosh::names::ReservedService)'s line, and a name under `me/` given to `contact add`
+/// with [`contact::MeIsYourRoots`]'s. A serve argument conflict between positional definitions and relative flags uses a fixed message instead of echoing operand values. Every other error is clap's own. Refused here, at parse, so nothing is
 /// read, opened or bound first, the home included.
 fn parse_from<I, T>(argv: I) -> Result<Cli, clap::Error>
 where
@@ -477,6 +478,17 @@ where
         let path = verb_path(&argv);
         let path: Vec<&str> = path.iter().map(String::as_str).collect();
         return Err(usage(&path, &reserved.to_string()));
+    }
+    // A name under `me/` given to `contact add`: its lines whole, under the leaf's usage, as the run's own
+    // refusal of the same name prints them.
+    if let Err(error) = &parsed
+        && core::error::Error::source(error)
+            .is_some_and(|cause| cause.is::<contact::MeIsYourRoots>())
+    {
+        return Err(usage(
+            &["contact", "add"],
+            &contact::MeIsYourRoots.to_string(),
+        ));
     }
     match parsed {
         Err(error) if error.kind() == clap::error::ErrorKind::ArgumentConflict => {
@@ -3321,7 +3333,7 @@ mod tests {
             assert_eq!(error.exit_code(), 2, "{argv:?} is a usage error");
             assert!(
                 error.to_string().contains(&format!(
-                    "{bad} is not a name: a name uses a-z, 0-9 and -, and starts with a letter or digit."
+                    "{bad} is not a name: a name uses a-z, 0-9 and -, and starts with a letter or digit"
                 )),
                 "{argv:?} states the rule: {error}"
             );

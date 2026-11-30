@@ -263,7 +263,7 @@ pub enum StoreError {
     /// A stored identity string was not a valid node id. A plain `#[from]`: the bifrost umbrella
     /// re-exports the concrete [`NodeIdParseError`], so the source chain is preserved with no projection
     /// or manual `map_err`.
-    #[error("the contacts file holds an invalid node id")]
+    #[error("the contacts file holds an invalid key")]
     NodeId(#[from] NodeIdParseError),
     /// A person was not a table of keys, or a device or signet entry was not a key string.
     #[error("the contacts file holds a malformed contact entry")]

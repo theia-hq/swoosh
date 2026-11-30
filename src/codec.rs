@@ -100,7 +100,7 @@ pub enum FormatError {
     #[error("a standing is not a link")]
     BadStanding,
     /// A device key is not a key anyone can hold.
-    #[error("a device key is not a usable key: {0}")]
+    #[error("the list holds a key that is not usable: {0}")]
     BadKey(nauthy::KeyError),
     /// Two devices share one key.
     #[error("the document lists device {0} twice")]

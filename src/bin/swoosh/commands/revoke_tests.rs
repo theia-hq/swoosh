@@ -470,7 +470,7 @@ async fn a_foreign_link_is_refused_not_ignored() {
     assert_eq!(
         ran.refusal(),
         format!(
-            "this link was issued by {}, not by this machine or your root. Revoke it where it was issued.",
+            "this link was issued by {}, not by this machine or your root\n  Revoke it where it was issued.",
             short(FOREIGN)
         )
     );
@@ -553,7 +553,7 @@ async fn revoke_dash_reads_a_link_from_stdin() {
         .err()
         .and_then(|error| error.downcast_ref::<Usage>())
         .expect("a root key on stdin is a usage error");
-    assert_eq!(usage.0, "stdin held no link.");
+    assert_eq!(usage.0, "stdin held no link");
 
     let file = dir("stdin-path");
     std::fs::create_dir_all(&file).unwrap();
@@ -615,7 +615,7 @@ async fn revoke_reports_which_devices_took_it() {
         err.ends_with(
             "and the links this machine gave it: blocked (only this machine admitted them).\n\
              me/laptop can never rejoin your devices with its current key.\n\
-             to add laptop again, first run this at its console: swoosh leave --new-key\n"
+             To add laptop again, first run this at its console:\n  swoosh leave --new-key\n"
         ),
         "{err}"
     );
@@ -785,7 +785,7 @@ async fn revoke_a_bare_key_that_is_a_root_takes_back_only_links() {
     );
     assert!(
         err.contains(&format!(
-            "{} is also alice's root. This did not end the root. To end a root: swoosh revoke --help",
+            "{} is also alice's root.\nThis did not end the root.\nTo end a root:\n  swoosh revoke --help\n",
             short(ALICE_ROOT)
         )),
         "{err}"
@@ -832,14 +832,14 @@ async fn revoke_a_key_with_no_links_here_says_nothing_was_revoked() {
     assert_eq!(
         ran.refusal(),
         format!(
-            "no link from this machine was given to {}; nothing revoked.",
+            "no link from this machine was given to {}; nothing revoked",
             short(STRANGER)
         )
     );
     let ran = revoke(&home, &[&node(LAPTOP).to_string()]).await;
     assert!(
         ran.refusal().ends_with(&format!(
-            "{} is also your device me/laptop: `swoosh revoke me/laptop` revokes the device.",
+            "\n  {} is also your device me/laptop.\n  To revoke the device:\n    swoosh revoke me/laptop",
             short(LAPTOP)
         )),
         "{}",
@@ -853,7 +853,7 @@ async fn revoke_a_key_with_no_links_here_says_nothing_was_revoked() {
     assert_eq!(
         ran.refusal(),
         format!(
-            "no link from this machine was given to {}; nothing revoked.",
+            "no link from this machine was given to {}; nothing revoked",
             short(OWN)
         ),
         "this machine's own key names no device to revoke, since `revoke me/desk` refuses"
@@ -869,7 +869,7 @@ async fn an_unknown_person_is_not_one_of_your_contacts() {
         let ran = revoke(&home, &[typed]).await;
         assert_eq!(
             ran.refusal(),
-            "carol is not one of your contacts (`swoosh status`)",
+            "carol is not one of your contacts\n  To list your contacts:\n    swoosh status",
             "{typed}"
         );
     }
@@ -911,7 +911,7 @@ async fn an_unknown_device_or_this_machine_refuses_before_any_write() {
     let ran = revoke(&home, &["me/desk"]).await;
     assert_eq!(
         ran.refusal(),
-        "me/desk is this machine. To stop being one of your devices: swoosh leave"
+        "me/desk is this machine\n  To stop being one of your devices:\n    swoosh leave"
     );
     assert_eq!(ran.prompts, 0);
     assert!(snapshot(home.dir()) == before, "nothing was written");
@@ -952,7 +952,7 @@ async fn an_old_link_never_revokes_the_device_now_named_for_it() {
     let new = live(PHONE, "nas");
     let rows = [live(OWN, "desk"), old.clone(), new.clone()];
     let line =
-        "revoked the link: blocked here. Your root revoked the device it stands for already.";
+        "revoked the link: blocked here.\nYour root revoked the device it stands for already.";
 
     let home = scratch("revoke-old-link");
     // The root revoked the laptop: its list revokes its key and the ids it held, and carries no row.
@@ -1178,7 +1178,7 @@ async fn revoking_this_machines_own_standing_never_blocks_its_key() {
     let ran = revoke(&home, &[&typed(&own.standing)]).await;
     assert_eq!(
         ran.ok().trim_end(),
-        "revoked the link: blocked here. Your root revoked the device it stands for already."
+        "revoked the link: blocked here.\nYour root revoked the device it stands for already."
     );
     assert!(blocks(&home, &own.standing).await, "the link is blocked");
     assert!(
@@ -1533,7 +1533,7 @@ async fn revoke_a_root_without_the_typed_prefix_refuses_and_writes_nothing() {
         let ran = revoke_root_with(&home, seed, Some("ed01xx"), Counting::new([PASS]), true).await;
         assert_eq!(
             ran.refusal(),
-            format!("that was not {}; nothing was revoked.", prefix(seed)),
+            format!("that was not {}; nothing was revoked", prefix(seed)),
             "{kind}"
         );
         assert!(!latched(&home, seed), "{kind}: no latch");
@@ -1570,13 +1570,12 @@ async fn revoke_a_contacts_root_names_revoke_person_before_the_prompt() {
                 "{} is alice's root; this machine will never trust it again.",
                 root_short(ALICE_ROOT)
             ),
-            "to stop sharing with alice instead: swoosh revoke alice".to_owned(),
+            "to stop sharing with alice instead:".to_owned(),
+            "  swoosh revoke alice".to_owned(),
         ]
     );
     assert!(
-        ran.tape
-            .at("<tty>to stop sharing with alice instead: swoosh revoke alice")
-            < ran.tape.at("<confirm>"),
+        ran.tape.at("<tty>  swoosh revoke alice") < ran.tape.at("<confirm>"),
         "{err}"
     );
     assert_eq!(
@@ -1610,7 +1609,7 @@ async fn revoke_reads_only_a_link_from_stdin_or_a_path() {
         .err()
         .and_then(|error| error.downcast_ref::<Usage>())
         .expect("a root key on stdin is a usage error");
-    assert_eq!(usage.0, "stdin held no link.");
+    assert_eq!(usage.0, "stdin held no link");
     assert!(ran.confirms.is_empty(), "nothing is asked");
 
     let file = dir("root-in-a-file");
@@ -1732,7 +1731,7 @@ async fn revoke_a_root_on_the_pin_leaves_after_the_typed_prefix() {
     assert_eq!(
         err,
         format!(
-            "left {} for good.\nto join a new root: swoosh join\n",
+            "left {} for good.\nto join a new root:\n  swoosh join\n",
             root_short(ROOT)
         )
     );
@@ -1803,8 +1802,8 @@ async fn revoke_a_root_on_the_holder_retires_the_root_and_frees_the_home_to_mint
         err,
         format!(
             "retired {}, your root, on this machine.\n\
-             to make a new root: swoosh invite <name> <key>\n\
-             tell your contacts; each of them runs: swoosh contact add <you> <new root key>\n",
+             to make a new root:\n  swoosh invite <name> <key>\n\
+             tell your contacts; each of them runs:\n  swoosh contact add <you> <new root key>\n",
             root_short(ROOT)
         )
     );
@@ -1916,7 +1915,7 @@ async fn revoke_a_root_refuses_this_machines_own_key() {
     let home = scratch("root-own-key");
     let before = snapshot(home.dir());
     let ran = revoke_root(&home, OWN, &prefix(OWN)).await;
-    assert_eq!(ran.refusal(), "that is this machine's key, not a root.");
+    assert_eq!(ran.refusal(), "that is this machine's key, not a root");
     assert!(ran.confirms.is_empty());
     assert!(snapshot(home.dir()) == before);
 }
@@ -2033,7 +2032,8 @@ async fn revoke_a_device_prints_revoked_after_the_root_commits() {
     assert!(
         lines.collect::<Vec<_>>().ends_with(&[
             "me/laptop can never rejoin your devices with its current key.",
-            "to add laptop again, first run this at its console: swoosh leave --new-key",
+            "To add laptop again, first run this at its console:",
+            "  swoosh leave --new-key",
         ]),
         "the reach screen leads, and the two lines follow it: {err}"
     );
@@ -2056,8 +2056,8 @@ fn serving(home: &Home) {
 /// The lines a root's revoke prints while `serve` runs, for `root`.
 fn sessions_end(root: &str) -> String {
     format!(
-        "sessions from devices of {root} end now, yours too if you reached this machine as one.\n\
-         sessions through links this machine made stay open.\n"
+        "Sessions from devices of {root} end now,\nyours too if you reached this machine as one.\n\
+         Sessions through links this machine made stay open.\n"
     )
 }
 
@@ -2084,12 +2084,12 @@ async fn revoke_a_root_refuses_a_device_key_and_names_its_form() {
     for (seed, line) in [
         (
             LAPTOP,
-            "that is me/laptop's key, not a root; to revoke the device: swoosh revoke me/laptop",
+            "that is me/laptop's key, not a root; to revoke the device:\n  swoosh revoke me/laptop",
         ),
         (
             PHONE,
-            "that is alice/phone's key, not a root; to take back the links this machine gave it: swoosh \
-             revoke alice/phone",
+            "that is alice/phone's key, not a root\n  To take back the links this machine gave it:\n    \
+             swoosh revoke alice/phone",
         ),
     ] {
         for terminal in [true, false] {
@@ -2280,8 +2280,8 @@ async fn revoke_a_half_made_root_retires_it_as_a_made_one() {
             err,
             format!(
                 "retired {}, your root, on this machine.\n\
-                 to make a new root: swoosh invite <name> <key>\n\
-                 tell your contacts; each of them runs: swoosh contact add <you> <new root key>\n",
+                 to make a new root:\n  swoosh invite <name> <key>\n\
+                 tell your contacts; each of them runs:\n  swoosh contact add <you> <new root key>\n",
                 root_short(ROOT)
             ),
             "{what}"
@@ -2676,5 +2676,117 @@ async fn the_recipe_link_is_bound_to_a_rescue_key() {
     assert!(
         swoosh::revoked::open(&nas).unwrap().is_revoked(link.cap()),
         "the rescue link is revoked on nas"
+    );
+}
+
+/// The commands a refusal prints, each alone on its line: every one is whole, with no `<part>` swoosh knew
+/// and left out, and parses as the binary parses it.
+fn commands_run_as_printed(refusal: &str) -> usize {
+    let mut commands = 0;
+    for line in refusal.lines().filter(|line| line.starts_with("  ")) {
+        let command = line.trim_start();
+        if !command.starts_with("swoosh ") {
+            continue;
+        }
+        assert!(
+            !command.contains('<'),
+            "a part swoosh knows is left out: {command}"
+        );
+        match crate::Cli::try_parse_from(command.split_whitespace()) {
+            Ok(_) => {}
+            Err(error) if error.kind() == clap::error::ErrorKind::DisplayHelp => {}
+            Err(error) => panic!("{command} does not run as printed: {error}"),
+        }
+        commands += 1;
+    }
+    commands
+}
+
+/// Every refusal of `revoke` that names a command prints it alone on its line, whole, and it runs as
+/// printed: a person who is not a contact, a contact's device that is not saved, this machine's own device,
+/// a key that is your device, and a device's key typed as a root, yours or a contact's. Each refusal holds
+/// the screen law as `main` prints it. Red when a command loses a part swoosh knows, or shares its line with
+/// a sentence.
+#[tokio::test]
+async fn revoke_refusals_name_no_half_command() {
+    let home = scratch("revoke-commands");
+    holds(
+        &home,
+        &[live(OWN, "desk"), live(LAPTOP, "laptop")],
+        Vec::new(),
+    )
+    .await;
+    let mut store = ContactsStore::open(&home).await.unwrap();
+    store.contacts_mut().add(
+        "alice".parse().unwrap(),
+        Some("phone".parse().unwrap()),
+        node(PHONE),
+    );
+    store.save(&swoosh::testkit::lock()).unwrap();
+    let mut refused = vec![
+        revoke(&home, &["carol"]).await,
+        revoke(&home, &["alice/tablet"]).await,
+        revoke(&home, &["me/desk"]).await,
+        revoke(&home, &[&node(LAPTOP).to_string()]).await,
+    ];
+    for seed in [LAPTOP, PHONE] {
+        refused.push(
+            revoke_root_with(
+                &home,
+                seed,
+                Some(&prefix(seed)),
+                Counting::new([PASS]),
+                true,
+            )
+            .await,
+        );
+    }
+    for ran in &refused {
+        let Err(error) = &ran.result else {
+            panic!("the revoke ran: {}", ran.err);
+        };
+        let printed = crate::error_lines(error, &Vec::new());
+        hold(&printed);
+        assert_eq!(commands_run_as_printed(&printed), 1, "{printed}");
+    }
+    let [carol, tablet] = [&refused[0], &refused[1]].map(|ran| match &ran.result {
+        Ok(()) => panic!("the revoke ran: {}", ran.err),
+        Err(error) => crate::error_lines(error, &Vec::new()),
+    });
+    assert_eq!(
+        carol,
+        "error: carol is not one of your contacts\n  To list your contacts:\n    swoosh status\n"
+    );
+    assert_eq!(
+        tablet,
+        "error: contact 'alice' has no device 'tablet'\n  To list your contacts:\n    swoosh status\n"
+    );
+}
+
+/// A key this machine gave a link that is also one of your devices: the links end, and after the screen
+/// the three lines say what else the key is and the command that revokes the device, alone on its line.
+/// Red when the backticked command returns, or the lines change.
+#[tokio::test]
+async fn a_key_that_is_your_device_names_the_device_form_on_its_own_lines() {
+    let home = scratch("revoke-key-device");
+    holds(
+        &home,
+        &[live(OWN, "desk"), live(LAPTOP, "laptop")],
+        Vec::new(),
+    )
+    .await;
+    gave(&home, node(LAPTOP), GrantKind::Device).await;
+    let ran = revoke(&home, &[&node(LAPTOP).to_string()]).await;
+    let err = ran.ok().to_owned();
+    assert!(
+        err.ends_with(&format!(
+            "\n{} is also your device me/laptop.\nTo revoke the device:\n  swoosh revoke me/laptop\n",
+            short(LAPTOP)
+        )),
+        "{err}"
+    );
+    assert!(
+        !blocks_key(&home, LAPTOP).await,
+        "the device is not revoked"
     );
 }

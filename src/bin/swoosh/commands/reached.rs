@@ -279,8 +279,8 @@ impl Blocked {
 }
 
 /// What a link whose device your root revoked already says after "revoked the link: "
-/// ([`Blocked::already`]).
-const ALREADY: &str = "blocked here. Your root revoked the device it stands for already.";
+/// ([`Blocked::already`]): blocked here, then why it goes no further, on a line of its own.
+const ALREADY: &str = "blocked here.\nYour root revoked the device it stands for already.";
 
 /// What `invite` prints when a newer list on your devices kept its act back: the invite is made, and
 /// nothing was published.

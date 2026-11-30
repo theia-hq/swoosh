@@ -1325,9 +1325,26 @@ fn a_serve_warning_is_one_head_line() {
     assert_eq!(out, b"warning: web has live links\n");
 }
 
+/// A warning whose fact runs over lines prints the first under the head and each later line as its own,
+/// so the law reads each line's width and shape apart. Red when the fact goes back to one head line, whose
+/// width is read whole.
+#[test]
+fn a_serve_warning_prints_each_line_of_its_fact_apart() {
+    let fact = "drop has live links made when it served nothing\n  They are refused while it serves something \
+                else.\n  To see them, look under \"links you shared\":\n    swoosh status";
+    let mut out = Vec::new();
+    warning(&fact)
+        .write(&mut out)
+        .expect("a Vec takes the screen, held to the law");
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        format!("warning: {fact}\n")
+    );
+}
+
 /// The screen law holds on every serve-side screen this file prints: each end's stdout, the missing file's
-/// refusal, the admitting lines, and the start's warning of links made for another target, less its owed
-/// line. Red on any break.
+/// refusal, the admitting lines, and the start's warning of links made for another target. Red on any
+/// break.
 #[test]
 fn every_serve_side_screen_holds_the_law() {
     let scratch = ProcessScratch::new("law");
@@ -1353,7 +1370,9 @@ fn every_serve_side_screen_holds_the_law() {
     let warned = serve_in(&scratch, &["--local", "--expires", "1s", &entry]);
     let warned = String::from_utf8_lossy(&warned.stderr).into_owned();
     assert!(warned.contains("warning: drop has live links"), "{warned}");
-    crate::screen::owed::hold_but_owed(&warned);
+    if let Err(breach) = crate::screen::law::holds(&warned) {
+        panic!("{breach}\n{warned}");
+    }
     let mut screens: Vec<(String, String)> = serve_ends()
         .into_iter()
         .flat_map(|(end, stdout, stderr)| {

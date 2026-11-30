@@ -325,7 +325,8 @@ fn no_line_says_root_root() {
 }
 
 /// `serve`'s `warning:` lines are drawn through the screen's head, so the line a run prints is the one a test
-/// holds to the law. `waiting_warnings` still builds its own, wrapped by hand (owed with f11's words, SW4f).
+/// holds to the law. `waiting_warnings` still builds its own, wrapped by hand: its `serve.toml` lines are
+/// owed their law form.
 /// Red when another site composes one, or when `waiting_warnings` stops and its exemption stays.
 #[test]
 fn serve_draws_its_warnings_through_the_screen() {

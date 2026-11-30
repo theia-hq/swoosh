@@ -146,19 +146,36 @@ async fn book(home: &Home) -> Vec<(String, Option<NodeId>, Vec<(String, NodeId)>
         .collect()
 }
 
+/// The refusal of a name under `me/`, as it prints.
+pub(crate) const ME_REFUSED: &str = "\
+error: me is not a contact name; your root lists your devices
+  To add a device, run this where your root is kept:
+    swoosh invite <name> <key>
+  To remove one:
+    swoosh revoke me/<name>
+";
+
 /// `me/` is decided by this person's root, so a typed add under it refuses at parse (exit 2, before the
-/// book is opened) and names the verbs that do add and remove a device.
+/// book is opened) with its own lines whole, under the leaf's usage, never in clap's `invalid value` frame,
+/// and holds the screen law. Red when the frame or another word returns.
 #[test]
 fn contact_add_me_is_refused_and_writes_nothing() {
+    let key = NodeId::from_ed25519_secret(&[9u8; 32]).to_string();
     for name in ["me/phone", "me"] {
-        let error = parse_add(name).expect_err("an add under me/ refuses");
+        let error = crate::parse_from(["swoosh", "contact", "add", name, key.as_str()])
+            .expect_err("an add under me/ refuses");
         assert_eq!(error.exit_code(), 2, "a refused name is a usage error");
-        let message = error.to_string();
+        let printed = error.to_string();
         assert!(
-            message.contains("swoosh invite <name> <key>")
-                && message.contains("swoosh revoke me/<name>"),
-            "the refusal names both verbs: {message}"
+            printed.starts_with(&format!("{ME_REFUSED}\nUsage: swoosh contact add ")),
+            "{printed}"
         );
+        // Clap's frame after it, the usage line and the pointer to help, is clap's own.
+        let refusal = printed.split("\nUsage:").next().unwrap_or_default();
+        if let Err(breach) = crate::screen::law::holds(refusal) {
+            panic!("{breach}\n{printed}");
+        }
+        assert!(parse_add(name).is_err(), "the parser refuses it too");
     }
 }
 

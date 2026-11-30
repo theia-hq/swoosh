@@ -32,7 +32,7 @@ impl RmCmd {
         if live > 0 {
             let name = &self.name;
             eyre::bail!(
-                "links you shared with {name} are live ({live}): revoke them first: swoosh revoke {name}"
+                "links you shared with {name} are live ({live}): revoke them first:\n  swoosh revoke {name}"
             );
         }
         // A root learned from this very machine stays saved once it goes, and is said to.
@@ -48,12 +48,12 @@ impl RmCmd {
         match removed {
             Removed::Removed => {
                 store.save(&home_lock)?;
-                eprintln!("removed {}", self.name);
+                eprintln!("Removed {}.", self.name);
                 if learned {
                     eprintln!("{person}'s root, learned from {}, stays saved.", self.name);
                 }
             }
-            Removed::Absent => eprintln!("no such contact {}; nothing to remove", self.name),
+            Removed::Absent => eprintln!("No such contact {}; nothing to remove.", self.name),
         }
         Ok(())
     }

@@ -1052,9 +1052,14 @@ fn warn(fact: &impl core::fmt::Display) {
     let _ = warning(fact).write(&mut std::io::stderr());
 }
 
-/// The screen [`warn`] writes: one `warning:` head and its fact.
+/// The screen [`warn`] writes: one `warning:` head and its fact's first line, then each later line of the
+/// fact as its own line, so the law reads every one.
 fn warning(fact: &impl core::fmt::Display) -> Screen<'static> {
-    Screen::default().block(Block::default().head(Style::WARNING, "warning:", fact.to_string()))
+    let fact = fact.to_string();
+    let mut lines = fact.lines().map(str::to_owned);
+    let first = lines.next().unwrap_or_default();
+    let head = Block::default().head(Style::WARNING, "warning:", first);
+    Screen::default().block(lines.fold(head, Block::text))
 }
 
 /// Account for the diagnostic prefix here, not in the library's unprefixed description. Each `warning:`
