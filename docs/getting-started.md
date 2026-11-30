@@ -22,69 +22,79 @@ build-provenance attestation (`gh attestation verify`).
 
 On the machine you want to reach, open two diagnostics to anyone and note the key it prints:
 
-<!-- live-run: the announced LAN address is this host's, one line each; 192.168.x.x stands in for yours -->
+<!-- live-run: sample output from a terminal; the key is cut and 192.168.x.x stands in for this host's address -->
 ```console
 $ swoosh serve --public ping,speed
-swoosh ready
+swoosh is serving
 
-    ed01lezchywdg2izx5bvyaka433iqzg4oxbt7j2aoxp7tjtyq2a7jjqq
+  key            ed01jchm2w6v…
 
-how peers reach you
-  internet   automatic; peers reach you by the key above, even across NATs
-  records    n0's public discovery: your addresses, for anyone with your key
-  local      automatic; your devices just need the key (mDNS), announced at:
-             192.168.x.x:58131
+reach
+  internet       on
+  this network   192.168.x.x:54459
 
 serving
-  public !   anyone, unauthenticated
-    ping    round-trip probe
-    speed   throughput test
+  selection  default services
+  ping       anyone  ping:
+  speed      anyone  speed:
 
-ctrl-c to stop
+Press ctrl-c to stop.
 ```
 
-The key it prints is machine A's public key. Copy it. Leave this running.
+The `key` row is machine A's public key. The banner prints all of it; copy it. Leave this running.
 
 ## 3. Reach it (machine B)
 
 On the other machine, ping and speed-test machine A by its key. There is nothing to set up on B and no
 credential to present:
 
-<!-- live-run: real iroh RTT over the internet, non-deterministic; re-capture before release -->
+<!-- live-run: sample output; the numbers differ on every run, and this sample ran between two homes on one computer -->
 ```console
-$ swoosh ping ed01hcq6balrlxwadoj6w5kuws7teeydqwewgekucw2duevh72yu6k2q -c 4
-ed01hcq6balrlxwa
-  path: direct
-  4 sent, 4 received, 0% loss
-  rtt min/avg/max/mdev = 0.532/0.739/0.888/0.103 ms
+$ swoosh ping <key> -c 4
+ed01jchm2w6v…, direct
+
+  273.5 ms
+    0.9 ms
+    0.8 ms
+    0.7 ms
+
+4 of 4 answered   min 0.7 ms   avg 68.9 ms   max 273.5 ms
 ```
 
-<!-- live-run: real iroh throughput; a public route is metered, so the run may stop before -t -->
+<!-- live-run: sample output; the rate differs on every run, and this sample ran between two homes on one computer -->
 ```console
-$ swoosh speed ed01uyi7g54bpea45hafea4gohlnay5bs23p3ck4z4g24dvcpeldkczq --down -t 5
-speed test to ed01uyi7g54bpea4 (down)
-path: direct to 127.0.0.1:50769
-down  64.00 MiB in 0.58s = 110.87 MiB/s
+$ swoosh speed <key> --down -t 5
+ed01jchm2w6v…, download
+
+  1 s    38.2 MiB/s
+
+path       direct
+download   42.5 MiB/s   64.0 MiB in 1.5 s
 ```
 
-An open route is metered: 64 MiB per direction per stream, so the test may stop before `-t`.
+An open route is metered: 64 MiB per direction per stream, so the test may stop before `-t`. This one
+did, after 1.5 s.
 
-That is a real round trip and real throughput to another machine, reached by key alone, across the
-internet, with no account anywhere. That is your first success.
+Each probe prints its round-trip time in ms. The first is slower because it sets up the connection. The
+`path` row says whether the link was `direct` or `relayed`.
+
+That is a real round trip and real throughput to another machine, reached by key alone, with no account
+anywhere. That is your first success.
 
 ## Where to go next: climb the ladder
 
 You just did the zero-auth version. Each step from here adds exactly one thing:
 
-- **Enroll your own machines.** `swoosh invite add` / `swoosh adopt` bring a laptop or server under your
-  one identity, so they all reach each other with no per-service step. See
+- **Enroll your own machines.** `swoosh invite <name>` on the machine that keeps your root makes an invite;
+  `swoosh join` on the new machine reads it. Your devices then reach each other with no per-service step. See
   [Reach your own devices](use-cases/reach-your-own-devices.md).
 - **Add a gate.** Drop `--public` and the same services admit only your own devices, refusing strangers.
   See [Keys: the gate](keys.md#the-gate).
 - **Reach by name.** Save a machine's key under a name once, then use the name everywhere:
   `swoosh contact add alice/desk <key>`, then `swoosh ping alice/desk`. See [contact](reference/commands.md#contact).
 - **Let other people in.** `swoosh share` makes a link to one service, for one person, one of their
-  machines, or anyone, until a time you pick. [Capabilities](capabilities.md) walks the whole loop in a minute.
+  machines or a key, until a time you pick. A link to anyone works once, within 15 minutes.
+  [Capabilities](capabilities.md) walks the whole loop in a minute.
 
 ## Next
 

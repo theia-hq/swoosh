@@ -57,14 +57,15 @@ to it. The reply does not say which. Ask its owner to share `ping` with you.
 
 ## "could not reach" with `--local`
 
-<!-- manual: needs a --local dial to a machine on another network -->
+<!-- live-run: sample output from `swoosh ping alice/nas --local`; the key is cut -->
 ```
-error: could not reach me/nas on this network
+alice/nas: unreachable
+error: could not reach alice/nas on this network
   With --local or SWOOSH_LOCAL, swoosh looks for it on this network,
   or at an address you give.
-  On me/nas, swoosh status lists its addresses under reach.
+  On alice/nas, swoosh status lists its addresses under reach.
   Add one of those addresses to your command:
-    --peer ed01r25iqp4gca63iwwfjmrgn54ckpnwcvkxl6ylhrtbya32mvgjrpma=<address>
+    --peer ed01jchm2w6v…=<address>
 ```
 
 On the machine named, run `swoosh status` while its `swoosh serve` runs, and add one address from `reach` to your
@@ -72,9 +73,10 @@ command as `--peer <key>=<address>` ([transports](transports.md#peer)). Or drop 
 
 ## "could not reach"
 
-<!-- manual: needs an offline machine -->
+<!-- live-run: sample output from `swoosh ping alice/nas` to a machine that was off -->
 ```
-error: could not reach me/nas
+alice/nas: unreachable
+error: could not reach alice/nas
 ```
 
 You give no address, so this usually means the machine is offline or discovery is down. Check
@@ -100,14 +102,13 @@ after the colon is the cause:
 
 The name is the machine's, or `that machine` or `the link's machine` if it has none. The line prints once;
 it prints again only after a later connection works. A connection that opened never warns, whatever ends it.
-To stop, press ctrl-c.
+At a terminal, `forward` and `proxy` print `Press ctrl-c to stop.`; press it to stop.
 
 ## A revoke did not take effect
 
 A revoke lands live: the gate re-reads the denylist when its file changes
 (mtime-watched), so a revoke written while a node runs takes effect on the next dial, typically within a
-couple of seconds, no restart. It does not cut a session already in progress; the held connection
-drains. See [revocation](keys.md#revocation).
+couple of seconds, no restart. A session already open is ended too. See [revocation](keys.md#revocation).
 
 - A link is admitted only by the machine that made it: revoke it there. Revoke a device where your root is
   kept (or with `--root <dir>`); anywhere else it is blocked on that machine only.

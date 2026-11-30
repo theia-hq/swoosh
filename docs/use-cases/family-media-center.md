@@ -1,80 +1,90 @@
 # Family media center
 
 You have a media box the whole household should reach: a shell to manage it, a media UI to watch. It
-belongs to no one person. One person sets it up and admits everyone else; nobody's phone becomes "the
-owner."
+belongs to no one person. One person sets it up and shares it with everyone else; nobody's phone becomes
+"the owner."
 
-The box is its own node with its own [signet](../keys.md#signet). One person is its **custodian**: they
-hold its key and do the admitting. Every family member reaches it by presenting a
-[capability link](../keys.md#grant), and registers nothing on their end.
+One person is the box's **custodian**: they run it and make the links. Every family member reaches the box
+with a link, and runs nothing on their end beyond installing swoosh.
 
 ## On the box (the custodian runs this)
 
-Publish the box's services behind its own gate:
+List the services the box serves, then serve them:
 
-<!-- live-run: the announced LAN address is this host's, one line each; 192.168.x.x stands in for yours -->
+<!-- live-run: the key and the network address differ per run -->
 ```console
-$ swoosh serve ssh tv=tcp:127.0.0.1:8096
-swoosh ready
+$ swoosh service add ssh tv=tcp:127.0.0.1:8096
+Added ssh to the saved list.
+Added tv to the saved list.
 
-    ed01lezchywdg2izx5bvyaka433iqzg4oxbt7j2aoxp7tjtyq2a7jjqq
+$ swoosh serve
+swoosh is serving
 
-how peers reach you
-  internet   automatic; peers reach you by the key above, even across NATs
-  records    n0's public discovery: your addresses, for anyone with your key
-  local      automatic; your devices just need the key (mDNS), announced at:
-             192.168.x.x:58131
+  this machine   me/box
+  key            ed016uhcii7rrh32jb76cdssftkzbdrlkfc7nad3veish26j5jtw54ua
+
+reach
+  internet       on
+  this network   172.20.10.3:55626
 
 serving
-  family-gated   your devices + peers you've granted
-    ssh -> sshd                a shell on this machine
-    tv -> tcp:127.0.0.1:8096   local TCP service
-
-ctrl-c to stop
+  selection  saved services
+  ping       your devices  ping:
+  speed      your devices  speed:
+  ssh        your devices  sshd:
+  tv         your devices  tcp:127.0.0.1:8096
 ```
 
-Then, per family member, record their signet and grant their whole [fleet](../keys.md#fleet) the service
-they need. Granting a fleet covers every device that person owns, now or later, so mum's new phone works
-with no new grant:
+Sample output: `me/box` stands in for the machine's own name. At a terminal the banner ends with `Press
+ctrl-c to stop.`
 
-<!-- capture: swoosh grant issue tv --for fleet:mum -->
+Then, per family member, save their root and share the service they need. A person's root covers every
+device they own, now or later, so mum's new phone works with no new link. Mum reads her root once from the
+`key` row under `your root` in `swoosh status` on her own machine and sends it to you:
+
+<!-- live-run: the root key, the end time and the link differ per run; the link is one long line, cut here with … -->
 ```console
-$ swoosh contact signet mum ed01o6vqymgz727gazsni37uoify447gropuhsuduzd6lbn4q5iscxfq
-recorded mum's signet -> ed01o6vqymgz727g
+$ swoosh contact add mum root:ed01zibx54izhzvodbuvdr73lm5ni5wogaogvwldra55m6r3m3dqomca
+Saved root:ed01zibx54iz… as mum's root.
 
-$ swoosh grant issue tv --for fleet:mum
-issued a fleet-bound grant for `tv` to fleet signet ed01o6vqymgz727g…
-  every device that signet vouches for can use it (theft-resistant); expires in 1h
-  revoke: swoosh revoke ed01o6vqymgz727g…
-swoosh:ed01hcq6…
+$ swoosh share tv mum
+All of mum's machines can reach tv (127.0.0.1:8096 on this machine) until 23:13 (1h).
+the link dials this machine: it works while this machine serves tv.
+This link is for the next bare swoosh serve.
+Saved policy does not mark tv off.
+
+swoosh:ed016uhcii7rrh32jb76cdssftkzbdrlkfc7nad3veish26j5jtw54ua.clvqecx6aefa6ylvorug64tjor4v6ytpovxgicrymvsdaml2nfrhqnju…
+
+To stop sharing with mum:
+  swoosh revoke mum
 ```
 
-The last line is the link. Hand it to mum over any channel (chat, AirDrop, a QR code). Repeat the two
-commands per member. (Mum reads her signet once from the `key` row under `your root` in `swoosh status` on her own machine and sends it
-to you.)
+A link lasts 1h unless you pass `--expires` (up to 365d). Hand the `swoosh:` line to mum over any channel
+(chat, AirDrop, a QR code). Repeat the two commands per member. A member with one machine and no root can
+send its key instead (`swoosh status --key`): save it as `mum/phone` and share to that name.
 
 ## On mum's end
 
-She registers nothing: no signet to record, no grant. Her device just presents the link when it reaches
-the box:
+Her device presents the link when it reaches the box:
 
-<!-- manual: long-running port bind -->
+<!-- live-run: the link is cut with …; the box's key and the local port differ per run -->
 ```console
-$ swoosh forward swoosh:ed01hcq6… tv 8096
+$ swoosh forward swoosh:<the whole link> tv 9096
+Forwarding tv on ed016uhcii7rrh32jb76cdssftkzbdrlkfc7nad3veish26j5jtw54ua to 127.0.0.1:9096.
 ```
 
-Then she opens `http://127.0.0.1:8096` and watches. Any device her signet vouches for can present that
-one link, so her laptop and her phone both work.
+Then she opens `http://127.0.0.1:9096` and watches. Any device her root vouches for can present that link,
+so her laptop and her phone both work.
 
 ## No allowlist
 
 The box keeps no list of who is allowed. When a device dials, the gate checks the signature on the
 presented link, offline, against the box's own key, and admits on a valid signature. The only list it
-keeps is the denylist a revoke writes.
+keeps is the list of revocations.
 
 Take mum's household off in one step:
 
-<!-- capture: swoosh revoke mum -->
+<!-- live-run: the contact's name here is mum -->
 ```console
 $ swoosh revoke mum
 Revoked mum.
@@ -84,16 +94,15 @@ Revoked mum.
 
 ## The limits
 
-- **No family group yet.** You grant each member one by one. A named group that holds people (grant it
+- **No family group yet.** You share with each member one by one. A named group that holds people (share
   once, everyone in it is covered) is [planned](../roadmap.md).
-- **Revoke is per household.** Revoking mum's signet drops her whole fleet at once. There is no way yet
-  to drop one of her devices while keeping the rest, so keep fleet grants short-lived.
-- **A revoke lands live but does not cut an open session.** Revoking mum drops her whole fleet on the
-  next dial, typically within a couple of seconds, no restart. A connection she already holds is not
-  cut; it drains. See [revocation](../keys.md#revocation).
+- **Revoking mum drops her whole household.** To cut one of her devices and keep the rest, share to that
+  device (`swoosh share tv mum/phone`) and revoke it (`swoosh revoke mum/phone`).
+- **A revoke needs no restart.** A running `swoosh serve` picks it up and ends the sessions open under the
+  revoked links. See [revocation](../keys.md#revocation).
 
 ## Next
 
-- [Keys](../keys.md#grant) what a grant and a fleet are.
+- [Keys](../keys.md) what a link and a device are.
 - [Contractor access](contractor-access.md) the same idea, one person, timed.
 - [Commands](../reference/commands.md#share) `share` makes a link and shorter copies; [revoke](../reference/commands.md#revoke) takes them back.

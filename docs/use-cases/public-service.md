@@ -8,38 +8,41 @@ named opt-out.
 
 Name the services you want public. Everything else stays [gated](../keys.md#the-gate):
 
-<!-- live-run: the announced LAN address is this host's, one line each; 192.168.x.x stands in for yours -->
+<!-- live-run: the key and the network address differ per run -->
 ```console
 $ swoosh serve --public ping,speed
-swoosh ready
+swoosh is serving
 
-    ed01lezchywdg2izx5bvyaka433iqzg4oxbt7j2aoxp7tjtyq2a7jjqq
+  key            ed01mxogc4cbhidxd6judy4y3s6pxa3xhejfuyity4rpl2ofamrsxata
 
-how peers reach you
-  internet   automatic; peers reach you by the key above, even across NATs
-  records    n0's public discovery: your addresses, for anyone with your key
-  local      automatic; your devices just need the key (mDNS), announced at:
-             192.168.x.x:58131
+reach
+  internet       on
+  this network   172.20.10.3:53788
 
 serving
-  public !   anyone, unauthenticated
-    ping    round-trip probe
-    speed   throughput test
-
-ctrl-c to stop
+  selection  default services
+  ping       anyone  ping:
+  speed      anyone  speed:
 ```
 
-Anyone with the key reaches the two public services and nothing else. There is no link to hand out and
-nothing to present:
+Sample output. At a terminal the banner ends with `Press ctrl-c to stop.` Anyone with the key reaches the
+two public services and nothing else. There is no link to hand out and nothing to present:
 
-<!-- live-run: real iroh RTT over the internet, non-deterministic; 135.129.x.x masks the peer's address; re-capture before release -->
+<!-- live-run: round-trip times differ per run; this run was on one network, so the path is direct -->
 ```console
-$ swoosh ping ed01hcq6balrlxwadoj6w5kuws7teeydqwewgekucw2duevh72yu6k2q -c 4
-ed01hcq6balrlxwa
-  path: direct
-  4 sent, 4 received, 0% loss
-  rtt min/avg/max/mdev = 41.843/113.534/299.872/93.169 ms
+$ swoosh ping ed01mxogc4cbhidxd6judy4y3s6pxa3xhejfuyity4rpl2ofamrsxata -c 4
+ed01mxogc4cb…, direct
+
+    0.3 ms
+    0.9 ms
+    1.1 ms
+    0.9 ms
+
+4 of 4 answered   min 0.3 ms   avg 0.8 ms   max 1.1 ms
 ```
+
+Over the internet the first line can read `relayed through <relay>` until a direct path forms; see
+[transports](../transports.md#iroh).
 
 ## The rules on `--public`
 
@@ -48,9 +51,7 @@ ed01hcq6balrlxwa
   public form. `control.serve` never opens: only your own devices can stop the machine or list what it serves.
 - **Public streams share a node-wide pool of four.** Four connected public streams fill it, on any mix
   of public services; each holds its slot until its stream ends, even if idle. A fifth public dial is
-  refused until a slot frees, and gated services are outside the pool. A raw stream opened with
-  `--public-unsafe` frees its slot as soon as its viewer disconnects; a viewer that closed its sending
-  side first is noticed only at the source's next write, so on an idle source it keeps the slot.
+  refused until a slot frees, and gated services are outside the pool.
 
 ## The limit
 

@@ -31,13 +31,16 @@ default 1h), and a stolen copy is useless (see [the one trade](keys.md#the-one-t
 
 The holder presents the link when they dial. The link alone names the node and the service:
 
-<!-- live-run: real iroh reach, non-deterministic; re-capture before release -->
+<!-- live-run: sample output; the key is cut, and the times differ on every run -->
 ```console
-$ swoosh ping swoosh:ed01hcq6…
-ed01hcq6balrlxwa
-  path: direct
-  3 sent, 3 received, 0% loss
-  rtt min/avg/max/mdev = 0.891/1.075/1.277/0.135 ms
+$ swoosh ping swoosh:ed01kywx6j7s…
+ed01kywx6j7s…, direct
+
+    0.5 ms
+    0.8 ms
+    0.7 ms
+
+3 of 3 answered   min 0.5 ms   avg 0.7 ms   max 0.8 ms
 ```
 
 The gate checks the link offline, against your key. The holder gets that one service and nothing else.
@@ -68,7 +71,7 @@ error: the link's machine refused ping
 
 A bearer link is a bearer token: whoever holds an unexpired, un-revoked one gets that one service until
 it expires or you revoke it. Keep bearer links short-lived, or name who they are for. A revoke
-lands on the next dial, no restart; it does not cut a session already in progress. See
+lands on the next dial, no restart, and ends a session already open. See
 [revocation](keys.md#revocation).
 
 ## Next
