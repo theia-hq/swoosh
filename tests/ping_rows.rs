@@ -1,12 +1,12 @@
 // Setup helpers here panic on failed setup, which is the intent; exempt this test file from the unwrap lints.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-//! `ping -v` end to end: the compiled binary serves `ping` over iroh with `--local` on loopback, and the compiled
-//! binary pings it with `-v`, presenting a link the host issued.
+//! `ping`'s live rows end to end: the compiled binary serves `ping` over iroh with `--local` on loopback, and
+//! the compiled binary pings it, presenting a link the host issued.
 //!
-//! What is proven is the wiring, not the helper: `-v` hands the session's own path stream to the probe run,
-//! so the first live line is the path in force, and the probe lines carry no path of their own. On
-//! loopback with no relay, iroh's path is direct from the first probe and never moves, so it prints once.
+//! What is proven is the wiring, not the helper: the probe run is handed the session's own path stream, so
+//! the title names the path in force, and the probe rows carry no path of their own. On loopback with no
+//! relay, iroh's path is direct from the first probe and never moves, so no row says it moved.
 
 use core::time::Duration;
 use std::io::{BufRead as _, BufReader};
@@ -22,7 +22,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(tag: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("sw-pingv-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sw-pingrows-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         Self(dir)
@@ -132,10 +132,10 @@ fn stdout(home: &Path, args: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
-/// `ping -v` prints the path the session reports before the first probe, then the probe lines without a
-/// path, over a path that stays `direct` for the whole run.
+/// `ping` titles its run with the path the session reports, then a row per probe without a path, over a
+/// path that stays `direct` for the whole run, so no row says it moved.
 #[test]
-fn ping_v_prints_the_sessions_path_before_its_probes() {
+fn ping_titles_the_sessions_path_before_its_probes() {
     let scratch = Scratch::new("path");
     let host = scratch.0.join("host");
     let served = serve(&host, &["ping"]);
@@ -151,7 +151,6 @@ fn ping_v_prints_the_sessions_path_before_its_probes() {
             "--local",
             "--peer",
             &hint,
-            "-v",
             "-c",
             "2",
             "-i",
@@ -161,32 +160,39 @@ fn ping_v_prints_the_sessions_path_before_its_probes() {
         ],
     );
     let lines: Vec<&str> = printed.lines().collect();
-    // The device block's head is `<label>` alone, unindented: the label the live lines must carry.
-    let head = lines
-        .iter()
-        .find(|line| !line.starts_with(' ') && !line.contains(", "))
-        .unwrap_or_else(|| panic!("no device block: {printed}"));
-    assert_eq!(
-        lines.first().copied(),
-        Some(format!("{head}, path: direct").as_str()),
-        "the first live line is the path in force: {printed}"
+    let title = lines
+        .first()
+        .copied()
+        .unwrap_or_else(|| panic!("no title: {printed}"));
+    assert!(
+        title.ends_with(", direct"),
+        "the title is the path in force: {printed}"
     );
-    for seq in 0..2 {
-        let probe = lines
-            .iter()
-            .find(|line| line.starts_with(&format!("{head}, seq {seq} ")))
-            .unwrap_or_else(|| panic!("no line for probe {seq}: {printed}"));
+    assert_eq!(
+        lines.get(1),
+        Some(&""),
+        "a blank under the title: {printed}"
+    );
+    for row in &lines[2..4] {
         assert!(
-            !probe.contains("path:"),
-            "a probe line carries no path: {probe}"
+            row.starts_with("  ") && row.ends_with(" ms"),
+            "a probe row is its round trip alone: {printed}"
         );
     }
     assert_eq!(
+        lines.get(4),
+        Some(&""),
+        "a blank above the summary: {printed}"
+    );
+    assert!(
         lines
-            .iter()
-            .filter(|line| line.starts_with(&format!("{head}, path:")))
-            .count(),
-        1,
-        "a path that never moves prints once: {printed}"
+            .get(5)
+            .is_some_and(|row| row.starts_with("2 of 2 answered   min ")),
+        "{printed}"
+    );
+    assert_eq!(
+        lines.len(),
+        6,
+        "a path that never moves prints no row: {printed}"
     );
 }

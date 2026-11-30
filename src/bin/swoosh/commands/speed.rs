@@ -3,11 +3,11 @@
 //! bytes (`-n`, default `-t 5`).
 //!
 //! One machine: `alice/macbook` picks that one, and a bare person dials their one saved machine (several
-//! refuse before anything binds). Throughput prints OVER
-//! TIME: a line per interval as it runs, then the per-direction totals. The connection path (direct vs
-//! relayed, the same source `status` reads) is reported after the transfer, since the run is the window
-//! in which a relayed iroh link may hole-punch up to direct: a slow number then reads as "it relayed",
-//! not a mystery.
+//! refuse before anything binds). Throughput prints OVER TIME: a title naming the machine and the
+//! direction, a row per interval as it runs, then a blank and the result block: the connection's path
+//! (direct vs relayed, the same source `status` reads) and a row per direction that leads with its rate.
+//! The path is read after the transfer, since the run is the window in which a relayed iroh link may
+//! hole-punch up to direct: a slow number then reads as "it relayed", not a mystery.
 //!
 //! The run is one stream on a connection of its own, never a held session, so the rate and the path are
 //! this run's. By own bind the path is read from that connection after the transfer, while it is still
@@ -17,13 +17,11 @@
 use core::convert::Infallible;
 use core::time::Duration;
 use std::io::{self, Write};
-use std::time::Instant;
 
 use bifrost::{ConnInfo, Session};
 use clap::{ArgGroup, Args};
 use measure::{
     Limit, MethodRefusal, Mode, Progress, ProtocolError, Refusal, SpeedReport, Speedtest,
-    Throughput,
 };
 use nauthy::Service;
 use swoosh::escape::{beside, causes, head_room, peer_cell};
@@ -33,8 +31,10 @@ use swoosh::peer::{Machine, Peer};
 use swoosh::peers::Hints;
 use swoosh::reach;
 use swoosh::serve::control_codec::{OpenLane, OpenRefusal, PeerRefusal};
+use swoosh::size::Size;
 use swoosh::streams::{Ask, Observing, Unopened};
 use swoosh::transport::ReachArgs;
+use tokio::time::Instant;
 
 use crate::commands::route::Route;
 use crate::commands::{machine, through_serve};
@@ -181,21 +181,26 @@ impl SpeedCmd {
     }
 }
 
-/// The line a run prints first, on both paths: the machine and the mode, never the transport, since
-/// through `serve` the verb does not know which one carried the run.
+/// The line a run prints first, on both paths: the machine and the direction, never the transport, since
+/// through `serve` the verb does not know which one carried the run, and never the path, which is read
+/// after the run.
 fn title(label: &str, mode: Mode) -> String {
-    format!("speed test to {label} ({})", mode.label())
+    match mode {
+        Mode::Down => format!("{label}, download"),
+        Mode::Up => format!("{label}, upload"),
+        Mode::Bidir => format!("{label}, upload and download"),
+    }
 }
 
-/// The path row, from a reading of the run's own connection, on both paths.
-fn path_line(info: &ConnInfo) -> String {
-    format!("path: {}", reach::conn_path(info))
+/// The path row, from a reading of the run's own connection, on both paths, its value at `column`.
+fn path_line(info: &ConnInfo, column: usize) -> String {
+    format!("{:<column$}{}", "path", reach::conn_path(info))
 }
 
 /// The transfer over `session`, one stream, beside `observer`, printing on `out` and `err`. A measured
-/// run is finished and then prints its path row, read from the run's own connection after the transfer
-/// (which gave hole-punching time to land), and its totals; a failed run prints its error first and is
-/// finished after. `cut` turns a broken run's own line into the one it prints, asking `serve` whether it
+/// run is finished and then prints its result block: the path row, read from the run's own connection
+/// after the transfer (which gave hole-punching time to land), and a row per direction; a failed run
+/// prints its error first and is finished after. `cut` turns a broken run's own line into the one it prints, asking `serve` whether it
 /// stopped.
 #[expect(
     clippy::too_many_arguments,
@@ -211,7 +216,7 @@ async fn observed<S: Session>(
     out: &mut impl Write,
     err: &mut impl Paint,
 ) -> eyre::Result<()> {
-    let report = match transfer(mode, limit, session, observer.moves(|_| {})).await {
+    let report = match transfer(mode, limit, session, observer.moves(|_| {}), out).await {
         Ok(report) => report,
         Err(ProtocolError::Refused(refusal)) => {
             let line = eyre::eyre!("{}", refusal_line(label, &refusal));
@@ -222,34 +227,82 @@ async fn observed<S: Session>(
             return Err(through_serve::failed(line, observer, err).await);
         }
     };
-    // A path that cannot be read leaves the measured run as it is: the exit stays the run's.
-    print_path(observer.finish().await, out, err)?;
-    print_totals(&report);
+    let measured = Measured::of(&report);
+    measured.print(observer.finish().await, out, err)?;
     Ok(())
 }
 
-/// Print the path row of a run from its final reading to `out`. When
-/// that failed there is no row; `err` carries a warning, and the run's own result and exit stay as they
-/// are.
-fn print_path(observed: Observed, out: &mut impl Write, err: &mut impl Paint) -> io::Result<()> {
-    match through_serve::final_path(observed, err)? {
-        Some(info) => writeln!(out, "{}", path_line(&info)),
-        None => Ok(()),
+/// What a measured run moved: the bytes of each direction it measured, upload first, and the window
+/// they moved in. The report's numbers as plain values, so the rows they print are one function of them.
+struct Measured {
+    legs: Vec<(&'static str, u64)>,
+    elapsed: Duration,
+}
+
+impl Measured {
+    fn of(report: &SpeedReport) -> Self {
+        let legs = [("upload", report.up()), ("download", report.down())];
+        Self {
+            legs: legs
+                .into_iter()
+                .filter_map(|(label, leg)| Some((label, leg?.bytes())))
+                .collect(),
+            elapsed: report.elapsed(),
+        }
+    }
+
+    /// Print the result block on `out`, a blank above it, its path from the run's final reading in
+    /// `observed`. A path that cannot be read leaves the measured run as it is: no row, a warning on
+    /// `err` where the row would have been, and the exit stays the run's.
+    fn print(
+        &self,
+        observed: Observed,
+        out: &mut impl Write,
+        err: &mut impl Paint,
+    ) -> io::Result<()> {
+        writeln!(out)?;
+        let path = through_serve::final_path(observed, err)?;
+        for row in self.rows(path.as_ref()) {
+            writeln!(out, "{row}")?;
+        }
+        Ok(())
+    }
+
+    /// The result block's rows: the path when it was read, then one per direction, each leading with
+    /// its rate, then the bytes and the time it took: `download   18.7 MiB/s   93.6 MiB in 5.0 s`. The
+    /// values line up a column past the longest label, so a `--bidir` run stacks cleanly.
+    fn rows(&self, path: Option<&ConnInfo>) -> Vec<String> {
+        let widest = self.legs.iter().map(|(label, _)| label.len()).max();
+        let column = widest.unwrap_or(0).max("path".len()) + GAP;
+        let path = path.map(|info| path_line(info, column));
+        let legs = self.legs.iter().map(|(label, bytes)| {
+            format!(
+                "{label:<column$}{}   {} in {:.1} s",
+                per_second(*bytes, self.elapsed),
+                Size(*bytes),
+                self.elapsed.as_secs_f64()
+            )
+        });
+        path.into_iter().chain(legs).collect()
     }
 }
 
-/// Run the transfer over `session` while a ticker prints the rate each interval and `beside` runs with
-/// it: the transfer completes, the other two loop forever, so the select ends them the moment it does.
-/// A shared counter the transfer bumps and the ticker reads makes the rate print live rather than only
-/// at the end.
+/// The space between a result row's cells.
+const GAP: usize = 3;
+
+/// Run the transfer over `session` while a ticker prints the rate each interval on `out` and `beside`
+/// runs with it: the transfer completes, the other two loop forever, so the select ends them the moment
+/// it does. A shared counter the transfer bumps and the ticker reads makes the rate print live rather
+/// than only at the end.
 async fn transfer<S: Session>(
     mode: Mode,
     limit: Limit,
     session: &S,
     beside: impl Future<Output = Infallible>,
+    out: &mut impl Write,
 ) -> Result<SpeedReport, ProtocolError> {
     let progress = Progress::new();
-    let ticker = report_over_time(progress.clone());
+    let ticker = report_over_time(progress.clone(), out);
     let test = Speedtest::new(mode, limit).tracking(progress).run(session);
     tokio::select! {
         report = test => report,
@@ -258,66 +311,50 @@ async fn transfer<S: Session>(
     }
 }
 
-/// Print the rate over each [`REPORT_INTERVAL`] until cancelled: the bytes moved since the last tick as
-/// a MiB/s line. Never returns (its result is [`core::convert::Infallible`]); the caller races it against the
-/// transfer and drops it when the run finishes, so the last partial interval is covered by the totals.
-async fn report_over_time(progress: Progress) -> Infallible {
+/// Print the rate over each [`REPORT_INTERVAL`] on `out` until cancelled: the bytes moved since the last
+/// tick as a row. Never returns (its result is [`core::convert::Infallible`]); the caller races it
+/// against the transfer and drops it when the run finishes, so the last partial interval is covered by
+/// the result rows. The first row brings the blank that parts the rows from the title; a run shorter
+/// than one interval has no rows, so only the result block's blank follows its title. A row that cannot
+/// be written is dropped: the result rows after the run, on the same writer, report the failed write.
+async fn report_over_time(progress: Progress, out: &mut impl Write) -> Infallible {
     let started = Instant::now();
     let mut ticker = tokio::time::interval(REPORT_INTERVAL);
     ticker.tick().await; // The first tick fires immediately; skip it so the first line is one interval in.
     let mut last_bytes = 0u64;
     let mut last_at = started;
+    let mut blank = "\n";
     loop {
         ticker.tick().await;
         let now = Instant::now();
         let bytes = progress.bytes();
-        let delta = bytes - last_bytes;
-        let secs = now.duration_since(last_at).as_secs_f64();
-        println!(
-            "  {:>5.1}s  {}",
-            now.duration_since(started).as_secs_f64(),
-            rate(delta, secs)
+        let row = interval_row(
+            now.duration_since(started),
+            bytes - last_bytes,
+            now.duration_since(last_at),
         );
+        let _ = writeln!(out, "{blank}{row}");
+        blank = "";
         last_bytes = bytes;
         last_at = now;
     }
 }
 
-/// Print the final totals: one line per direction the run measured, direction-labelled and aligned so a
-/// `--bidir` run stacks cleanly.
-fn print_totals(report: &SpeedReport) {
-    let elapsed = report.elapsed().as_secs_f64();
-    if let Some(up) = report.up() {
-        print_leg("up", up, elapsed);
-    }
-    if let Some(down) = report.down() {
-        print_leg("down", down, elapsed);
-    }
+/// One interval's row: the whole seconds since the run started, then the rate over the interval,
+/// right-aligned so the eye compares down the column: `  1 s    12.6 MiB/s`.
+fn interval_row(since: Duration, bytes: u64, over: Duration) -> String {
+    // A tick lands a hair past its whole second, never a half second off it.
+    let at = format!("{} s", since.as_secs_f64().round() as u64);
+    format!("  {at:<4}{:>13}", per_second(bytes, over))
 }
 
-/// Print one direction's total: bytes moved over the whole window and the average rate.
-fn print_leg(direction: &str, leg: Throughput, elapsed: f64) {
-    println!(
-        "{:<4}  {} in {elapsed:.2}s = {:.2} MiB/s",
-        direction,
-        mib(leg.bytes()),
-        leg.mib_per_sec(),
-    );
-}
-
-/// A per-interval rate as MiB/s, from bytes moved over a span. Zero if no time elapsed.
-fn rate(bytes: u64, secs: f64) -> String {
-    let mib_per_sec = if secs > 0.0 {
-        (bytes as f64 / (1024.0 * 1024.0)) / secs
-    } else {
-        0.0
-    };
-    format!("{mib_per_sec:.2} MiB/s")
-}
-
-/// A byte count rendered as mebibytes.
-fn mib(bytes: u64) -> String {
-    format!("{:.2} MiB", bytes as f64 / (1024.0 * 1024.0))
+/// A rate, `bytes` moved over `over`, in the one human size per second: `12.6 MiB/s`. Zero if no time
+/// elapsed.
+fn per_second(bytes: u64, over: Duration) -> String {
+    let secs = over.as_secs_f64();
+    let rate = if secs > 0.0 { bytes as f64 / secs } else { 0.0 };
+    // Rounded to whole bytes, far below the one decimal printed past a KiB.
+    format!("{}/s", Size(rate.round() as u64))
 }
 
 /// The one line a `speed` refusal renders. After admission the typed code chooses the phrase, never the

@@ -683,7 +683,9 @@ fn beside_opens_print_nothing_of_their_own() {
         }
 
         // The exchange met by another version while a ping whose stream attached runs: the ping's lines are
-        // its own, as with no exchange at all, and the version's line ends the run after them, once.
+        // its own, as with no exchange at all. No probe is answered here, so the run ends on its own
+        // summary row, exit 1 with nothing more printed, and a verb that ended on its line keeps it: the
+        // version's line is not added.
         let mut baseline: Option<Printed> = None;
         for exchange in ["none", "version"] {
             let mut served =
@@ -706,18 +708,27 @@ fn beside_opens_print_nothing_of_their_own() {
                 "{exchange}: the ping attached"
             );
             match &baseline {
+                // No probe is answered here, so the run's summary row is its whole report and it exits 1
+                // with nothing more printed.
                 None => {
-                    assert!(printed.ok, "{printed:?}");
+                    assert!(printed.out.ends_with("\n0 of 1 answered\n"), "{printed:?}");
+                    assert_eq!(
+                        printed.error.as_deref(),
+                        Some(
+                            crate::commands::through_serve::Reported
+                                .to_string()
+                                .as_str()
+                        ),
+                        "{printed:?}"
+                    );
                     baseline = Some(printed);
                 }
                 Some(baseline) => {
                     assert_eq!(
-                        (&printed.out, &printed.err),
-                        (&baseline.out, &baseline.err),
+                        (&printed.out, &printed.err, &printed.error),
+                        (&baseline.out, &baseline.err, &baseline.error),
                         "{exchange}"
                     );
-                    assert!(!printed.ok, "{printed:?}");
-                    assert_skew_once(printed.error);
                 }
             }
         }

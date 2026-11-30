@@ -520,21 +520,22 @@ impl std::io::Write for Timed {
     }
 }
 
-/// By own bind, under `-v`, a held session whose path moves mid-run prints the path in force once,
-/// first, then one line at the moment of the move, between the probe lines it fell between, not on a
-/// sampling clock; the block after the run carries the path the session reads then. Each probe here
+/// By own bind, a held session whose path moves mid-run prints the path in force in the title, with the
+/// first probe, then one row at the moment of the move, between the probe rows it fell between, not on
+/// a sampling clock; the path the session reads after the run is the one last shown, so no row repeats
+/// it. Each probe here
 /// waits out its 10 s bound, so the first ends at 10 s and the second at 21 s, and the move at 15.5 s
 /// falls between them, off any whole-second sample.
 #[tokio::test(start_paused = true)]
-async fn ping_v_prints_changes_from_the_held_session() {
+async fn ping_prints_changes_from_the_held_session() {
     let peer = ScriptedPeer::new(nas(), [Script::Holds]);
     let node = bifrost::Node::new(peer.clone(), bifrost::NoDiscovery);
     let peers = Peers::new(&node);
-    let home = empty_home("ping-v-moves");
+    let home = empty_home("ping-moves");
     let contacts = book();
     let machine = machine(&contacts, "me/nas");
     let bound = bound();
-    let Dialing::Ping(cmd) = Dialing::of(&["ping", "me/nas", "-v", "-c", "2", "-i", "1"]) else {
+    let Dialing::Ping(cmd) = Dialing::of(&["ping", "me/nas", "-c", "2", "-i", "1"]) else {
         unreachable!()
     };
     let route = Route::Own {
@@ -566,31 +567,21 @@ async fn ping_v_prints_changes_from_the_held_session() {
     );
     let (_, ()) = tokio::join!(run, moved);
     let lines = lines.borrow();
-    let live: Vec<_> = lines.iter().take(4).cloned().collect();
     assert_eq!(
-        live,
+        *lines,
         [
-            (Duration::ZERO, "me/nas, path: unknown".to_owned()),
-            (Duration::from_secs(10), "me/nas, seq 0 lost".to_owned()),
+            (Duration::from_secs(10), "me/nas, unknown".to_owned()),
+            (Duration::from_secs(10), String::new()),
+            (Duration::from_secs(10), " no answer".to_owned()),
             (
                 Duration::from_millis(15_500),
-                "me/nas, path: direct".to_owned()
+                "me/nas, now direct".to_owned()
             ),
-            (Duration::from_secs(21), "me/nas, seq 1 lost".to_owned()),
+            (Duration::from_secs(21), " no answer".to_owned()),
+            (Duration::from_secs(21), String::new()),
+            (Duration::from_secs(21), "0 of 2 answered".to_owned()),
         ],
-        "the move printed when it happened, between its probe lines: {lines:?}"
-    );
-    assert_eq!(
-        lines
-            .iter()
-            .filter(|(_, line)| line.contains(", path: "))
-            .count(),
-        2,
-        "{lines:?}"
-    );
-    assert!(
-        lines.iter().any(|(_, line)| line == "  path: direct"),
-        "the block reads the path after the run: {lines:?}"
+        "the move printed when it happened, between its probe rows: {lines:?}"
     );
 }
 

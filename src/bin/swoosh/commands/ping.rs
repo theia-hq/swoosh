@@ -1,20 +1,20 @@
-//! `swoosh ping <machine>`: reach one machine by name or key and report round-trip time, `ping(8)` shaped.
+//! `swoosh ping <machine>`: reach one machine by name or key and report round-trip time, a row per probe.
 //!
 //! One machine, always: `alice/macbook` pings that one, and a bare person pings their one saved machine
-//! (several refuse before anything binds). The block names the machine, then its `path:` (`direct` or
-//! `relayed through <relay>`, the same words `status` prints) so a slow RTT reads as "it relayed", not a
-//! mystery, then the `ping(8)` counts/loss and RTT distribution. No line names the transport: through
+//! (several refuse before anything binds). The title names the machine and its path (`direct` or
+//! `relayed through <relay>`, the same words `status` prints) so a slow time reads as "it relayed", not a
+//! mystery. A right-aligned row prints as each probe lands, so an outlier the summary hides is seen, and
+//! a row names the path each time it moves, so you WATCH a relayed link hole-punch to direct. Then a blank
+//! and the summary: how many answered, and the min, avg and max. No line names the transport: through
 //! `serve` the verb does not know which one carried the run, and one line has one shape on both paths.
 //!
-//! With `-v`, it prints a line per probe as each one lands (like `tailscale ping`), and a `path:` line for
-//! the path in force when the probes start and again each time it moves, so you WATCH a relayed link
-//! hole-punch to direct. By own bind the moves come from the session's own stream of path changes, at the
-//! moment the transport selects another; through `serve` from the samples its observer takes each second,
-//! so a move may land a probe late. The `ping(8)` summary still follows the live lines.
+//! By own bind the moves come from the session's own stream of path changes, at the moment the transport
+//! selects another; through `serve` from the samples its observer takes each second, so a move may land
+//! a probe late. The path read after the run gets a row too, when it is not the one last shown.
 //!
 //! The run is one stream on Main, the session the rest of this home's traffic rides to the machine, and
 //! every probe rides it: by own bind on the run's held session, read from that session after the run;
-//! while `swoosh serve` runs here, one observed Open through it, its `path:` read by a Finish after the run.
+//! while `swoosh serve` runs here, one observed Open through it, its path read by a Finish after the run.
 
 use core::cell::RefCell;
 use core::time::Duration;
@@ -49,9 +49,6 @@ pub struct PingCmd {
     /// Seconds between probes
     #[arg(short = 'i', long, value_name = "s", default_value_t = 1.0)]
     pub interval: f64,
-    /// Print a line per probe, and one when the path changes
-    #[arg(short = 'v', long)]
-    pub verbose: bool,
     #[command(flatten)]
     pub reach: ReachArgs,
 }
@@ -172,11 +169,12 @@ impl PingCmd {
         route.result(outcome, machine)
     }
 
-    /// The probes over `session`, one stream, beside `follow`, printing on `out` and `err`. A measured
-    /// run is finished and then printed, its `path:` the final reading's; a failed run prints its line
-    /// and its error first, and is finished after. Before a broken run blames the machine, `stopped`
-    /// asks whether `serve` itself went: then its line stands alone, with nothing on stdout. A run that
-    /// opened its stream reached the machine, so its exit names no bind.
+    /// The probes over `session`, one stream, beside `follow`, printing on `out` and `err`. The title and
+    /// a row per probe and per move print as they land; a measured run is then finished, and its path
+    /// row (when the reading moved), a blank and the summary print. A failed run prints its line and its
+    /// error first, and is finished after. Before a broken run blames the machine, `stopped` asks whether
+    /// `serve` itself went: then its line stands alone. A run that opened its stream reached the
+    /// machine, so its exit names no bind.
     async fn observed<S: Session>(
         &self,
         session: &S,
@@ -187,37 +185,25 @@ impl PingCmd {
         err: &mut impl Paint,
     ) -> eyre::Result<()> {
         let label = machine.label();
-        let report = if self.verbose {
-            // Both live callbacks print, one per probe and one per move, so they share the writer.
-            let live = RefCell::new(&mut *out);
-            let mut shown = follow.latest().path;
-            let written = writeln!(live.borrow_mut(), "{}", path_line(&label, &shown));
-            if let Err(error) = written {
-                return Err(through_serve::failed(error.into(), follow, err).await);
-            }
-            // A live row that cannot be written is dropped: the block after the run, which carries the
-            // result, reports the failed write.
-            let probes = self.plan().observing(session, |probe| {
-                let _ = writeln!(live.borrow_mut(), "{}", probe_line(&label, probe));
-            });
-            let moves = follow.moves(|info| {
-                if info.path != shown {
-                    shown = info.path.clone();
-                    let _ = writeln!(live.borrow_mut(), "{}", path_line(&label, &shown));
-                }
-            });
-            tokio::select! {
-                // Biased, so a move that landed prints before the probe line that follows it.
-                biased;
-                never = moves => match never {},
-                report = probes => report,
-            }
-        } else {
-            tokio::select! {
-                report = self.plan().run(session) => report,
-                never = follow.moves(|_| {}) => match never {},
-            }
+        // Both live callbacks print, one per probe and one per move, so they share the rows.
+        let rows = RefCell::new(Rows::new(&mut *out, &label, follow.latest().path));
+        let probes = self
+            .plan()
+            .observing(session, |probe| rows.borrow_mut().probe(probe));
+        let moves = follow.moves(|info| rows.borrow_mut().moved(&info.path));
+        let report = tokio::select! {
+            // Biased, so a move that landed prints before the probe row that follows it.
+            biased;
+            never = moves => match never {},
+            report = probes => report,
         };
+        let mut rows = rows.into_inner();
+        // A live row that could not be written ends a measured run as a failure, finished all the same.
+        if report.is_ok()
+            && let Some(error) = rows.failed.take()
+        {
+            return Err(through_serve::failed(error.into(), follow, err).await);
+        }
         let (line, outcome) = match report {
             Ok(report) => {
                 let observed = follow.finish().await;
@@ -228,13 +214,18 @@ impl PingCmd {
                     && let Some(gone) = stopped().await
                 {
                     through_serve::log_path(observed);
-                    print_block(out, &label, || Ok(None), &report)?;
+                    rows.end(None, &report)?;
                     return Err(gone);
                 }
                 // The warning for a path that could not be read lands where its row would have.
-                let path = || Ok(through_serve::final_path(observed, err)?.map(|info| info.path));
-                print_block(out, &label, path, &report)?;
-                return Ok(());
+                let path = through_serve::final_path(observed, err)?.map(|info| info.path);
+                rows.end(path.as_ref(), &report)?;
+                // A run that no probe answered measured nothing: its summary row is its whole report,
+                // and it exits 1 with nothing more to say.
+                return match report.received() {
+                    0 => Err(through_serve::Reported.into()),
+                    _ => Ok(()),
+                };
             }
             Err(ProtocolError::Refused(refusal)) => {
                 (refused_line(&label, &refusal), reach::Outcome::Refused)
@@ -248,7 +239,7 @@ impl PingCmd {
             },
         };
         // A line that cannot be written ends the run as a failure, finished all the same.
-        if let Err(error) = writeln!(out, "{line}") {
+        if let Err(error) = writeln!(rows.out, "{line}") {
             return Err(through_serve::failed(error.into(), follow, err).await);
         }
         through_serve::ended(outcome.unbound_result(&label), follow, err).await
@@ -263,53 +254,120 @@ impl PingCmd {
     }
 }
 
-/// Print one machine's block on `out`: the machine, its `path:` row when `path` reads one, then the
-/// `ping(8)` counts and RTT distribution indented beneath it. `path` is read after the machine's line,
-/// so whatever it says about a path it could not read lands where the row would have.
-fn print_block(
-    out: &mut impl Write,
-    label: &str,
-    path: impl FnOnce() -> io::Result<Option<Path>>,
-    report: &PingReport,
-) -> io::Result<()> {
-    writeln!(out, "{label}")?;
-    if let Some(path) = path()? {
-        writeln!(out, "  path: {}", reach::PathLine(&path))?;
-    }
-    let loss_pct = report.loss() * 100.0;
-    writeln!(
-        out,
-        "  {} sent, {} received, {loss_pct:.0}% loss",
-        report.sent(),
-        report.received()
-    )?;
-    if let (Some(min), Some(avg), Some(max), Some(mdev)) =
-        (report.min(), report.avg(), report.max(), report.mdev())
-    {
-        writeln!(
+/// A run's rows on `out`, as they land: the title with the first probe, so a run refused at its open
+/// prints only its refusal; a row per probe; a row each time the path moves from the one last shown.
+/// The first row that cannot be written is kept for after the run, and nothing more is written live.
+struct Rows<'o, W> {
+    out: &'o mut W,
+    label: &'o str,
+    /// The path in force: the one the title will name until it prints, then the one last shown.
+    path: Path,
+    titled: bool,
+    failed: Option<io::Error>,
+}
+
+impl<'o, W: Write> Rows<'o, W> {
+    fn new(out: &'o mut W, label: &'o str, path: Path) -> Self {
+        Self {
             out,
-            "  rtt min/avg/max/mdev = {:.3}/{:.3}/{:.3}/{:.3} ms",
-            millis(min),
-            millis(avg),
-            millis(max),
-            millis(mdev),
-        )?;
+            label,
+            path,
+            titled: false,
+            failed: None,
+        }
     }
-    Ok(())
+
+    /// One probe landed: its row, under the title.
+    fn probe(&mut self, probe: Probe) {
+        self.title();
+        self.live(&probe_line(probe));
+    }
+
+    /// The path moved: a row once the title is out; before it, the title names the new path.
+    fn moved(&mut self, path: &Path) {
+        if *path == self.path {
+            return;
+        }
+        self.path = path.clone();
+        if self.titled {
+            self.live(&change_line(self.label, path));
+        }
+    }
+
+    /// The title and the blank under it, once.
+    fn title(&mut self) {
+        if !self.titled {
+            self.titled = true;
+            let title = title_line(self.label, &self.path);
+            self.live(&format!("{title}\n"));
+        }
+    }
+
+    /// Write one live row, unless an earlier one failed.
+    fn live(&mut self, row: &str) {
+        if self.failed.is_none()
+            && let Err(error) = writeln!(self.out, "{row}")
+        {
+            self.failed = Some(error);
+        }
+    }
+
+    /// The rows after the run: the title if no probe printed it, a row for `path` when it is not the
+    /// one last shown, then a blank and the summary.
+    fn end(mut self, path: Option<&Path>, report: &PingReport) -> io::Result<()> {
+        self.title();
+        if let Some(path) = path {
+            self.moved(path);
+        }
+        if let Some(error) = self.failed {
+            return Err(error);
+        }
+        let spread = report.min().zip(report.avg()).zip(report.max());
+        let spread = spread.map(|((min, avg), max)| [min, avg, max]);
+        writeln!(
+            self.out,
+            "\n{}",
+            summary(report.sent(), report.received(), spread)
+        )
+    }
 }
 
-/// One path line: `<label>, path: <path>`, printed under `-v` for the path in force and for each change.
-fn path_line(label: &str, path: &Path) -> String {
-    format!("{label}, path: {}", reach::PathLine(path))
+/// The title: `<label>, <path>`, the machine and the path in force when the probes start.
+fn title_line(label: &str, path: &Path) -> String {
+    format!("{label}, {}", reach::PathLine(path))
 }
 
-/// One live probe line: `<label>, seq <n> rtt <x> ms` (or `... lost` for a dropped reply), `tailscale
-/// ping` shaped. The path is not sampled here: it has its own line when it changes.
-fn probe_line(label: &str, probe: Probe) -> String {
+/// The row for a path that moved: `<label>, now <path>`.
+fn change_line(label: &str, path: &Path) -> String {
+    format!("{label}, now {}", reach::PathLine(path))
+}
+
+/// One probe's row: its round trip, right-aligned in ms to one decimal, so the eye compares down the
+/// column; a probe no reply came back for says so in the same column. The title names the machine and
+/// the order names the probe, so a row carries neither.
+fn probe_line(probe: Probe) -> String {
     match probe.rtt {
-        Some(rtt) => format!("{label}, seq {} rtt {:.3} ms", probe.seq, millis(rtt)),
-        None => format!("{label}, seq {} lost", probe.seq),
+        Some(rtt) => format!("  {:>5.1} ms", millis(rtt)),
+        None => format!("{:>PROBE_COLUMN$}", "no answer"),
     }
+}
+
+/// The width of a probe's row: `  262.8 ms`, so a row with no answer ends where a time does.
+const PROBE_COLUMN: usize = "  262.8 ms".len();
+
+/// The summary row: how many of the probes sent were answered, then the min, avg and max round trip
+/// when any was. One that no probe answered is the count alone.
+fn summary(sent: u32, received: u32, spread: Option<[Duration; 3]>) -> String {
+    let answered = format!("{received} of {sent} answered");
+    let Some([min, avg, max]) = spread else {
+        return answered;
+    };
+    format!(
+        "{answered}   min {:.1} ms   avg {:.1} ms   max {:.1} ms",
+        millis(min),
+        millis(avg),
+        millis(max)
+    )
 }
 
 /// A duration as fractional milliseconds, the unit ping reports.
@@ -389,11 +447,23 @@ mod tests {
     }
 
     /// A machine that echoes every probe at once, on the one stream it hands out, or fails that stream
-    /// with `refused`, or, `silent`, takes the probes and answers none.
+    /// with `refused`, or, `silent`, takes the probes and answers none. A probe with an entry in
+    /// `answers` is answered after that delay, or, `None`, not at all.
     #[derive(Default)]
     struct Echo {
         refused: Option<bifrost::Error>,
         silent: bool,
+        answers: Vec<Option<Duration>>,
+    }
+
+    impl Echo {
+        /// A machine that answers probe `n` after `answers[n]`, or never for a `None`.
+        fn answering(answers: impl IntoIterator<Item = Option<Duration>>) -> Self {
+            Self {
+                answers: answers.into_iter().collect(),
+                ..Self::default()
+            }
+        }
     }
 
     impl Echo {
@@ -425,6 +495,7 @@ mod tests {
             }
             let (here, there) = tokio::io::duplex(4096);
             let silent = self.silent;
+            let answers = self.answers.clone();
             tokio::spawn(async move {
                 if silent {
                     // Hold the far end and read nothing: every probe is lost to its bound.
@@ -437,6 +508,11 @@ mod tests {
                     sent_unix_nanos,
                 }) = Request::read(&mut read).await
                 {
+                    match answers.get(seq as usize) {
+                        Some(None) => continue,
+                        Some(Some(delay)) => tokio::time::sleep(*delay).await,
+                        None => {}
+                    }
                     let pong = Response::Pong {
                         seq,
                         sent_unix_nanos,
@@ -542,7 +618,7 @@ mod tests {
     }
 
     /// A line that cannot be written to stdout ends the run as a failure, its error printed and its
-    /// receipt Finished all the same: the `-v` row before the probes, and the refusal's line after them.
+    /// receipt Finished all the same: the title with the first probe, and the refusal's line.
     #[tokio::test(start_paused = true)]
     async fn an_unwritable_stdout_still_finishes_the_run() {
         use crate::commands::through_serve::Reported;
@@ -552,7 +628,7 @@ mod tests {
             detail: bifrost::RefusalDetail::bounded("busy"),
         };
         for (argv, session) in [
-            (&["-v", "-c", "1"][..], Echo::default()),
+            (&["-c", "1"][..], Echo::default()),
             (&["-c", "1"][..], Echo::refusing(busy)),
         ] {
             let events = Events::default();
@@ -567,8 +643,14 @@ mod tests {
         }
     }
 
-    /// A path that could not be read warns where its row would have printed, inside the block, as
-    /// `speed` does.
+    /// A reply `millis` after its probe. The paused clock moves in whole milliseconds, so a run here
+    /// measures whole ones; the decimal is the rows' own test.
+    fn after(millis: u64) -> Option<Duration> {
+        Some(Duration::from_millis(millis))
+    }
+
+    /// A path that could not be read warns where its row would have printed, between the probe rows and
+    /// the summary, as `speed` does.
     #[tokio::test(start_paused = true)]
     async fn the_path_warning_lands_where_the_row_would_have() {
         use crate::commands::through_serve::tests::Events;
@@ -576,7 +658,7 @@ mod tests {
         let events = Events::default();
         let (ended, _) = run_through_serve(
             &["-c", "1"],
-            &Echo::default(),
+            &Echo::answering([after(1)]),
             &events,
             None,
             &mut events.stdout(),
@@ -584,48 +666,61 @@ mod tests {
         .await;
         ended.expect("the run measured");
         assert_eq!(
-            events.log()[..4],
+            events.log(),
             [
+                "stdout: me/nas, relayed through relay.example",
+                "stdout: ",
+                "stdout:     1.0 ms",
                 "Finish",
-                "stdout: me/nas",
                 "stderr: warning: could not read the path of this run",
-                "stdout:   1 sent, 1 received, 0% loss",
+                "stdout: ",
+                "stdout: 1 of 1 answered   min 1.0 ms   avg 1.0 ms   max 1.0 ms",
             ]
         );
     }
 
-    /// Through `serve` the block's `path:` is the Finish's, read after the run, never the path the
-    /// stream attached on; a run shorter than the spacing is Finished as it ends.
+    /// Through `serve` the path the Finish reads after the run gets a row when it is not the one last
+    /// shown, never when it is; a run shorter than the spacing is Finished as it ends.
     #[tokio::test(start_paused = true)]
-    async fn ping_through_serve_prints_the_finishs_path() {
+    async fn ping_through_serve_prints_the_finishs_path_when_it_moved() {
         use swoosh::serve::control_codec::PathReply;
 
-        let (out, log, ended) = through_serve(
-            &["-c", "1"],
-            &Echo::default(),
-            [PathReply::Sample(bifrost::ConnInfo {
-                path: Path::Direct,
-                ..bifrost::ConnInfo::default()
-            })],
-        )
-        .await;
-        ended.expect("an answered ping exits green");
-        assert!(
-            out.starts_with("me/nas\n  path: direct\n  1 sent, 1 received, 0% loss\n"),
-            "{out}"
-        );
-        assert_eq!(log, ["Finish"]);
+        use crate::commands::through_serve::tests::{reading, relayed};
+
+        let direct = bifrost::ConnInfo {
+            path: Path::Direct,
+            ..bifrost::ConnInfo::default()
+        };
+        for (finish, moved) in [(direct, "me/nas, now direct\n"), (reading(relayed()), "")] {
+            let (out, log, ended) = through_serve(
+                &["-c", "1"],
+                &Echo::answering([after(1)]),
+                [PathReply::Sample(finish)],
+            )
+            .await;
+            ended.expect("an answered ping exits green");
+            assert_eq!(
+                out,
+                format!(
+                    "me/nas, relayed through relay.example\n\n    1.0 ms\n{moved}\n\
+                     1 of 1 answered   min 1.0 ms   avg 1.0 ms   max 1.0 ms\n"
+                )
+            );
+            assert_eq!(log, ["Finish"]);
+            crate::screen::law::holds(&out).unwrap();
+        }
     }
 
-    /// When the reading after the run fails, the block has no `path:` row, stderr warns once, and the
-    /// exit stays the run's.
+    /// When the reading after the run fails, there is no row for it, stderr warns once, and the exit
+    /// stays the run's.
     #[tokio::test(start_paused = true)]
     async fn ping_through_serve_without_a_final_path_warns_and_keeps_its_exit() {
-        let (out, log, ended) = through_serve(&["-c", "1"], &Echo::default(), []).await;
+        let (out, log, ended) = through_serve(&["-c", "1"], &Echo::answering([after(1)]), []).await;
         ended.expect("the run measured; the missing path does not fail it");
-        assert!(
-            out.starts_with("me/nas\n  1 sent, 1 received, 0% loss\n"),
-            "{out}"
+        assert_eq!(
+            out,
+            "me/nas, relayed through relay.example\n\n    1.0 ms\n\n\
+             1 of 1 answered   min 1.0 ms   avg 1.0 ms   max 1.0 ms\n"
         );
         assert_eq!(
             log,
@@ -636,10 +731,10 @@ mod tests {
         );
     }
 
-    /// `ping -v` through `serve` prints the path the stream attached on first, then a row only when a
+    /// Through `serve`, the title names the path the stream attached on, then a row prints only when a
     /// sample reads another path: a sample on the same path prints nothing, and so does a failed one.
     #[tokio::test(start_paused = true)]
-    async fn ping_v_through_serve_prints_a_row_when_a_sample_moves() {
+    async fn ping_through_serve_prints_a_row_when_a_sample_moves() {
         use swoosh::serve::control_codec::PathReply;
 
         let direct = bifrost::ConnInfo {
@@ -651,8 +746,8 @@ mod tests {
         );
         // Probes at 0, 1.25, 2.5 and 3.75 s; samples at 1, 2 and 3 s, then the Finish.
         let (out, log, ended) = through_serve(
-            &["-v", "-c", "4", "-i", "1.25"],
-            &Echo::default(),
+            &["-c", "4", "-i", "1.25"],
+            &Echo::answering([after(1), after(2), after(3), after(4)]),
             [
                 PathReply::Sample(relayed),
                 PathReply::Sample(direct.clone()),
@@ -662,22 +757,79 @@ mod tests {
         )
         .await;
         ended.expect("an answered ping exits green");
-        let lines: Vec<&str> = out.lines().collect();
         assert_eq!(
-            lines[..7],
-            [
-                "me/nas, path: relayed through relay.example",
-                "me/nas, seq 0 rtt 0.000 ms",
-                "me/nas, seq 1 rtt 0.000 ms",
-                "me/nas, path: direct",
-                "me/nas, seq 2 rtt 0.000 ms",
-                "me/nas, seq 3 rtt 0.000 ms",
-                "me/nas",
-            ],
-            "{out}"
+            out,
+            "me/nas, relayed through relay.example\n\n    1.0 ms\n    2.0 ms\nme/nas, now direct\n\
+             \x20   3.0 ms\n    4.0 ms\n\n4 of 4 answered   min 1.0 ms   avg 2.5 ms   max 4.0 ms\n"
         );
-        assert_eq!(lines[7], "  path: direct", "{out}");
         assert_eq!(log, ["Sample", "Sample", "Sample", "Finish"]);
+        crate::screen::law::holds(&out).unwrap();
+    }
+
+    /// The screen per outcome, exact bytes through the real rows over a machine that answers on a fixed
+    /// clock: every probe answered (the summary row, and the outlier a summary hides), some answered (the
+    /// count, and the spread of those that were, exit 0), and none (the count alone, exit 1 with nothing
+    /// on stderr). Each screen holds the screen law.
+    #[tokio::test(start_paused = true)]
+    async fn the_screen_per_outcome_holds_its_bytes() {
+        use swoosh::serve::control_codec::PathReply;
+
+        use crate::commands::through_serve::Reported;
+        use crate::commands::through_serve::tests::{reading, relayed};
+
+        // Enough samples on the path the stream attached on to outlast the lost probes' bounds, so no
+        // row moves and the Finish reads the same path.
+        let samples = || core::iter::repeat_n(PathReply::Sample(reading(relayed())), 80);
+        let title = "me/nas, relayed through relay.example\n\n";
+        let all = Echo::answering([after(1), after(2), after(262), after(1)]);
+        let (out, log, ended) = through_serve(&["-c", "4"], &all, samples()).await;
+        ended.expect("an answered ping exits green");
+        assert_eq!(
+            out,
+            format!(
+                "{title}    1.0 ms\n    2.0 ms\n  262.0 ms\n    1.0 ms\n\n\
+                 4 of 4 answered   min 1.0 ms   avg 66.5 ms   max 262.0 ms\n"
+            )
+        );
+        assert!(
+            !log.iter().any(|event| event.starts_with("stderr")),
+            "{log:?}"
+        );
+        crate::screen::law::holds(&out).unwrap();
+
+        let some = Echo::answering([after(1), None, after(3), after(2)]);
+        let (out, log, ended) = through_serve(&["-c", "4"], &some, samples()).await;
+        ended.expect("a ping some probe answered exits green");
+        assert_eq!(
+            out,
+            format!(
+                "{title}    1.0 ms\n no answer\n    3.0 ms\n    2.0 ms\n\n\
+                 3 of 4 answered   min 1.0 ms   avg 2.0 ms   max 3.0 ms\n"
+            )
+        );
+        assert!(
+            !log.iter().any(|event| event.starts_with("stderr")),
+            "{log:?}"
+        );
+        crate::screen::law::holds(&out).unwrap();
+
+        let none = Echo::answering([None, None, None, None]);
+        let (out, log, ended) = through_serve(&["-c", "4"], &none, samples()).await;
+        assert!(
+            ended
+                .expect_err("an unanswered ping exits 1")
+                .is::<Reported>(),
+            "nothing more prints"
+        );
+        assert_eq!(
+            out,
+            format!("{title} no answer\n no answer\n no answer\n no answer\n\n0 of 4 answered\n")
+        );
+        assert!(
+            !log.iter().any(|event| event.starts_with("stderr")),
+            "{log:?}"
+        );
+        crate::screen::law::holds(&out).unwrap();
     }
 
     /// A ping through `serve` that is refused prints its line and its error first, and Finishes its
@@ -794,24 +946,28 @@ mod tests {
         );
     }
 
-    /// A cut that folds into loss leaves a measured block and a failed Finish: `serve` is asked then,
-    /// and when it went its line replaces the path warning, exit 1. While it answers, the warning.
+    /// A cut that folds into loss leaves measured rows and a failed Finish: `serve` is asked then, and
+    /// when it went its line replaces the path warning. While it answers, the warning, and the run that no
+    /// probe answered exits 1.
     #[tokio::test(start_paused = true)]
     async fn a_lossy_ping_whose_finish_failed_asks_whether_serve_went() {
+        use crate::commands::through_serve::Reported;
+
         let silent = Echo {
             silent: true,
             ..Echo::default()
         };
+        let lost = "me/nas, relayed through relay.example\n\n no answer\n\n0 of 1 answered\n";
         let ((out, log, ended), asked) =
             through_serve_with(&["-c", "1"], &silent, [], Some("serve stopped")).await;
         assert!(asked);
         assert_eq!(format!("{:#}", ended.expect_err("exit 1")), "serve stopped");
-        assert_eq!(out, "me/nas\n  1 sent, 0 received, 100% loss\n");
+        assert_eq!(out, lost);
         assert_eq!(log, ["Sample", "Finish"]);
 
         let ((out, log, ended), _) = through_serve_with(&["-c", "1"], &silent, [], None).await;
-        ended.expect("a measured run keeps its exit");
-        assert_eq!(out, "me/nas\n  1 sent, 0 received, 100% loss\n");
+        assert!(ended.expect_err("exit 1").is::<Reported>());
+        assert_eq!(out, lost);
         assert_eq!(
             log,
             [
@@ -822,8 +978,8 @@ mod tests {
         );
     }
 
-    /// `ping`'s part of the no-transport rule, on both paths: the block's head is the machine alone and
-    /// a `path:` row follows it, and nothing printed, the error included, names the transport. A run
+    /// `ping`'s part of the no-transport rule, on both paths: the title is the machine and its path, and
+    /// nothing printed, the error included, names the transport. A run
     /// through `serve` that measured ends with no error, so the error's part is read off one that broke,
     /// whose line and error print on stdout and stderr.
     #[tokio::test(start_paused = true)]
@@ -887,9 +1043,10 @@ mod tests {
                 .map(|error| format!("{error:#}"))
                 .unwrap_or_default();
             let mut lines = out.lines();
-            assert_eq!(lines.next(), Some("me/nas"), "{path}: {out}");
             assert!(
-                lines.next().is_some_and(|row| row.starts_with("  path: ")),
+                lines
+                    .next()
+                    .is_some_and(|title| title.starts_with("me/nas, ")),
                 "{path}: {out}"
             );
             for printed in [&out, &err, &error] {
@@ -939,33 +1096,71 @@ mod tests {
         );
     }
 
-    /// A path is named by the one carrying bytes: `direct`, `relayed through <host>` with the relay's
-    /// host and nothing else of its URL, or `unknown`. A direct path with a standby relay is `Direct`
-    /// (bifrost's), so it reads `direct`. iroh's default relays are named with a root dot, which is dropped
-    /// so the line does not end in what reads as a period.
+    /// A path is named by the one carrying bytes, in the title and in the row for a move: `direct`,
+    /// `relayed through <host>` with the relay's host and nothing else of its URL, or `unknown`. A direct
+    /// path with a standby relay is `Direct` (bifrost's), so it reads `direct`. iroh's default relays are
+    /// named with a root dot, which is dropped so the line does not end in what reads as a period.
     #[test]
     fn a_path_is_direct_or_relayed_through_its_relay() {
         for (path, said) in [
-            (Path::Direct, "path: direct"),
+            (Path::Direct, "direct"),
             (
                 relayed("euw1-1.relay.iroh.network"),
-                "path: relayed through euw1-1.relay.iroh.network",
+                "relayed through euw1-1.relay.iroh.network",
             ),
             (
                 relayed("euc1-1.relay.n0.iroh.link."),
-                "path: relayed through euc1-1.relay.n0.iroh.link",
+                "relayed through euc1-1.relay.n0.iroh.link",
             ),
-            (Path::Unknown, "path: unknown"),
+            (Path::Unknown, "unknown"),
         ] {
-            let line = path_line("alice/macbook", &path);
-            assert!(line.ends_with(said), "{path:?} reads {said}: {line}");
+            assert_eq!(
+                title_line("alice/macbook", &path),
+                format!("alice/macbook, {said}")
+            );
+            assert_eq!(
+                change_line("alice/macbook", &path),
+                format!("alice/macbook, now {said}")
+            );
         }
     }
 
+    /// The rows read to one decimal of a ms, right-aligned in one column: the ruled screen's bytes, and a
+    /// round trip past a second that only pushes its own row right.
     #[test]
-    fn a_lost_probe_reports_lost_not_a_zero_rtt() {
-        let line = probe_line("alice/macbook", Probe { seq: 0, rtt: None });
-        assert_eq!(line, "alice/macbook, seq 0 lost");
+    fn the_rows_read_to_one_decimal() {
+        let probe = |micros| Probe {
+            seq: 0,
+            rtt: Some(Duration::from_micros(micros)),
+        };
+        for (micros, row) in [
+            (600, "    0.6 ms"),
+            (700, "    0.7 ms"),
+            (262_800, "  262.8 ms"),
+            (1_234_560, "  1234.6 ms"),
+        ] {
+            assert_eq!(probe_line(probe(micros)), row);
+        }
+        let spread = [600, 66_200, 262_800].map(Duration::from_micros);
+        assert_eq!(
+            summary(4, 4, Some(spread)),
+            "4 of 4 answered   min 0.6 ms   avg 66.2 ms   max 262.8 ms"
+        );
+        assert_eq!(summary(4, 0, None), "0 of 4 answered");
+    }
+
+    /// A probe with no reply says so in the time column, right-aligned to a time's width, never a zero
+    /// round trip, and with no machine name or sequence number of its own.
+    #[test]
+    fn a_probe_with_no_reply_reads_no_answer_not_a_zero_rtt() {
+        let row = probe_line(Probe { seq: 3, rtt: None });
+        assert_eq!(row, " no answer");
+        let answered = Probe {
+            seq: 0,
+            rtt: Some(Duration::from_micros(600)),
+        };
+        assert_eq!(row.len(), probe_line(answered).len());
+        crate::screen::law::holds(&row).unwrap();
     }
 
     /// A peer's refusal detail holding a carriage return, an ESC CSI sequence and a bidi override prints
