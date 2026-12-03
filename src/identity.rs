@@ -44,8 +44,10 @@ use crate::key_file::{self, KeyFile, Kind, Refused};
 use crate::passphrase::{Asked, Prompt, Terminal};
 use crate::touch::{self, Touch, TouchAct, TouchHere};
 
+mod make;
 mod replace;
 
+pub use make::{HalfMadeRoot, MayMake, NotMade};
 pub use replace::{CHOOSE_NEEDS_TERMINAL, NewKey, Replaced};
 
 /// The ed25519 secret key a verb binds under: a [`keystore::Secret`], which wipes itself on drop and never
@@ -131,7 +133,13 @@ pub fn resolve_with(
     match intent {
         Identity::Persisted => match open(&file, prompt)? {
             Some(secret) => Ok(secret),
-            None => mint(home, &file),
+            None => match mint_ungated(home, &file)? {
+                Minted::Made { secret, .. } => Ok(secret),
+                // Another writer's key, sealed if it was `lock`'s, so it opens by its own lock.
+                Minted::Occupied(refused) => {
+                    open(&file, prompt)?.ok_or_else(|| eyre::Report::new(refused))
+                }
+            },
         },
         Identity::Ephemeral => Ok(Secret::ephemeral()),
         // Load the persisted key only if it already exists; never create it. So a provisioned operator's
@@ -155,10 +163,44 @@ pub async fn load(home: &Home) -> eyre::Result<Option<Secret>> {
 /// claims, checked as a key at tightbeam's bridge ([`key_of`]); nothing here asks for a passphrase, so reading
 /// a key never blocks on a prompt.
 pub fn inspect(home: &Home) -> eyre::Result<Inspected> {
-    let file = key_file(home);
-    match file.load()? {
-        Some(stored) => Ok(Inspected::Found(key_of(&file, &stored)?)),
-        None => mint(home, &file).map(|secret| Inspected::Made(secret.node_id())),
+    match peek(home)? {
+        Some(key) => Ok(Inspected::Found(key)),
+        None => minted(home, mint_ungated(home, &key_file(home))?),
+    }
+}
+
+/// [`inspect`], making a key only where this machine may be given one ([`MayMake`]), beside a root whose making
+/// did not finish only as `half_made` says. `home.lock` is taken only where there is no key, and held from the
+/// check to the write.
+///
+/// # Errors
+///
+/// The key file could not be read, no key is made here ([`NotMade`]), or it could not be made.
+pub async fn find_or_make(home: &Home, half_made: HalfMadeRoot) -> eyre::Result<Inspected> {
+    if let Some(key) = peek(home)? {
+        return Ok(Inspected::Found(key));
+    }
+    let home_lock = crate::home::HomeWrite::take(home).await?;
+    // Another command may have made it while this one waited.
+    if let Some(key) = peek(home)? {
+        return Ok(Inspected::Found(key));
+    }
+    let may = MayMake::read(&home_lock, home, half_made).await?;
+    minted(home, mint(home, &key_file(home), may)?)
+}
+
+/// The key a mint in `home` came to: made, or found where another writer's landed first, which is then this
+/// machine's.
+fn minted(home: &Home, minted: Minted) -> eyre::Result<Inspected> {
+    match minted {
+        Minted::Made { secret, unsynced } => Ok(Inspected::Made {
+            key: secret.node_id(),
+            failed: unsynced.and_then(|refused| refused.unsynced()),
+        }),
+        Minted::Occupied(refused) => match peek(home)? {
+            Some(key) => Ok(Inspected::Found(key)),
+            None => Err(refused.into()),
+        },
     }
 }
 
@@ -192,19 +234,24 @@ pub fn locks(home: &Home, prompt: &impl Prompt) -> Result<Option<Locks>, Refused
 }
 
 /// The home's key as [`inspect`] read it: already there, or made by this read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Inspected {
     /// The key was already in the home.
     Found(NodeId),
     /// The home had no key, and this read made one, plain.
-    Made(NodeId),
+    Made {
+        /// The key made.
+        key: NodeId,
+        /// As [`Locked::Made`]'s: a failure after the file was in place, said beside the made key.
+        failed: Option<String>,
+    },
 }
 
 impl Inspected {
     /// The key, whichever way it came.
     pub fn key(self) -> NodeId {
         match self {
-            Self::Found(key) | Self::Made(key) => key,
+            Self::Found(key) | Self::Made { key, .. } => key,
         }
     }
 }
@@ -609,10 +656,14 @@ async fn set_passphrase(home: &Home, prompt: &mut impl Prompt) -> eyre::Result<L
     let file = key_file(home);
     let locked = match file.load()? {
         None => {
+            // Before anything is asked; leave is read again once it is answered, under `home.lock`, which is
+            // never held while a passphrase is typed.
+            MayMake::check(home, HalfMadeRoot::Allowed).await?;
             let new = choose_after(prompt, touch::MAKES_UNDER_PASSPHRASE)?;
             let secret = keystore::Secret::generate()?;
-            let drawn = Drawn::of(&secret);
-            let _home_lock = crate::home::HomeWrite::take(home).await?;
+            let home_lock = crate::home::HomeWrite::take(home).await?;
+            let may = MayMake::read(&home_lock, home, HalfMadeRoot::Allowed).await?;
+            let drawn = Drawn::of(&secret, may);
             make_machine_dir(home)?;
             let wrote = file.write(&secret, Protection::Passphrase(&new));
             return drawn.made(&file, wrote.err());
@@ -721,6 +772,12 @@ pub const KEEPS_PASSPHRASE: &str = "this machine's key keeps its passphrase whil
      To take Touch ID off instead:\n    \
      swoosh lock touch-id --remove";
 
+/// What `lock touch-id` starts from: the key here, or none, where one may be made.
+enum Start {
+    Key(Stored),
+    NoKey,
+}
+
 /// Put a `touch-id` lock on this machine's key beside its passphrase, or set it again where it has a passphrase
 /// to open it by. Asked only at this Mac's own screen; says what the key will open with, and what a new
 /// fingerprint does to it, before anything is asked or written. A key under `touch-id` alone already has the
@@ -735,8 +792,15 @@ async fn set_touch_id(home: &Home, prompt: &mut impl Prompt) -> eyre::Result<Loc
     }
     let keeps_root = home.keeps_root()?;
     let file = key_file(home);
-    let stored = file.load()?;
-    if let Some(Stored::Locked(locked)) = &stored
+    let start = match file.load()? {
+        Some(stored) => Start::Key(stored),
+        // Before anything is said, as `set_passphrase` does.
+        None => {
+            MayMake::check(home, HalfMadeRoot::Allowed).await?;
+            Start::NoKey
+        }
+    };
+    if let Start::Key(Stored::Locked(locked)) = &start
         && holds_touch_id(locked)
         && !touch::holds_passphrase(locked)
     {
@@ -756,36 +820,37 @@ async fn set_touch_id(home: &Home, prompt: &mut impl Prompt) -> eyre::Result<Loc
     // open here, who opens the new one is said with the warning that comes with it, so the fingerprint line
     // is not said twice.
     let dead = matches!(
-        &stored,
-        Some(Stored::Locked(locked)) if prompt.health(locked) == Some(keystore::Health::Dead)
+        &start,
+        Start::Key(Stored::Locked(locked)) if prompt.health(locked) == Some(keystore::Health::Dead)
     );
-    match &stored {
-        Some(Stored::Locked(locked)) if holds_touch_id(locked) => {
+    match &start {
+        Start::Key(Stored::Locked(locked)) if holds_touch_id(locked) => {
             prompt.warn(touch::CHANGES_TOUCH_ID);
             if !dead {
                 prompt.warn(touch::EVERY_FINGERPRINT);
             }
         }
-        Some(Stored::Locked(_)) => prompt.warn(touch::TOUCH_ID_BESIDE),
-        None if keeps_root => prompt.warn(touch::MAKES_BESIDE_ROOT),
-        None => prompt.warn(touch::MAKES_UNDER_TOUCH_ID),
-        Some(Stored::Plain(_)) if keeps_root => prompt.warn(touch::SEALS_BESIDE_ROOT),
-        Some(Stored::Plain(_)) => prompt.warn(touch::SEALS_UNDER_TOUCH_ID),
+        Start::Key(Stored::Locked(_)) => prompt.warn(touch::TOUCH_ID_BESIDE),
+        Start::NoKey if keeps_root => prompt.warn(touch::MAKES_BESIDE_ROOT),
+        Start::NoKey => prompt.warn(touch::MAKES_UNDER_TOUCH_ID),
+        Start::Key(Stored::Plain(_)) if keeps_root => prompt.warn(touch::SEALS_BESIDE_ROOT),
+        Start::Key(Stored::Plain(_)) => prompt.warn(touch::SEALS_UNDER_TOUCH_ID),
     }
     if keeps_root && root_opens_by_touch(home) {
         prompt.warn(touch::SHARED_FINGER);
     }
     let lines = touch::Lines::of(Asked::MachineKey, &file, keeps_root);
-    let act = match stored {
+    let act = match start {
         // A first key beside a root is written under a chosen passphrase before the touch, so it is made
         // whether or not the touch lands.
-        None if keeps_root => {
+        Start::NoKey if keeps_root => {
             // A blank line, so the prompts stand apart from what was said before them.
             prompt.warn("");
             let current = choose_new(prompt)?;
             let secret = keystore::Secret::generate()?;
-            let drawn = Drawn::of(&secret);
             let home_lock = crate::home::HomeWrite::take(home).await?;
+            let may = MayMake::read(&home_lock, home, HalfMadeRoot::Allowed).await?;
+            let drawn = Drawn::of(&secret, may);
             make_machine_dir(home)?;
             // A failure after the write was in place stops short of the touch: the key is made, under the
             // passphrase alone, and the person is told Touch ID was not added.
@@ -800,10 +865,11 @@ async fn set_touch_id(home: &Home, prompt: &mut impl Prompt) -> eyre::Result<Loc
         }
         // A first key under Touch ID alone is written by the touch itself, so a touch that does not land
         // made nothing, which the file read back says.
-        None => {
+        Start::NoKey => {
             let secret = keystore::Secret::generate()?;
-            let drawn = Drawn::of(&secret);
             let home_lock = crate::home::HomeWrite::take(home).await?;
+            let may = MayMake::read(&home_lock, home, HalfMadeRoot::Allowed).await?;
+            let drawn = Drawn::of(&secret, may);
             make_machine_dir(home)?;
             let act = TouchAct::Write(secret);
             let touched = set_by_touch(prompt, &lines, &home_lock, &file, act);
@@ -811,7 +877,7 @@ async fn set_touch_id(home: &Home, prompt: &mut impl Prompt) -> eyre::Result<Loc
         }
         // A plain key beside a root is sealed under a chosen passphrase before the touch, so it keeps that
         // lock whether or not the touch lands.
-        Some(Stored::Plain(_)) if keeps_root => {
+        Start::Key(Stored::Plain(_)) if keeps_root => {
             prompt.warn("");
             let current = choose_new(prompt)?;
             let home_lock = crate::home::HomeWrite::take(home).await?;
@@ -824,12 +890,12 @@ async fn set_touch_id(home: &Home, prompt: &mut impl Prompt) -> eyre::Result<Loc
             return sealed_then_touched(touched, sealed, &file, prompt, root)
                 .inspect(|_| prompt.warn(""));
         }
-        Some(Stored::Plain(_)) => TouchAct::SealPlain,
+        Start::Key(Stored::Plain(_)) => TouchAct::SealPlain,
         // Under `touch-id` alone, the key returned above, so a sealed key here holds a passphrase. Opened with
         // it, never the touch: setting `touch-id` again is how a lock that stopped opening is mended, so the
         // old one is not asked for. One that does not open says first to check for a fingerprint nobody
         // added, since the new lock opens under every finger enrolled now.
-        Some(Stored::Locked(locked)) => {
+        Start::Key(Stored::Locked(locked)) => {
             if dead {
                 let lines = touch::Lines::of(Asked::MachineKey, &file, true);
                 prompt.warn(&format!("{}{}", touch::WARNING, lines.before_set_again()));
@@ -1001,9 +1067,11 @@ fn set_by_touch(
 
 /// A key this run drew for a home with none: what the file read back after its write must claim, to be the
 /// one this run made.
-struct Drawn {
+struct Drawn<'lock> {
     key: NodeId,
     public: keystore::PublicKey,
+    /// Held so `home.lock` outlasts the write and its read back.
+    _may: MayMake<'lock>,
 }
 
 /// What the key file held, read back under `home.lock` after this run wrote into the absence of one.
@@ -1019,12 +1087,13 @@ enum Found {
     Unconfirmed(Option<Refused>),
 }
 
-impl Drawn {
-    /// The key `secret` is, before it is written.
-    fn of(secret: &keystore::Secret) -> Self {
+impl<'lock> Drawn<'lock> {
+    /// The key `secret` is, before it is written, where this machine may be given one.
+    fn of(secret: &keystore::Secret, may: MayMake<'lock>) -> Self {
         Self {
             key: secret.with_bytes(NodeId::from_ed25519_secret),
             public: secret.public_key(),
+            _may: may,
         }
     }
 
@@ -1303,9 +1372,37 @@ fn open(file: &KeyFile, prompt: &mut impl Prompt) -> eyre::Result<Option<Secret>
     })
 }
 
+/// What a mint into an empty key file came to.
+enum Minted {
+    /// This run's key is in place, with the key store's answer where its directory was not synced after.
+    Made {
+        secret: Secret,
+        unsynced: Option<Refused>,
+    },
+    /// Another writer's file was there first, with the key store's refusal to write over it.
+    Occupied(Refused),
+}
+
+impl Minted {
+    /// What `wrote`, the key store's answer to the write of `secret`, came to. A key is made by a hard link, so
+    /// of two writers one lands and the other is told so.
+    fn of(secret: keystore::Secret, wrote: Result<(), Refused>) -> Result<Self, Refused> {
+        let unsynced = match wrote {
+            Ok(()) => None,
+            Err(refused) if refused.kind() == Kind::Occupied => return Ok(Self::Occupied(refused)),
+            Err(refused) if refused.unsynced().is_some() => Some(refused),
+            Err(refused) => return Err(refused),
+        };
+        Ok(Self::Made {
+            secret: Secret(secret),
+            unsynced,
+        })
+    }
+}
+
 /// Mint a fresh key into the empty key file, plain: the default a home is created with. A home that
 /// cannot be written is named with the system's reason, the one thing a person can act on.
-fn mint(home: &Home, file: &KeyFile) -> eyre::Result<Secret> {
+fn mint(home: &Home, file: &KeyFile, _may: MayMake<'_>) -> eyre::Result<Minted> {
     let secret = keystore::Secret::generate()?;
     let dir = file.path().parent().unwrap_or(file.path());
     let cannot = |reason: &dyn core::fmt::Display| {
@@ -1315,12 +1412,23 @@ fn mint(home: &Home, file: &KeyFile) -> eyre::Result<Secret> {
         )
     };
     make_machine_dir(home)?;
-    file.write(&secret, Protection::Plain)
-        .map_err(|error| match error.into_io() {
-            Ok(source) => cannot(&source),
-            Err(error) => eyre::Report::new(error),
-        })?;
-    Ok(Secret(secret))
+    let wrote = file.write(&secret, Protection::Plain);
+    Minted::of(secret, wrote).map_err(|error| match error.into_io() {
+        Ok(source) => cannot(&source),
+        Err(error) => eyre::Report::new(error),
+    })
+}
+
+/// [`mint`] for a caller that does not ask for leave yet, where a key that was not synced is an error: these
+/// callers have no line to say it beside.
+fn mint_ungated(home: &Home, file: &KeyFile) -> eyre::Result<Minted> {
+    match mint(home, file, MayMake::ungated())? {
+        Minted::Made {
+            unsynced: Some(refused),
+            ..
+        } => Err(refused.into()),
+        minted => Ok(minted),
+    }
 }
 
 /// Make `<home>/machine/`, owner-only like the home above it, and mark it for system backups to leave out,

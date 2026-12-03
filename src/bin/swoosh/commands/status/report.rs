@@ -10,7 +10,6 @@
 //! it.
 
 use std::io;
-use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use bifrost::NodeId;
@@ -30,7 +29,7 @@ use swoosh::roster::{Member, RevokedDevice};
 use swoosh::serve::{
     CONTROL_SERVE_SERVICE, LOOKUP_ROOT_SERVICE, RENEWAL_SERVICE, SYNC_SERVICE, control,
 };
-use swoosh::standing::{Standing, StandingError};
+use swoosh::standing::{Restored, Standing, StandingError, Step, StepsFor};
 use swoosh::{badge, roster, standing, sync, touch};
 use tightbeam::identity::AsVerifyKey as _;
 
@@ -42,19 +41,6 @@ use crate::screen::{Block, Cell, Paint, Screen};
 /// Where the head blocks' values start, the column the `reach` block and serve's banner use.
 pub(crate) const COLUMN: usize = 17;
 
-/// What bare `status` prints on stdout.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Print {
-    /// The whole report.
-    Report,
-    /// This machine's key alone (`--key`).
-    Key,
-}
-
-/// `status --key`'s refusal on a home with no key: `status` makes none.
-pub(crate) const NO_KEY: &str =
-    "this machine has no key yet; to make one and print it: swoosh join";
-
 /// What a machine that is no device of a root is, beside `this machine`.
 const NOT_A_DEVICE: &str = "not one of your devices yet";
 
@@ -64,30 +50,18 @@ const NOT_A_DEVICE_STEPS: [&str; 2] = [
     "to make your root on this machine: swoosh invite <name> <key>",
 ];
 
-/// Print what `print` asks for. Writes nothing to the home.
-pub(crate) async fn run(home: &Home, print: Print) -> eyre::Result<()> {
-    run_to(home, print, &mut std::io::stdout(), &mut std::io::stderr()).await
+/// Print the report. Writes nothing to the home.
+pub(crate) async fn run(home: &Home) -> eyre::Result<()> {
+    run_to(home, &mut std::io::stdout(), &mut std::io::stderr()).await
 }
 
-/// [`run`], printing the report or the key on `out` and every other line on `err`.
+/// [`run`], printing the report on `out` and every other line on `err`.
 pub(crate) async fn run_to(
     home: &Home,
-    print: Print,
     out: &mut impl Paint,
     err: &mut impl std::io::Write,
 ) -> eyre::Result<()> {
     let key = KeyFile::machine(home).load()?;
-    if print == Print::Key {
-        let Some(key) = key else {
-            eyre::bail!(NO_KEY);
-        };
-        writeln!(
-            out,
-            "{}",
-            swoosh::identity::key_of(&KeyFile::machine(home), &key)?
-        )?;
-        return Ok(());
-    }
     let report = Report::gather(home, key.as_ref(), unix_now()).await?;
     for notice in &report.notices {
         writeln!(err, "{notice}")?;
@@ -244,7 +218,13 @@ impl Report {
                 ) => {
                     return Err(error.into());
                 }
-                _ if restored(home) => report.nags.push(restored_lines(home).await?),
+                // Only a home whose records name a live root: one whose root is revoked reads as no device,
+                // and `leave` refuses there.
+                Err(StandingError::Damaged(_)) => {
+                    report
+                        .nags
+                        .push(restored_lines(Restored::read(home).await?));
+                }
                 _ => report.not_a_device(),
             },
             Some(_) => match Standing::read(home).await {
@@ -703,40 +683,19 @@ impl Paint for Buffer {
     }
 }
 
-/// Whether a home with no key still holds what a device or a root leaves: a home restored from a system
-/// backup, which leaves `machine/` out.
-fn restored(home: &Home) -> bool {
-    [home.root_pub(), home.key_cert(), home.root_key()]
-        .iter()
-        .any(|path| Path::exists(path))
-}
-
-/// The last lines of a home restored from a system backup. `leave` starts over and keeps a root kept here;
-/// after it, `join` makes this machine a device again, and where a root is kept `invite` finishes it under
-/// a new key instead. A torn `root.key` never reaches here: its damaged line comes first.
-async fn restored_lines(home: &Home) -> eyre::Result<Nag> {
+/// The last lines of a home restored from a system backup. A torn `root.key` never reaches here: its damaged
+/// line comes first.
+fn restored_lines(restored: Restored) -> Nag {
     const MISSING: &str =
         "This machine's key is not in this home, because system backups leave it out.";
-    let kept = home.root_key().exists() && Standing::revoked_root(home).await?.is_none();
-    let (stays, then) = if kept {
-        (
-            Some("A root kept on this machine stays."),
-            "swoosh invite <name> <key>",
-        )
-    } else {
-        (None, "swoosh join")
-    };
-    Ok(Nag::said(
-        [Some(MISSING), stays, Some("To start over:")]
-            .into_iter()
-            .flatten()
-            .map(Said::line)
-            .chain([
-                Said::command("swoosh leave"),
-                Said::line("Then:"),
-                Said::command(then),
-            ]),
-    ))
+    Nag::said(
+        core::iter::once(Said::line(MISSING)).chain(restored.steps(StepsFor::Status).map(|step| {
+            match step {
+                Step::Say(text) => Said::line(text),
+                Step::Run(command) => Said::command(command),
+            }
+        })),
+    )
 }
 
 /// A live date where a line says `until <date>`: `ends in 1h 30m` within a day, the date past that.

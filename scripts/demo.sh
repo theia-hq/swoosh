@@ -93,7 +93,7 @@ printf '%s\n' "$INVITE" | SWOOSH_HOME="$MEMBER" "$BIN" join
 
 # Read the server key offline, to check the serve below binds the same NodeId.
 banner "the server's NodeId, read offline"
-SERVER_ID="$(SWOOSH_HOME="$SERVER" "$BIN" status --key)"
+SERVER_ID="$(SWOOSH_HOME="$SERVER" "$BIN" key)"
 echo "$SERVER_ID"
 
 # ---------------------------------------------------------------------------

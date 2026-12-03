@@ -34,8 +34,8 @@ use swoosh::{credential, reaching, transport};
 // The verb modules this binary dispatches to, each its own tree beside the composition root. The
 // library (`swoosh::`) keeps only the node engine and the domain modules the verbs drive.
 use crate::commands::{
-    contact, forward, invite, join, learning, leave, lock, ping, proxy, revoke, root, send, serve,
-    service, share, speed, ssh, status, stop, sync,
+    contact, forward, invite, join, key, learning, leave, lock, ping, proxy, revoke, root, send,
+    serve, service, share, speed, ssh, status, stop, sync,
 };
 
 mod commands;
@@ -43,15 +43,20 @@ mod decision;
 mod help;
 mod screen;
 
-/// `--home`'s help line, naming the default home of the platform this binary was built for
-/// ([`swoosh::home::Home::resolve`]).
-#[cfg(target_os = "macos")]
-const HOME_HELP: &str = "home (default ~/Library/Application Support/swoosh)";
+/// `--home`'s row, which fits 80 where `serve -h` sets its column.
+const HOME_HELP: &str = "Use another home";
 
-/// `--home`'s help line, naming the default home of the platform this binary was built for
-/// ([`swoosh::home::Home::resolve`]).
+/// The end of `swoosh`'s own help: the default home of the platform this binary was built for
+/// ([`swoosh::home::Home::resolve`]), and what a home is.
+#[cfg(target_os = "macos")]
+const HOMES: &str = "The default home is ~/Library/Application Support/swoosh.\n\
+    Each home is its own machine, with its own key.";
+
+/// The end of `swoosh`'s own help: the default home of the platform this binary was built for
+/// ([`swoosh::home::Home::resolve`]), and what a home is.
 #[cfg(not(target_os = "macos"))]
-const HOME_HELP: &str = "home (default ~/.local/state/swoosh; honors $XDG_STATE_HOME)";
+const HOMES: &str = "The default home is $XDG_STATE_HOME/swoosh, else ~/.local/state/swoosh.\n\
+    Each home is its own machine, with its own key.";
 
 #[derive(Debug, Parser)]
 #[command(
@@ -64,6 +69,7 @@ const HOME_HELP: &str = "home (default ~/.local/state/swoosh; honors $XDG_STATE_
     about = "Reach your own machines by their keys.",
     // The verbs print under the command table's headings, which clap has no section for.
     help_template = help::template(),
+    after_help = HOMES,
     // A bare `swoosh` is a mistake, not a default action: print the help on stderr and exit 2. This
     // must hold even with `SWOOSH_HOME` set, but an env-backed global `--home` counts as an arg to clap,
     // so `arg_required_else_help` would fall to a terse "subcommand required" line there instead of the
@@ -73,8 +79,8 @@ const HOME_HELP: &str = "home (default ~/.local/state/swoosh; honors $XDG_STATE_
 )]
 struct Cli {
     // clap appends the `[env: SWOOSH_HOME]` annotation itself from `env` below, so the help must NOT
-    // spell the env var again (doing so double-prints it). The default is a runtime path clap cannot
-    // render, so the line names the one for the platform this binary was built for.
+    // spell the env var again (doing so double-prints it). The default home is in the top command's
+    // help (`HOMES`): a long help here would lay out every verb's `--help` in clap's long form.
     #[arg(
         help = HOME_HELP,
         long = "home",
@@ -120,6 +126,10 @@ enum Command {
     /// Save or remove another person's key under a name
     #[command(subcommand)]
     Contact(contact::ContactCmd),
+    /// Show this machine's key, making it first if there is none
+    ///
+    /// The key alone goes to stdout, so KEY=$(swoosh key) works on a new home.
+    Key(key::KeyCmd),
     // `touch-id` is a method on a macOS build only, so the summary names Touch ID there only.
     #[cfg_attr(
         target_os = "macos",
@@ -269,6 +279,7 @@ impl Command {
                 contact::ContactCmd::Add(_) => "contact add",
                 contact::ContactCmd::Rm(_) => "contact rm",
             },
+            Self::Key(_) => "key",
             Self::Lock(_) => "lock",
             Self::Root(cmd) => match cmd {
                 root::RootCmd::Backup(_) => "root backup",
@@ -291,6 +302,7 @@ impl Command {
     fn split(self) -> Verb {
         match self {
             Self::Contact(cmd) => Verb::Contact(cmd),
+            Self::Key(cmd) => Verb::Key(cmd),
             Self::Lock(cmd) => Verb::Lock(cmd),
             Self::Root(cmd) => match cmd.split() {
                 root::Split::Local(local) => Verb::Root(local),
@@ -334,6 +346,8 @@ impl Command {
 enum Verb {
     /// Edits the address book; needs no transport.
     Contact(contact::ContactCmd),
+    /// Prints this machine's key, making it first if there is none; needs only the home.
+    Key(key::KeyCmd),
     /// Shows, adds, changes or removes a lock on this machine's key; needs only the home.
     Lock(lock::LockCmd),
     /// `root backup`, `forget` or `lock`: needs only the home.
@@ -842,6 +856,7 @@ async fn run() -> eyre::Result<()> {
                 done => done,
             };
         }
+        Verb::Key(cmd) => return cmd.run(&home).await,
         // The passphrase on this machine's key, and the `root` leaves that need only the home: no store and
         // no transport, so they dispatch here beside the other local verbs.
         Verb::Lock(cmd) => return cmd.run(&home).await,
@@ -2106,6 +2121,7 @@ mod tests {
     fn retired_aliases_do_not_resolve() {
         for argv in [
             vec!["swoosh", "id"],
+            vec!["swoosh", "status", "--key"],
             vec!["swoosh", "service", "list"],
             vec!["swoosh", "service", "ls"],
             vec!["swoosh", "service", "enable", "ssh"],
@@ -2121,7 +2137,7 @@ mod tests {
         }
         for argv in [
             vec!["swoosh", "status"],
-            vec!["swoosh", "status", "--key"],
+            vec!["swoosh", "key"],
             vec!["swoosh", "service", "rm", "ssh"],
             vec!["swoosh", "contact", "rm", "alice"],
         ] {

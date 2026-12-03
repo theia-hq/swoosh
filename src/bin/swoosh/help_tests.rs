@@ -8,17 +8,6 @@ use super::GROUPS;
 use crate::Cli;
 use crate::screen::law;
 
-/// `--home`'s row keeps its words until the home's own help is rewritten, so it is no row of clap's form and
-/// it runs past 80. It is held apart, pinned to its widest print.
-const HOME: &str = "node-home";
-
-/// `--home`'s widest print: serve's `-h`, whose option column is the widest. A row that grows goes red.
-#[cfg(target_os = "macos")]
-const HOME_WIDEST: usize = 103;
-/// `--home`'s widest print: serve's `-h`, whose option column is the widest. A row that grows goes red.
-#[cfg(not(target_os = "macos"))]
-const HOME_WIDEST: usize = 112;
-
 /// Rows past 80 that keep their words until a later rewrite: the command's path, the row's first words and
 /// its widest print, so a row that grows or comes to fit goes red. `root lock`'s method row is wide only
 /// where it names Touch ID.
@@ -74,7 +63,7 @@ fn pages(command: &mut clap::Command) -> [String; 2] {
 }
 
 /// Every row a command's help shows, by its first line: each visible subcommand's about and each visible
-/// argument's help, `--home`'s aside.
+/// argument's help.
 fn rows(command: &clap::Command) -> Vec<String> {
     let first = |text: &clap::builder::StyledStr| {
         text.to_string()
@@ -89,7 +78,7 @@ fn rows(command: &clap::Command) -> Vec<String> {
         .filter_map(|sub| sub.get_about().map(first));
     let args = command
         .get_arguments()
-        .filter(|arg| !arg.is_hide_set() && arg.get_id() != HOME)
+        .filter(|arg| !arg.is_hide_set())
         .filter_map(|arg| arg.get_help().map(first));
     subs.chain(args).collect()
 }
@@ -198,28 +187,6 @@ fn every_help_row_fits_80() {
             .max();
         assert_eq!(widest, Some(*pinned), "{at} `{words}`: fix WIDE");
     }
-}
-
-/// Every verb's `--home` row is the one global row, and it prints no wider than it did. Red when it grows.
-#[test]
-fn the_home_row_is_pinned() {
-    let mut widest = 0;
-    for (path, mut command) in every_command() {
-        let Some(home) = command.get_arguments().find(|arg| arg.get_id() == HOME) else {
-            continue;
-        };
-        assert_eq!(
-            home.get_help().map(ToString::to_string).as_deref(),
-            Some(crate::HOME_HELP),
-            "{path}"
-        );
-        for page in pages(&mut command) {
-            for line in page.lines().filter(|line| line.contains(crate::HOME_HELP)) {
-                widest = widest.max(line.chars().count());
-            }
-        }
-    }
-    assert_eq!(widest, HOME_WIDEST);
 }
 
 /// Every row is one phrase in clap's form: a capital first (or a typed form, which keeps its case), no

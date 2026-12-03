@@ -61,7 +61,7 @@ To stop sharing with mum:
 
 A link lasts 1h unless you pass `--expires` (up to 365d). Hand the `swoosh:` line to mum over any channel
 (chat, AirDrop, a QR code). Repeat the two commands per member. A member with one machine and no root can
-send its key instead (`swoosh status --key`): save it as `mum/phone` and share to that name.
+send its key instead (`swoosh key`): save it as `mum/phone` and share to that name.
 
 ## On mum's end
 

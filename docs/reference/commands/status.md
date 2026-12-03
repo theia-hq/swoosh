@@ -9,7 +9,6 @@ how you reach one.
 ```
 Usage: swoosh status [OPTIONS] [machine]
   [machine]  me/<name>, <person>/<name>, a person, key or link
-  --key    Print this machine's key and nothing else
 ```
 
 **Example.** With a key, no saved service list and nothing running, `swoosh status` starts with this block:
@@ -24,8 +23,8 @@ this machine     not one of your devices yet
 ```
 
 **Things to know.** Bare `status` reads this machine's own files and never dials, so it runs with nothing
-serving and never asks for a passphrase. The report is on stdout; a line such as `made this machine's key`
-is on stderr. `swoosh status --key` prints the key alone, for a script.
+serving and never asks for a passphrase. The report is on stdout; notices are on stderr. `swoosh key` prints
+the key alone, for a script.
 
 The report is blocks a blank line apart: `this machine`, `your root`, `reach`, `internal routes`, `devices`,
 `contacts` and `links you shared`, in that order. A block with no row is left out, and `this machine` always

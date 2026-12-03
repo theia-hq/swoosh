@@ -367,6 +367,74 @@ async fn inspecting_a_sealed_key_asks_for_nothing() {
     };
     assert_eq!(locked.methods().collect::<Vec<_>>(), [Method::Passphrase]);
 
+    // And under Touch ID alone, where an unlock would be a dialog.
+    let touch_id = crate::testkit::touch_id::DEVICE_TOUCH_ID_ALONE;
+    std::fs::write(home.key(), touch_id).expect("put a key under Touch ID");
+    let node = crate::testkit::stored_key(&crate::key_file::KeyFile::machine(&home));
+    let inspected = super::inspect(&home).expect("inspect a key under Touch ID");
+    assert_eq!(inspected, super::Inspected::Found(node));
+    assert_eq!(std::fs::read(home.key()).expect("read it back"), touch_id);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Of `key`s racing for one empty home one makes the key and says so; the rest find it and hand back the key on
+/// disk, and so does a write that another's key landed ahead of. A make whose directory was not synced after the
+/// key was in place is still made. Red when a loser fails, when two say they made it, or when an unsynced make
+/// reads as none.
+#[test]
+fn two_makers_at_once_leave_one_key() {
+    let (home, dir) = home("two-makers");
+    let (barrier, home) = (
+        std::sync::Arc::new(std::sync::Barrier::new(8)),
+        std::sync::Arc::new(home),
+    );
+    let makers: Vec<_> = (0..8)
+        .map(|_| {
+            let (barrier, home) = (barrier.clone(), home.clone());
+            std::thread::spawn(move || {
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .expect("a runtime");
+                barrier.wait();
+                runtime
+                    .block_on(super::find_or_make(&home, super::HalfMadeRoot::Refused))
+                    .expect("made or found")
+            })
+        })
+        .collect();
+    let read: Vec<_> = makers
+        .into_iter()
+        .map(|maker| maker.join().expect("a maker"))
+        .collect();
+    let file = crate::key_file::KeyFile::machine(&home);
+    let on_disk = crate::testkit::stored_key(&file);
+    let made = read
+        .iter()
+        .filter(|read| matches!(read, super::Inspected::Made { .. }))
+        .count();
+    assert_eq!(made, 1, "one says it made it: {read:?}");
+    for read in read {
+        assert_eq!(read.key(), on_disk);
+    }
+    // A writer that takes no `home.lock` can land between the check and the write: the write finds its key.
+    let late = super::mint_ungated(&home, &file).expect("another's is there");
+    let late = super::minted(&home, late).expect("found");
+    assert_eq!(late, super::Inspected::Found(on_disk));
+
+    let secret = keystore::Secret::generate().unwrap();
+    let unsynced = file.refuse(keystore::Error::Unsynced {
+        path: file.path().to_path_buf(),
+        source: std::io::Error::other("the disk went away"),
+    });
+    assert!(matches!(
+        super::Minted::of(secret, Err(unsynced)),
+        Ok(super::Minted::Made {
+            unsynced: Some(_),
+            ..
+        })
+    ));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -487,6 +555,31 @@ fn root_with_touch_id(home: &Home) {
         crate::testkit::touch_id::ROOT_PASSPHRASE_AND_TOUCH_ID,
     )
     .expect("write the root");
+    std::fs::set_permissions(home.root_key(), std::fs::Permissions::from_mode(0o600))
+        .expect("chmod 600");
+}
+
+/// Put a root under a passphrase alone in `home`, where a first key is to be made beside it: the gate reads its
+/// header. Sealed once a run, and copied.
+fn kept_root(home: &Home) {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    static SEALED: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    let sealed = SEALED.get_or_init(|| {
+        let (made, dir) = self::home("kept-root-fixture");
+        let passphrase =
+            keystore::Passphrase::try_from(zeroize::Zeroizing::new(LONG.to_owned())).unwrap();
+        keystore::KeyFile::strict(made.root_key())
+            .write(
+                &keystore::Secret::generate().unwrap(),
+                keystore::Protection::Passphrase(&passphrase),
+            )
+            .expect("seal a root");
+        let sealed = std::fs::read(made.root_key()).expect("read it back");
+        let _ = std::fs::remove_dir_all(&dir);
+        sealed
+    });
+    std::fs::write(home.root_key(), sealed).expect("a root beside it");
     std::fs::set_permissions(home.root_key(), std::fs::Permissions::from_mode(0o600))
         .expect("chmod 600");
 }
@@ -1149,7 +1242,7 @@ async fn every_change_says_now_and_after_first() {
             Start::Pt => placed(&home, &DEVICE_PASSPHRASE_AND_TOUCH_ID),
         }
         if root {
-            std::fs::write(home.root_key(), b"a root kept here").expect("a root beside it");
+            kept_root(&home);
         }
         let mut counting = proving([PASSPHRASE, LONG]);
         if tag == "none-t" {
@@ -1433,7 +1526,7 @@ async fn each_cell_has_its_own_outcome() {
             Start::Pt => placed(&home, pt),
         }
         if root_kept {
-            std::fs::write(home.root_key(), b"a root kept here").expect("a root beside it");
+            kept_root(&home);
         }
         let mut prompt = Counting::new(answers.iter().copied())
             .at_this_mac(Live)
@@ -1733,7 +1826,7 @@ impl Refusal {
 #[tokio::test]
 async fn a_file_this_command_cannot_read_back_claims_nothing() {
     let (first, first_dir) = home("unconfirmed-gone");
-    std::fs::write(first.root_key(), b"a root kept here").expect("a root beside it");
+    kept_root(&first);
     let mut prompt = Counting::new([LONG])
         .at_this_mac(keystore::Health::Live)
         .touching([Touched::Declined])
@@ -1845,7 +1938,7 @@ fn a_dead_touch_id_lock_reads_dead_from_its_header() {
 async fn a_sealed_make_that_times_out_keeps_its_last_line() {
     for (tag, head) in MISSES {
         let (first, first_dir) = home(&format!("sealed-first-{tag}"));
-        std::fs::write(first.root_key(), b"a root kept here").expect("a root beside it");
+        kept_root(&first);
         let mut prompt = Counting::new([LONG])
             .at_this_mac(keystore::Health::Live)
             .touching([miss(tag, &first)]);
@@ -1898,7 +1991,7 @@ async fn a_sealed_make_that_times_out_keeps_its_last_line() {
         if plain {
             super::inspect(&home).expect("a plain key");
         }
-        std::fs::write(home.root_key(), b"a root kept here").expect("a root beside it");
+        kept_root(&home);
         let mut prompt = Counting::new([LONG])
             .at_this_mac(keystore::Health::Live)
             .touching([Touched::Failed(eyre::eyre!("the directory was not synced"))])
@@ -2023,14 +2116,17 @@ fn a_write_in_place_but_unsynced_is_a_written_result() {
         keystore::Passphrase::try_from(zeroize::Zeroizing::new(LONG.to_owned())).unwrap();
     file.write(&secret, keystore::Protection::Passphrase(&passphrase))
         .unwrap();
-    let drawn = super::Drawn::of(&secret);
+    let drawn = super::Drawn::of(&secret, super::MayMake::ungated());
     let made = drawn.touch_id_not_added(&file, "synced nothing".to_owned());
     let made = made
         .downcast_ref::<super::TouchIdNotAdded>()
         .expect("made, without Touch ID");
     assert_eq!(made.key, drawn.key);
     assert_eq!(made.failed, "synced nothing");
-    let other = super::Drawn::of(&keystore::Secret::generate().unwrap());
+    let other = super::Drawn::of(
+        &keystore::Secret::generate().unwrap(),
+        super::MayMake::ungated(),
+    );
     let refused = other.touch_id_not_added(&file, "synced nothing".to_owned());
     assert!(refused.is::<super::Unconfirmed>(), "{refused:#}");
     let _ = std::fs::remove_dir_all(&dir);

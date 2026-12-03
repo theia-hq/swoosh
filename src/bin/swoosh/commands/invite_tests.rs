@@ -1979,17 +1979,13 @@ async fn every_making_verb_prints_only_its_artifact_on_stdout() {
     assert_eq!(ran.out, format!("{printed}\n"));
     assert!(!ran.err.is_empty(), "the lines about it go to stderr");
 
-    // `status --key`: the key.
+    // `key`: the key.
     let home = machine("artifacts-status", TV);
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    crate::commands::status::report::run_to(
-        &home,
-        crate::commands::status::report::Print::Key,
-        &mut out,
-        &mut err,
-    )
-    .await
-    .unwrap();
+    crate::commands::key::KeyCmd {}
+        .show(&home, swoosh::touch::TouchHere::Here, &mut out, &mut err)
+        .await
+        .unwrap();
     assert_eq!(String::from_utf8(out).unwrap(), format!("{}\n", node(TV)));
 
     // `leave --new-key`: the new key.

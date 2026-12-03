@@ -543,8 +543,8 @@ fn every_machine_argument_refuses_a_root_key() {
         ),
         (
             vec!["invite", "laptop", root.as_str()],
-            "error: that is a root key, not a machine's key\n  swoosh invite takes a machine's key. On that \
-             machine, this prints it:\n    swoosh join\n",
+            "error: that is a root key, not a machine's key\n  An invite is for one machine. On that \
+             machine, this prints its key:\n    swoosh key\n",
         ),
     ] {
         let out = swoosh(&scratch, &args);

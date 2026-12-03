@@ -3,7 +3,7 @@
 
 //! Bare `swoosh status` through the real binary: it runs with nothing serving and nothing to dial, makes
 //! no key on a home that has none, keeps its report on stdout and its notices on stderr, and never asks for
-//! a passphrase, even where a sealed root is kept.
+//! a passphrase, even where a sealed root is kept. And `swoosh key`, which makes one, through the same binary.
 
 use core::sync::atomic::{AtomicU32, Ordering};
 use core::time::Duration;
@@ -56,6 +56,10 @@ fn swoosh(home: &PathBuf, args: &[&str]) -> Output {
         .args(args)
         .env_remove("SWOOSH_HOME")
         .stdin(Stdio::null());
+    // The step `key` names after it makes one depends on an ssh session.
+    for variable in swoosh::touch::SSH_VARIABLES {
+        command.env_remove(variable);
+    }
     // SAFETY: `setsid` is async-signal-safe and touches only the child's own session.
     unsafe {
         command.pre_exec(|| {
@@ -176,32 +180,33 @@ fn status_on_a_home_with_no_key_makes_none() {
     );
 }
 
-/// On a home with no key, `status --key` exits 1, names `join`, and makes no key.
+/// `key` in a home with no key makes one and says so on stderr, a pipe with no terminal here, and stdout is the
+/// key and a newline, nothing else; run again, it prints the same key and says nothing. Red when the made lines
+/// reach stdout or only a terminal, or a second key is made.
 #[test]
-fn status_key_with_no_key_exits_1_and_names_join() {
-    let scratch = Scratch::new("key-empty");
-    let out = swoosh(&scratch.home(), &["status", "--key"]);
-    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
-    assert!(out.stdout.is_empty(), "{}", text(&out.stdout));
+fn key_on_an_empty_home_makes_it_once() {
+    let scratch = Scratch::new("key");
+    let made = swoosh(&scratch.home(), &["key"]);
+    assert!(made.status.success(), "{}", text(&made.stderr));
+    let (name, method) = if cfg!(target_os = "macos") {
+        ("Touch ID", "touch-id")
+    } else {
+        ("a passphrase", "passphrase")
+    };
     assert_eq!(
-        text(&out.stderr),
-        "error: this machine has no key yet; to make one and print it: swoosh join\n"
+        text(&made.stderr),
+        format!(
+            "Made this machine's key, with no lock.\nTo lock it with {name}:\n  swoosh lock {method}\n\n"
+        )
     );
-    assert!(
-        !scratch.home().join("machine").exists(),
-        "status made no key"
-    );
-}
+    let home = Home::resolve(Some(scratch.home())).unwrap();
+    let key = swoosh::testkit::stored_key(&swoosh::key_file::KeyFile::machine(&home));
+    assert_eq!(text(&made.stdout), format!("{key}\n"));
 
-/// stdout is the key and a newline, nothing else, and nothing goes to stderr.
-#[test]
-fn status_key_stdout_is_the_key_alone() {
-    let scratch = Scratch::new("key-alone");
-    let key = keyed(&scratch.home());
-    let out = swoosh(&scratch.home(), &["status", "--key"]);
-    assert!(out.status.success(), "{}", text(&out.stderr));
-    assert_eq!(text(&out.stdout), format!("{key}\n"));
-    assert!(out.stderr.is_empty(), "{}", text(&out.stderr));
+    let found = swoosh(&scratch.home(), &["key"]);
+    assert!(found.status.success(), "{}", text(&found.stderr));
+    assert_eq!(found.stdout, made.stdout);
+    assert!(found.stderr.is_empty(), "{}", text(&found.stderr));
 }
 
 /// The `this machine` block is its title, then exactly `key <key>` and `lock none` on a plain key, each

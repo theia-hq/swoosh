@@ -3,7 +3,6 @@
 //!
 //! BARE (`status`, no peer) reads this machine's own files and never dials: its key, its lock, its
 //! root, its devices, its contacts, the links it shared, and what a running `serve` serves ([`report`]).
-//! `--key` prints the key alone.
 //!
 //! With a machine: the single most reassuring thing a p2p tool tells you: am I actually peer to peer, or
 //! bouncing off a relay? This dials the one machine the argument resolves to, runs one probe for a live
@@ -55,9 +54,6 @@ pub mod report;
 pub struct StatusCmd {
     #[arg(value_name = "machine", help = machine::HELP)]
     pub peer: Option<Peer>,
-    /// Print this machine's key and nothing else.
-    #[arg(long, conflicts_with = "peer")]
-    pub key: bool,
     #[command(flatten)]
     pub reach: ReachArgs,
 }
@@ -180,12 +176,7 @@ impl StatusCmd {
     /// (dispatched locally in the root), so a bare `swoosh status` never binds an endpoint and never dials.
     /// A reach flag typed on it is refused in the root, which alone can tell it from its variable.
     pub async fn run_local(self, home: &Home) -> eyre::Result<()> {
-        let print = if self.key {
-            report::Print::Key
-        } else {
-            report::Print::Report
-        };
-        report::run(home, print).await
+        report::run(home).await
     }
 }
 

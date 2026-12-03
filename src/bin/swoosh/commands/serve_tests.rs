@@ -2592,7 +2592,7 @@ fn serve_never_opens_root_key() {
 }
 
 /// `serve --local` must keep the node's address: the bind takes the PERSISTED key, so two runs report
-/// the same key `status --key` prints, never a fresh key per run. Its `reach` block, with no flag, prints
+/// the same key `key` prints, never a fresh key per run. Its `reach` block, with no flag, prints
 /// only addresses a peer could dial, never the unspecified socket, and the loopback one under `this
 /// computer`. Its network row reports the advertisement that actually happened, read off the same run's
 /// stderr.
@@ -2605,13 +2605,13 @@ fn serve_local_keeps_the_persisted_key_across_two_runs() {
     identity
         .arg("--home")
         .arg(&scratch.home_dir)
-        .args(["leave", "--new-key"])
+        .arg("key")
         .env("XDG_RUNTIME_DIR", &scratch.xdg)
         .env_remove("SWOOSH_HOME");
     let output = run_binary_with_deadline(&mut identity, Duration::from_secs(30));
     assert!(
         output.status.success(),
-        "leave --new-key exits 0: {}\n{}",
+        "key exits 0: {}\n{}",
         output.status,
         String::from_utf8_lossy(&output.stderr)
     );
@@ -2620,7 +2620,7 @@ fn serve_local_keeps_the_persisted_key_across_two_runs() {
         .next()
         .map(str::trim)
         .filter(|line| !line.is_empty())
-        .expect("status --key prints the key")
+        .expect("key prints the key")
         .to_owned();
 
     for run in 0..2 {

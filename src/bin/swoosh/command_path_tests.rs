@@ -29,6 +29,7 @@ const LEAVES: &[(&str, &[&str])] = &[
     ("sync", &["sync"]),
     ("contact add", &["contact", "add", "alice", KEY]),
     ("contact rm", &["contact", "rm", "alice"]),
+    ("key", &["key"]),
     ("lock", &["lock"]),
     ("root backup", &["root", "backup", "dir"]),
     ("root forget", &["root", "forget", "dir"]),

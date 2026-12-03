@@ -13,7 +13,8 @@ use clap::{Args, ValueEnum};
 use keystore::{Health, Method};
 use swoosh::home::Home;
 use swoosh::identity::{
-    Gone, Locked, Locks, Methods, Now, Root, TouchIdNotAdded, Unconfirmed, Why,
+    Gone, HalfMadeRoot, Locked, Locks, MayMake, Methods, Now, Root, TouchIdNotAdded, Unconfirmed,
+    Why,
 };
 use swoosh::key_file::Refused;
 use swoosh::passphrase::{Prompt, Terminal};
@@ -83,7 +84,7 @@ impl LockCmd {
         err: &mut impl Paint,
     ) -> eyre::Result<()> {
         let Some(method) = self.method else {
-            return show(home, prompt, out, err);
+            return show(home, prompt, out, err).await;
         };
         let locked =
             match swoosh::identity::lock(home, Method::from(method), self.remove, prompt).await {
@@ -103,8 +104,9 @@ impl LockCmd {
 
 /// The bare `lock`: the key's locks and the steps that change them, on `out`, exit 0. Read from the key file's
 /// header with `prompt` borrowed shared, so nothing is asked or touched, and no `home.lock` is taken: a read
-/// never writes. A key file that cannot be read refuses on `err`, exit 1.
-fn show(
+/// never writes. A key file that cannot be read refuses on `err`, exit 1; with no key, so does a home where the
+/// steps that make one would be refused, in their words.
+async fn show(
     home: &Home,
     prompt: &impl Prompt,
     out: &mut impl Paint,
@@ -114,6 +116,9 @@ fn show(
         Ok(locks) => locks,
         Err(error) => return Err(unreadable(&home.key(), &error, err)),
     };
+    if locks.is_none() {
+        MayMake::check(home, HalfMadeRoot::Allowed).await?;
+    }
     // A root that cannot be told kept or not counts as kept: that drops a step a command would refuse, and
     // claims nothing, so the screen says nothing of it.
     let root = if matches!(home.keeps_root(), Ok(false)) {
@@ -320,8 +325,8 @@ const TOUCH_ID_GLOSS: &str = "a touch on this Mac's sensor; opens on this Mac on
 const PASSPHRASE_GLOSS: &str = "typed at each use; a copy opens on any machine";
 
 /// The commands the read's steps name.
-const ADD_TOUCH_ID: &str = "swoosh lock touch-id";
-const ADD_PASSPHRASE: &str = "swoosh lock passphrase";
+pub(crate) const ADD_TOUCH_ID: &str = "swoosh lock touch-id";
+pub(crate) const ADD_PASSPHRASE: &str = "swoosh lock passphrase";
 const REMOVE_TOUCH_ID: &str = "swoosh lock touch-id --remove";
 const REMOVE_PASSPHRASE: &str = "swoosh lock passphrase --remove";
 
@@ -510,7 +515,7 @@ fn made(now: Methods, key: &str) -> Block<'_> {
 
 /// The warning after a result whose write is in place though the key store answered `failed` after it, so
 /// the person knows the write may not survive a power cut; no block where nothing failed.
-fn failure(failed: Option<&str>) -> Block<'_> {
+pub(crate) fn failure(failed: Option<&str>) -> Block<'_> {
     failed.map_or_else(Block::default, |failed| {
         Block::default()
             .head(
