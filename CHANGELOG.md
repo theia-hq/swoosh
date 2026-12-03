@@ -240,6 +240,9 @@ All notable changes to swoosh, newest first.
   text. A copy's key file that is a link is now refused.
 
 ### Fixed
+- **A normal `join` or `invite` no longer prints `ERROR relay_recv_channel closed`.** With `RUST_LOG` unset,
+  empty or invalid, only swoosh's own errors print, and no dependency's logs. Setting `RUST_LOG` turns them
+  back on.
 - **`share` refuses a link to a service whose saved definition is invalid.**
 - **A busy `swoosh serve` is no longer read as absent.** When `serve` holds this home but a command cannot
   reach its socket (another `XDG_RUNTIME_DIR`, `serve` still starting, a full accept queue on macOS), the

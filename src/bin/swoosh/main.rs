@@ -723,49 +723,38 @@ fn resolve_machine(
     }
 }
 
-/// The default `RUST_LOG` directive: ERROR everywhere. Activity lines do not ride the log at all (a
-/// serving node renders them itself, and `--quiet` withholds them), so no target needs a raised default,
-/// and a dependency's info events never reach a stock node's stderr.
-const DEFAULT_LOG: &str = "error";
+/// The log when `RUST_LOG` names nothing: swoosh's own errors, and no dependency's at all. The log is not
+/// a place a person looks, so a transport's or resolver's error during a normal run (a relay channel
+/// closing as a dial ends) stays off their stderr. swoosh's own errors stay: a serving node says there that
+/// it admits no link while its grants ledger cannot be read. The directive matches a target by prefix, so
+/// `swoosh` covers the library's modules and the binary's alike.
+const DEFAULT_LOG: &str = "off,swoosh=error";
 
-/// The subscriber filter: `RUST_LOG` when set, else the default directives. The ERROR default
-/// directive still covers an empty or all-invalid `RUST_LOG`, where no directive parses. `parse_lossy`
-/// never fails, so a malformed directive is ignored rather than aborting the binary.
+/// The subscriber filter: `RUST_LOG` when it names at least one directive, else [`DEFAULT_LOG`]. An empty or
+/// all-invalid `RUST_LOG` names none, and reads as unset rather than as everything off or everything on.
+/// `parse_lossy` never fails, so a malformed directive beside a valid one is ignored rather than aborting
+/// the binary.
 fn log_filter(directives: Option<String>) -> tracing_subscriber::EnvFilter {
-    tracing_subscriber::EnvFilter::builder()
-        .with_default_directive(tracing_subscriber::filter::LevelFilter::ERROR.into())
-        .parse_lossy(directives.unwrap_or_else(|| DEFAULT_LOG.to_owned()))
-}
+    use tracing_subscriber::filter::Directive;
 
-/// Only these pinned IPv4 send diagnostics are opt-in. Unknown or remapped metadata stays visible:
-/// neither the target alone nor a message's text identifies a diagnostic safely.
-fn discovery_send_diagnostic(meta: &tracing::Metadata<'_>) -> bool {
-    const SOURCE: &str = "swarm-discovery-0.6.3/src/socket.rs";
-    meta.is_event()
-        && *meta.level() == tracing::Level::ERROR
-        && meta.target() == "swarm_discovery::socket"
-        && meta.module_path() == Some("swarm_discovery::socket")
-        && meta
-            .file()
-            .and_then(|file| file.strip_suffix(SOURCE))
-            .is_some_and(|prefix| prefix.is_empty() || prefix.ends_with('/'))
-        && matches!(meta.line(), Some(474 | 489))
-}
-
-/// Explicit diagnostics bypass the exception, not `EnvFilter`: even `RUST_LOG=off` keeps its meaning.
-fn diagnostic_filter()
--> tracing_subscriber::filter::FilterFn<impl Fn(&tracing::Metadata<'_>) -> bool> {
-    tracing_subscriber::filter::filter_fn(|meta| !discovery_send_diagnostic(meta))
+    // The same split `parse_lossy` makes, so "names a directive" here and there agree.
+    let names_one = |text: &String| {
+        text.split(',')
+            .any(|directive| !directive.is_empty() && directive.parse::<Directive>().is_ok())
+    };
+    tracing_subscriber::EnvFilter::builder().parse_lossy(
+        directives
+            .filter(names_one)
+            .unwrap_or_else(|| DEFAULT_LOG.to_owned()),
+    )
 }
 
 /// The real entry point, split from `main` so a failure prints its clean message chain rather than
 /// eyre's `Debug` form (see the note in `main`).
 async fn run() -> eyre::Result<()> {
-    use tracing_subscriber::layer::SubscriberExt as _;
     use tracing_subscriber::util::SubscriberInitExt as _;
 
     let directives = std::env::var_os(tracing_subscriber::EnvFilter::DEFAULT_ENV);
-    let diagnostics = directives.is_none().then(diagnostic_filter);
     tracing_subscriber::fmt()
         .with_env_filter(log_filter(
             directives.and_then(|value| value.into_string().ok()),
@@ -775,7 +764,6 @@ async fn run() -> eyre::Result<()> {
         // serve's stderr in a file and echoes it only on failure, redacted.
         .with_writer(std::io::stderr)
         .finish()
-        .with(diagnostics)
         .init();
 
     // Kept whole: a refusal of a mistyped machine hands back this very line with only the machine replaced.
@@ -2827,14 +2815,16 @@ mod tests {
 
     static PROBE_CALLSITE: ProbeCallsite = ProbeCallsite;
 
-    /// Synthetic event metadata for the filter probes: the receive engine's target at INFO, plus a
-    /// NON-transfer target at INFO and at ERROR. `Metadata::new` is const, so each probe is a static.
+    /// Synthetic event metadata for the filter probes: the receive engine's target at INFO, swoosh's own
+    /// target at INFO and at ERROR, and a dependency's at ERROR (the transport's, whose relay lines a
+    /// normal dial used to print). `Metadata::new` is const, so each probe is a static.
     static PROBE_TRANSFER_INFO: tracing::Metadata<'static> =
         probe_meta("transfer", tracing::Level::INFO);
-    static PROBE_OTHER_INFO: tracing::Metadata<'static> =
-        probe_meta("swoosh", tracing::Level::INFO);
-    static PROBE_OTHER_ERROR: tracing::Metadata<'static> =
-        probe_meta("swoosh", tracing::Level::ERROR);
+    static PROBE_OWN_INFO: tracing::Metadata<'static> = probe_meta("swoosh", tracing::Level::INFO);
+    static PROBE_OWN_ERROR: tracing::Metadata<'static> =
+        probe_meta("swoosh::grants", tracing::Level::ERROR);
+    static PROBE_DEPENDENCY_ERROR: tracing::Metadata<'static> =
+        probe_meta("iroh::magicsock", tracing::Level::ERROR);
 
     const fn probe_meta(target: &'static str, level: tracing::Level) -> tracing::Metadata<'static> {
         tracing::Metadata::new(
@@ -2849,68 +2839,10 @@ mod tests {
         )
     }
 
-    /// Whether `filter` would surface a synthetic event carrying `meta`, with no subscriber installed
-    /// and nothing emitted. The register-side verdict is `Interest::never` for a target the static
-    /// directives do not enable, and `always` for one they do.
-    fn filter_enables(
-        filter: &tracing_subscriber::EnvFilter,
-        meta: &'static tracing::Metadata<'static>,
-    ) -> bool {
-        use tracing_subscriber::Layer;
-
-        !Layer::<tracing_subscriber::Registry>::register_callsite(filter, meta).is_never()
-    }
-
-    /// The default filter shows errors and nothing below them, for every target: the receive engine's
-    /// target gets no raised default, because an arrival is an activity line the serving root renders,
-    /// never a log event. An explicit `RUST_LOG` replaces the default.
-    #[test]
-    fn the_default_log_filter_is_errors_only() {
-        use tracing_subscriber::filter::LevelFilter;
-
-        let default = log_filter(None);
-        assert!(!filter_enables(&default, &PROBE_TRANSFER_INFO));
-        assert!(!filter_enables(&default, &PROBE_OTHER_INFO));
-        assert!(filter_enables(&default, &PROBE_OTHER_ERROR));
-        assert_eq!(default.max_level_hint(), Some(LevelFilter::ERROR));
-
-        // `RUST_LOG` wins, in both directions.
-        let info = log_filter(Some("transfer=info".to_owned()));
-        assert!(filter_enables(&info, &PROBE_TRANSFER_INFO));
-        let warn = log_filter(Some("warn".to_owned()));
-        assert_eq!(warn.max_level_hint(), Some(LevelFilter::WARN));
-        assert!(filter_enables(&warn, &PROBE_OTHER_ERROR));
-    }
-
-    /// Synthetic coordinates test classification, not an upstream emitter or network send.
-    fn socket_probe(
-        target: &'static str,
-        level: tracing::Level,
-        file: Option<&'static str>,
-        module: Option<&'static str>,
-        line: Option<u32>,
-        kind: tracing::metadata::Kind,
-    ) -> &'static tracing::Metadata<'static> {
-        Box::leak(Box::new(tracing::Metadata::new(
-            "discovery-coordinate-probe",
-            target,
-            level,
-            file,
-            line,
-            module,
-            tracing::field::FieldSet::new(&[], tracing::callsite::Identifier(&PROBE_CALLSITE)),
-            kind,
-        )))
-    }
-
-    /// Drive the same subscriber composition as `run`, with a synthetic event and an in-memory writer.
-    fn formatted_probe(
-        meta: &'static tracing::Metadata<'static>,
-        directives: Option<&str>,
-    ) -> String {
+    /// What the subscriber `run` installs, filtered by `directives`, writes while `emit` runs: the same
+    /// filter and stderr format, with an in-memory writer.
+    fn formatted(directives: Option<&str>, emit: impl FnOnce()) -> String {
         use std::sync::{Arc, Mutex};
-
-        use tracing_subscriber::layer::SubscriberExt as _;
 
         // The subscriber owns its writer; the test reads the shared bytes after dispatch.
         #[derive(Clone)]
@@ -2931,183 +2863,78 @@ mod tests {
             .with_ansi(false)
             .without_time()
             .with_writer(move || Capture::clone(&capture))
-            .finish()
-            .with(directives.is_none().then(diagnostic_filter));
-        let dispatch = tracing::Dispatch::new(subscriber);
-        if dispatch.enabled(meta) {
-            dispatch.event(&tracing::Event::new(meta, &meta.fields().value_set(&[])));
-        }
+            .finish();
+        tracing::subscriber::with_default(subscriber, emit);
         String::from_utf8(Vec::clone(&bytes.lock().unwrap())).unwrap()
     }
 
-    #[test]
-    fn only_the_two_pinned_discovery_send_events_are_diagnostic_only() {
-        use tracing::Level;
-        use tracing::metadata::Kind;
+    /// [`formatted`] for one synthetic event carrying `meta`.
+    fn formatted_probe(
+        meta: &'static tracing::Metadata<'static>,
+        directives: Option<&str>,
+    ) -> String {
+        formatted(directives, || {
+            tracing::dispatcher::get_default(|dispatch| {
+                if dispatch.enabled(meta) {
+                    dispatch.event(&tracing::Event::new(meta, &meta.fields().value_set(&[])));
+                }
+            });
+        })
+    }
 
-        const TARGET: &str = "swarm_discovery::socket";
-        const FILE: &str = "/registry/src/index/swarm-discovery-0.6.3/src/socket.rs";
-        for line in [474, 489] {
-            let meta = socket_probe(
-                TARGET,
-                Level::ERROR,
-                Some(FILE),
-                Some(TARGET),
-                Some(line),
-                Kind::EVENT,
-            );
-            assert!(discovery_send_diagnostic(meta));
-            assert_eq!(formatted_probe(meta, None), "");
-            for directives in [
-                "error",
-                "swarm_discovery::socket=error",
-                "",
-                "not[a[directive",
-            ] {
-                assert!(
-                    !formatted_probe(meta, Some(directives)).is_empty(),
-                    "{directives:?}"
-                );
-            }
-            assert_eq!(formatted_probe(meta, Some("off")), "");
+    /// With `RUST_LOG` unset, empty, or naming nothing that parses, a dependency's error prints nothing
+    /// and swoosh's own error prints, and nothing below error prints at all: the receive engine's target
+    /// gets no raised default, because an arrival is an activity line the serving root renders.
+    #[test]
+    fn the_default_log_shows_swoosh_errors_and_no_dependency_line() {
+        use tracing_subscriber::filter::LevelFilter;
+
+        for directives in [None, Some(""), Some(",,"), Some("not[a[directive")] {
             assert_eq!(
-                formatted_probe(meta, Some("swarm_discovery::socket=off")),
-                ""
+                formatted_probe(&PROBE_DEPENDENCY_ERROR, directives),
+                "",
+                "{directives:?}"
+            );
+            assert!(
+                formatted_probe(&PROBE_OWN_ERROR, directives).starts_with("ERROR swoosh::grants"),
+                "{directives:?}"
+            );
+            assert_eq!(formatted_probe(&PROBE_OWN_INFO, directives), "");
+            assert_eq!(formatted_probe(&PROBE_TRANSFER_INFO, directives), "");
+            assert_eq!(
+                log_filter(directives.map(str::to_owned)).max_level_hint(),
+                Some(LevelFilter::ERROR)
             );
         }
     }
 
+    /// The binary's own events carry a `swoosh` target too, so the default keeps them: a real callsite
+    /// here, in the binary crate, not a synthetic one.
     #[test]
-    fn unknown_discovery_metadata_fails_open_and_other_errors_stay_visible() {
-        use tracing::Level;
-        use tracing::metadata::Kind;
+    fn the_binary_own_errors_print_by_default() {
+        assert!(module_path!().starts_with("swoosh::"), "{}", module_path!());
+        let printed = formatted(None, || tracing::error!("a binary error"));
+        assert!(printed.contains("a binary error"), "{printed:?}");
+        assert_eq!(formatted(None, || tracing::warn!("a binary warning")), "");
+    }
 
-        const TARGET: &str = "swarm_discovery::socket";
-        const FILE: &str = "/registry/src/index/swarm-discovery-0.6.3/src/socket.rs";
-        let cases = [
-            (
-                "another::target",
-                Level::ERROR,
-                Some(FILE),
-                Some(TARGET),
-                Some(474),
-                Kind::EVENT,
-            ),
-            (
-                TARGET,
-                Level::WARN,
-                Some(FILE),
-                Some(TARGET),
-                Some(474),
-                Kind::EVENT,
-            ),
-            (
-                TARGET,
-                Level::ERROR,
-                None,
-                Some(TARGET),
-                Some(474),
-                Kind::EVENT,
-            ),
-            (
-                TARGET,
-                Level::ERROR,
-                Some("socket.rs"),
-                Some(TARGET),
-                Some(474),
-                Kind::EVENT,
-            ),
-            (
-                TARGET,
-                Level::ERROR,
-                Some("src/socket.rs"),
-                Some(TARGET),
-                Some(474),
-                Kind::EVENT,
-            ),
-            (
-                TARGET,
-                Level::ERROR,
-                Some("/remapped/socket.rs"),
-                Some(TARGET),
-                Some(474),
-                Kind::EVENT,
-            ),
-            (
-                TARGET,
-                Level::ERROR,
-                Some("/registry/not-swarm-discovery-0.6.3/src/socket.rs"),
-                Some(TARGET),
-                Some(474),
-                Kind::EVENT,
-            ),
-            (
-                TARGET,
-                Level::ERROR,
-                Some("/registry/swarm-discovery-0.6.4/src/socket.rs"),
-                Some(TARGET),
-                Some(474),
-                Kind::EVENT,
-            ),
-            (
-                TARGET,
-                Level::ERROR,
-                Some(FILE),
-                None,
-                Some(474),
-                Kind::EVENT,
-            ),
-            (
-                TARGET,
-                Level::ERROR,
-                Some(FILE),
-                Some("other::module"),
-                Some(474),
-                Kind::EVENT,
-            ),
-            (
-                TARGET,
-                Level::ERROR,
-                Some(FILE),
-                Some(TARGET),
-                None,
-                Kind::EVENT,
-            ),
-            (
-                TARGET,
-                Level::ERROR,
-                Some(FILE),
-                Some(TARGET),
-                Some(475),
-                Kind::EVENT,
-            ),
-            (
-                TARGET,
-                Level::ERROR,
-                Some(FILE),
-                Some(TARGET),
-                Some(488),
-                Kind::EVENT,
-            ),
-            (
-                TARGET,
-                Level::ERROR,
-                Some(FILE),
-                Some(TARGET),
-                Some(474),
-                Kind::SPAN,
-            ),
-        ];
-        for (target, level, file, module, line, kind) in cases {
-            let meta = socket_probe(target, level, file, module, line, kind);
-            assert!(!discovery_send_diagnostic(meta), "{meta:?}");
-            if meta.is_event() && level == Level::ERROR {
-                assert!(!formatted_probe(meta, None).is_empty(), "{meta:?}");
-            }
-        }
-        assert!(!formatted_probe(&PROBE_OTHER_ERROR, None).is_empty());
-        assert_eq!(formatted_probe(&PROBE_OTHER_INFO, None), "");
-        assert!(!formatted_probe(&PROBE_OTHER_INFO, Some("info")).is_empty());
+    /// A `RUST_LOG` that names a directive replaces the default whole, in both directions: `error` shows a
+    /// dependency's error, `off` hides swoosh's own, and one valid directive beside a broken one counts.
+    #[test]
+    fn an_explicit_rust_log_replaces_the_default() {
+        assert!(!formatted_probe(&PROBE_DEPENDENCY_ERROR, Some("error")).is_empty());
+        assert!(
+            !formatted_probe(&PROBE_DEPENDENCY_ERROR, Some("not[a[directive,iroh=error"))
+                .is_empty()
+        );
+        assert_eq!(formatted_probe(&PROBE_OWN_ERROR, Some("off")), "");
+        assert_eq!(formatted_probe(&PROBE_OWN_ERROR, Some("iroh=error")), "");
+        assert!(!formatted_probe(&PROBE_TRANSFER_INFO, Some("transfer=info")).is_empty());
+        assert!(!formatted_probe(&PROBE_OWN_INFO, Some("info")).is_empty());
+        assert_eq!(
+            log_filter(Some("warn".to_owned())).max_level_hint(),
+            Some(tracing_subscriber::filter::LevelFilter::WARN)
+        );
     }
 
     /// A key nobody can hold is refused where it enters: typed (as a contact's root or device) with the
