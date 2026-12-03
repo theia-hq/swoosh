@@ -1427,7 +1427,7 @@ async fn status_names_a_device_revoked_here() {
 /// The ten lines `revoke --help` prints under "To replace your root:", exactly, indented as clap indents
 /// its own sections.
 const RECIPE_LINES: [&str; 10] = [
-    "  desk$   (umask 077; swoosh ssh me/nas -- swoosh share ssh $(swoosh --home ~/.swoosh-rescue key) --expires 7d > ~/nas.link)",
+    "  desk$   (umask 077; swoosh ssh me/nas -- swoosh share ssh $(swoosh --home ~/.swoosh-rescue leave --new-key) --expires 7d > ~/nas.link)",
     "  desk$   swoosh --home ~/.swoosh-rescue ssh ~/nas.link -- -t swoosh revoke root:ed01OLD…",
     "  desk$   swoosh revoke root:ed01OLD…",
     "  desk$   swoosh invite laptop ed01L…",
@@ -2563,7 +2563,7 @@ async fn revoke_a_device_whose_root_step_stops_prints_the_partway_line_then_its_
 }
 
 /// The recipe's first line, run on nas against the real `share`: the link it makes is bound to the key
-/// `key` made in the rescue home, so it admits that home and not desk's key, and it is sealed,
+/// `leave --new-key` made in the rescue home, so it admits that home and not desk's key, and it is sealed,
 /// so no holder passes it on. Its last line, `revoke -` on nas with the link on stdin, ends it there.
 #[tokio::test]
 async fn the_recipe_link_is_bound_to_a_rescue_key() {
@@ -2578,12 +2578,23 @@ async fn the_recipe_link_is_bound_to_a_rescue_key() {
     let rescue = Home::resolve(Some(rescue_dir)).unwrap();
 
     // Line 1's inner `$(…)`: a new key in its own home, printed on stdout.
-    let made = "$(swoosh --home ~/.swoosh-rescue key)";
+    let made = "$(swoosh --home ~/.swoosh-rescue leave --new-key)";
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    super::super::key::KeyCmd {}
-        .show(&rescue, &mut out, &mut err)
+    super::super::leave::LeaveCmd { new_key: true }
+        .leave(
+            &rescue,
+            &mut Counting::refusing(),
+            SystemTime::now(),
+            &mut out,
+            &mut err,
+        )
         .await
-        .expect("key on an empty home");
+        .unwrap_or_else(|error| {
+            panic!(
+                "leave --new-key on an empty home: {error:#}\n{}",
+                String::from_utf8_lossy(&err)
+            )
+        });
     let rescue_key = String::from_utf8(out).unwrap().trim().to_owned();
     let rescue_key: NodeId = rescue_key.parse().expect("stdout is the new key alone");
 

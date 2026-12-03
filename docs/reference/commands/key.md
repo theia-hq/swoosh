@@ -11,7 +11,7 @@ Usage: swoosh key [OPTIONS]
 
 **Example.** On a home with no key, `swoosh key` makes one, says so, and prints it:
 
-<!-- live-run: the key differs per run; the lock step names Touch ID on macOS only -->
+<!-- live-run: the key differs per run; the lock step names Touch ID on a Mac not reached over ssh, and the passphrase anywhere else -->
 ```console
 $ swoosh key
 Made this machine's key, with no lock.
@@ -22,9 +22,14 @@ ed01w5exaalx3vluasmzukqiau3bzrvxovdjqj6js46cg337q5ujmlwq
 ```
 
 **Things to know.** The key alone goes to stdout and what was made goes to stderr, so `KEY=$(swoosh key)`
-works on a new home. It never asks for a passphrase or a touch, whatever the key is locked with. Each
-`--home` is its own machine, so `swoosh key` under a mistyped `--home` makes a key there, and the first lines
-say so. `swoosh status` shows the same key on its `key` row and makes none.
+works on a new home. It never asks for a passphrase or a touch, whatever the key is locked with.
+`swoosh status` shows the same key on its `key` row and makes none.
+
+Each `--home` is its own machine, so a mistyped `--home` gets a key of its own, and stderr says it was made.
+A home restored from a backup that left out its key gets none: `swoosh key` refuses and prints the steps to
+start over ([the error](../../troubleshooting.md#this-machines-key-is-not-in-this-home)). If the key store
+reports a failure after the key is written, a `warning:` block follows the made lines, and the key may not
+survive a power cut.
 
 See also [`swoosh lock`](lock.md), [`swoosh status`](status.md), [Commands index](../commands.md) and
 [Common options](../commands.md#common-options).

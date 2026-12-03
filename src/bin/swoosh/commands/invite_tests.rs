@@ -1983,7 +1983,7 @@ async fn every_making_verb_prints_only_its_artifact_on_stdout() {
     let home = machine("artifacts-status", TV);
     let (mut out, mut err) = (Vec::new(), Vec::new());
     crate::commands::key::KeyCmd {}
-        .show(&home, &mut out, &mut err)
+        .show(&home, swoosh::touch::TouchHere::Here, &mut out, &mut err)
         .await
         .unwrap();
     assert_eq!(String::from_utf8(out).unwrap(), format!("{}\n", node(TV)));

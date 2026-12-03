@@ -6,9 +6,10 @@
 
 use clap::Args;
 use swoosh::home::Home;
-use swoosh::identity::{HalfMadeRoot, Inspected, MayMake};
+use swoosh::identity::{HalfMadeRoot, Inspected};
+use swoosh::touch::TouchHere;
 
-use crate::commands::lock::{self, Enclave};
+use crate::commands::lock;
 use crate::screen::{Block, Paint, Screen};
 
 /// Show this machine's key, making it first if there is none.
@@ -18,7 +19,14 @@ pub struct KeyCmd {}
 impl KeyCmd {
     /// Print the key on stdout, and what was made on stderr.
     pub async fn run(self, home: &Home) -> eyre::Result<()> {
-        self.show(home, &mut std::io::stdout(), &mut std::io::stderr())
+        // For the step the made lines name, which a person runs later: a run with no terminal still names
+        // Touch ID, and one over ssh does not, where Touch ID cannot be set.
+        let here = TouchHere::of(
+            cfg!(target_os = "macos"),
+            swoosh::touch::over_ssh(|name| std::env::var_os(name)),
+            || true,
+        );
+        self.show(home, here, &mut std::io::stdout(), &mut std::io::stderr())
             .await
     }
 
@@ -26,36 +34,31 @@ impl KeyCmd {
     pub(crate) async fn show(
         self,
         home: &Home,
+        here: TouchHere,
         out: &mut impl Paint,
         err: &mut impl Paint,
     ) -> eyre::Result<()> {
-        let read = match swoosh::identity::peek(home)? {
-            Some(key) => Inspected::Found(key),
-            None => {
-                let may = MayMake::read(home, HalfMadeRoot::Refused).await?;
-                swoosh::identity::make(home, may)?
-            }
-        };
-        made(&read, Enclave::BUILT, err);
+        let read = swoosh::identity::find_or_make(home, HalfMadeRoot::Refused).await?;
+        made(&read, here, err);
         writeln!(out, "{}", read.key())?;
         out.flush()?;
         Ok(())
     }
 }
 
-/// Say on `err` that `read` made this machine's key, how to lock it, and a blank line, so the verb's own screen
-/// stands apart; nothing where the key was found. A failed write is dropped: the key is made by then, and a
+/// Say on `err` that `read` made this machine's key, how to lock it `here`, and a blank line, so the verb's own
+/// screen stands apart; nothing where the key was found. A failed write is dropped: the key is made by then, and a
 /// stderr nobody reads must not stop the verb that made it.
-pub(crate) fn made(read: &Inspected, enclave: Enclave, err: &mut impl Paint) {
+pub(crate) fn made(read: &Inspected, here: TouchHere, err: &mut impl Paint) {
     let Inspected::Made { failed, .. } = read else {
         return;
     };
     let block = Block::default().text("Made this machine's key, with no lock.".to_owned());
-    let block = match enclave {
-        Enclave::Here => block
+    let block = match here {
+        TouchHere::Here => block
             .text("To lock it with Touch ID:".to_owned())
             .command(lock::ADD_TOUCH_ID.to_owned()),
-        Enclave::Absent => block
+        TouchHere::OverSsh(_) | TouchHere::NoEnclave | TouchHere::NoTerminal => block
             .text("To lock it with a passphrase:".to_owned())
             .command(lock::ADD_PASSPHRASE.to_owned()),
     };

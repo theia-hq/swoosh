@@ -110,19 +110,22 @@ fn the_default_home_is_the_platform_state_place() {
     }
 }
 
-/// `--home`'s help names the default home of the platform the binary was built for.
+/// `swoosh`'s own help ends by naming the default home of the platform the binary was built for, under `-h` and
+/// `--help` alike.
 #[test]
 fn home_help_names_the_platform_default() {
     let scratch = Scratch::new("help");
-    let out = swoosh(&scratch.0, None, &["--help"]);
-    assert!(out.status.success(), "{}", text(&out.stderr));
-    let help = text(&out.stdout);
     #[cfg(target_os = "macos")]
-    let line = "The default is ~/Library/Application Support/swoosh.";
+    let first = "The default home is ~/Library/Application Support/swoosh.";
     #[cfg(not(target_os = "macos"))]
-    let line = "The default is $XDG_STATE_HOME/swoosh, else ~/.local/state/swoosh.";
-    let flat = help.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(flat.contains(line), "{help}");
+    let first = "The default home is $XDG_STATE_HOME/swoosh, else ~/.local/state/swoosh.";
+    for flag in ["-h", "--help"] {
+        let out = swoosh(&scratch.0, None, &[flag]);
+        assert!(out.status.success(), "{}", text(&out.stderr));
+        let help = text(&out.stdout);
+        let end = format!("\n\n{first}\nEach home is its own machine, with its own key.\n");
+        assert!(help.ends_with(&end), "{flag}: {help}");
+    }
 }
 
 /// The extended attribute `tmutil addexclusion` sets on a directory, if `path` carries it.

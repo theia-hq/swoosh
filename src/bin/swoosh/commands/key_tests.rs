@@ -3,11 +3,14 @@
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use clap::Parser as _;
 use keystore::Method;
 use swoosh::config;
-use swoosh::home::Home;
+use swoosh::home::{Home, HomeWrite};
+use swoosh::identity::Inspected;
 use swoosh::key_file::KeyFile;
 use swoosh::testkit::{Counting, TestNode, TestRoot, stored_key, touch_id};
+use swoosh::touch::TouchHere;
 
 use super::KeyCmd;
 
@@ -95,17 +98,17 @@ const RESTORED_KEEPER: &str = "this machine's key is not in this home\n  System 
 const TORN: &str = "this machine's records disagree (root.key is not a root key); swoosh cannot tell which \
                     root it trusts";
 
-/// A home with no key makes one only where its records name no live root: `key` and `lock` refuse any other
-/// with the steps `status` prints, before anything is asked, and write nothing. A root whose making did not
+/// A home with no key makes one only where its records name no live root: `key` and `lock`, bare or not, refuse
+/// any other with the steps `status` prints, before anything is asked, and write nothing. A root whose making did not
 /// finish stops `key` alone. Where a key is made, `key` prints it though nobody reads stderr, and `status` sends
-/// nobody to `leave`, which refuses there. Red when a key is made under an old standing, or a home with none is
-/// left with no way to one.
+/// nobody to `leave`, which refuses there. The lines that say one was made name a lock that can be put on it there.
+/// Red when a key is made under an old standing, or a home with none is left with no way to one.
 #[tokio::test]
 async fn a_first_key_is_made_only_where_no_live_root_is_named() {
     use Holds::{Pin, RevokedRoot, Root, Standing, TornRoot};
 
     let unfinished = swoosh::standing::UNFINISHED_MINT;
-    // What the home holds, what `key` says where it refuses, and what `lock` does.
+    // What the home holds, what `key` says where it refuses, and what `lock` does, bare or not.
     let shapes: [(&[Holds], Option<&str>, Option<&str>); 9] = [
         (&[Pin, Standing], Some(RESTORED), Some(RESTORED)),
         (&[Pin], Some(RESTORED), Some(RESTORED)),
@@ -131,6 +134,25 @@ async fn a_first_key_is_made_only_where_no_live_root_is_named() {
         }
         let before = bytes(home.dir());
 
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let Some(crate::Command::Lock(bare)) = crate::Cli::try_parse_from(["swoosh", "lock"])
+            .unwrap()
+            .command
+        else {
+            panic!("not lock");
+        };
+        let bare = bare
+            .lock(&home, &mut Counting::refusing(), &mut out, &mut err)
+            .await
+            .map_err(|error| format!("{error:#}"));
+        assert_eq!(bare.err().as_deref(), lock_says, "{shape:?}");
+        assert_eq!(out.is_empty(), lock_says.is_some(), "{shape:?}");
+        assert_eq!(
+            (err, bytes(home.dir())),
+            (Vec::new(), before.clone()),
+            "{shape:?}"
+        );
+
         for method in [Method::Passphrase, Method::TouchId] {
             let mut prompt = Counting::refusing().at_this_mac(keystore::Health::Live);
             let locked = swoosh::identity::lock(&home, method, false, &mut prompt)
@@ -152,8 +174,11 @@ async fn a_first_key_is_made_only_where_no_live_root_is_named() {
             .await
             .unwrap();
         let report = String::from_utf8(report).unwrap();
+        // `key` refuses under `home.lock`, which makes that file; it writes no other.
+        drop(HomeWrite::take(&home).await.unwrap());
         let before = bytes(home.dir());
-        let shown = KeyCmd {}.show(&home, &mut out, &mut Closed).await;
+        let here = TouchHere::OverSsh("SSH_TTY");
+        let shown = KeyCmd {}.show(&home, here, &mut out, &mut Closed).await;
         let out = String::from_utf8(out).unwrap();
         match (key_says, shown) {
             (Some(says), Err(error)) => {
@@ -173,5 +198,33 @@ async fn a_first_key_is_made_only_where_no_live_root_is_named() {
             (says, shown) => panic!("{shape:?}: {says:?}, got {shown:?}"),
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // The lines for a made key: the step is one that works where `key` ran, and a failure after the write is
+    // said before the verb's own screen.
+    let made = Inspected::Made {
+        key: TestNode::seeded(OWN).node_id(),
+        failed: Some("synced nothing".to_owned()),
+    };
+    for (here, step) in [
+        (TouchHere::Here, "Touch ID:\n  swoosh lock touch-id"),
+        (
+            TouchHere::OverSsh("SSH_TTY"),
+            "a passphrase:\n  swoosh lock passphrase",
+        ),
+        (
+            TouchHere::NoEnclave,
+            "a passphrase:\n  swoosh lock passphrase",
+        ),
+    ] {
+        let mut err = Vec::new();
+        super::made(&made, here, &mut err);
+        assert_eq!(
+            String::from_utf8(err).unwrap(),
+            format!(
+                "Made this machine's key, with no lock.\nTo lock it with {step}\n\nwarning: the key file was \
+                 written, but a step after it failed\n  failure   synced nothing\n\n"
+            )
+        );
     }
 }

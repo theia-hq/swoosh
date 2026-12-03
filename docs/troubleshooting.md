@@ -170,6 +170,20 @@ The socket or its directory is owned by another user, is open to others, or is a
 yours alone, or stop whatever put it there. When the second line reads `The process answering at <path> is not known
 to be yours.`, the path is fine and the process answering is another user's or could not be identified; stop it.
 
+## "this machine's key is not in this home"
+
+```
+error: this machine's key is not in this home
+  System backups leave it out.
+  To start over:
+    swoosh leave
+```
+
+This home was restored from a backup. Backups leave the machine's key out, and the home's records still name
+it, so `swoosh key` and `swoosh lock` make none. Run `swoosh leave`, then run the command again. If a root
+is kept on this machine, the error also says the root stays, and adds a last step:
+`swoosh invite <name> <key>`.
+
 ## Next
 
 - [Keys](keys.md#the-gate) how the gate decides who gets in.

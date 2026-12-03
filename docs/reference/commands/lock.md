@@ -36,9 +36,8 @@ To add Touch ID beside the passphrase:
 
 **Methods.**
 
-- `passphrase`: typed at each use. `swoosh lock passphrase` on a home with no key makes the key with this
-  lock, and on a key that has one changes it. A copy of the key file made earlier still opens with the old
-  one.
+- `passphrase`: typed at each use. `swoosh lock passphrase` on a new home makes the key with this lock, and
+  on a key that has one changes it. A copy of the key file made earlier still opens with the old one.
 - `touch-id`: a touch on this Mac's sensor, on macOS only. It is added beside the passphrase, and either
   opens the key. It opens on the Mac that set it, so a copy of the key file taken to another machine opens
   with the passphrase.
@@ -47,7 +46,8 @@ To add Touch ID beside the passphrase:
 your root is kept on this machine, the key's passphrase stays beside Touch ID.
 
 `swoosh status` shows the same state on its `lock` row. `swoosh lock` runs beside a `serve`, which keeps
-the key in memory.
+the key in memory. A home restored from a backup that left out its key refuses `swoosh lock` and
+`swoosh key`, and prints the steps to start over.
 
 **Adding a passphrase.** Output captured from a new home:
 

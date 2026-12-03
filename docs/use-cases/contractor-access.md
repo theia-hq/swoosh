@@ -11,8 +11,7 @@ machine they own, and it ends on its own.
 
 The contractor installs swoosh ([Getting started](../getting-started.md)). Ask them for their root: on their
 machine, the `key` row under `your root` in `swoosh status`. A contractor with one machine and no root can
-send that machine's key (`swoosh key`) instead; save it as `contractor/laptop` and share to that
-name.
+send that machine's key (`swoosh key`) instead; save it as `contractor/laptop` and share to that name.
 
 On the build box, save the contractor's root under a name, and make sure the box lists `ssh` among the
 services it serves:

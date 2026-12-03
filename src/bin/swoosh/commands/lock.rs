@@ -13,7 +13,8 @@ use clap::{Args, ValueEnum};
 use keystore::{Health, Method};
 use swoosh::home::Home;
 use swoosh::identity::{
-    Gone, Locked, Locks, Methods, Now, Root, TouchIdNotAdded, Unconfirmed, Why,
+    Gone, HalfMadeRoot, Locked, Locks, MayMake, Methods, Now, Root, TouchIdNotAdded, Unconfirmed,
+    Why,
 };
 use swoosh::key_file::Refused;
 use swoosh::passphrase::{Prompt, Terminal};
@@ -45,7 +46,7 @@ pub struct LockCmd {
 /// so `--help` never offers one that does nothing; no lock is `--remove`, and no value is the read.
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum LockMethod {
-    // No doc comment: a documented value makes clap print a block per value in `lock --help`.
+    // No doc comment: a documented value makes clap print `lock --help` in its long form, a block per value.
     Passphrase,
     #[cfg(target_os = "macos")]
     TouchId,
@@ -83,7 +84,7 @@ impl LockCmd {
         err: &mut impl Paint,
     ) -> eyre::Result<()> {
         let Some(method) = self.method else {
-            return show(home, prompt, out, err);
+            return show(home, prompt, out, err).await;
         };
         let locked =
             match swoosh::identity::lock(home, Method::from(method), self.remove, prompt).await {
@@ -103,8 +104,9 @@ impl LockCmd {
 
 /// The bare `lock`: the key's locks and the steps that change them, on `out`, exit 0. Read from the key file's
 /// header with `prompt` borrowed shared, so nothing is asked or touched, and no `home.lock` is taken: a read
-/// never writes. A key file that cannot be read refuses on `err`, exit 1.
-fn show(
+/// never writes. A key file that cannot be read refuses on `err`, exit 1; with no key, so does a home where the
+/// steps that make one would be refused, in their words.
+async fn show(
     home: &Home,
     prompt: &impl Prompt,
     out: &mut impl Paint,
@@ -114,6 +116,9 @@ fn show(
         Ok(locks) => locks,
         Err(error) => return Err(unreadable(&home.key(), &error, err)),
     };
+    if locks.is_none() {
+        MayMake::check(home, HalfMadeRoot::Allowed).await?;
+    }
     // A root that cannot be told kept or not counts as kept: that drops a step a command would refuse, and
     // claims nothing, so the screen says nothing of it.
     let root = if matches!(home.keeps_root(), Ok(false)) {

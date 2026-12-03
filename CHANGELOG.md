@@ -5,6 +5,9 @@ All notable changes to swoosh, newest first.
 ## Unreleased
 
 ### New
+- **`swoosh key` shows this machine's key, and makes it first if there is none.** The key goes alone to
+  stdout, so `KEY=$(swoosh key)` works on a new home. A key it makes is said on stderr, with the one step to
+  lock it.
 - **`swoosh lock` adds a lock to this machine's key.** `swoosh lock passphrase` and, on macOS, `swoosh lock
   touch-id` each add a lock beside the ones the key has, and any one opens it. `--remove` takes one off.
   `swoosh root lock touch-id` adds the same lock beside your root's passphrase. `status` says whether each
@@ -26,6 +29,10 @@ All notable changes to swoosh, newest first.
   15 minutes at most, and cannot be copied.
 
 ### Changed
+- **`swoosh status --key` is gone: `swoosh key` prints the key.** `invite`'s refusal of a root key points to
+  `swoosh key`.
+- **A home restored from a backup without its key refuses a new key.** `swoosh key` and `swoosh lock` write
+  nothing and print the steps to start over, the first being `swoosh leave`.
 - **`contact`, `share` and `revoke` put each command on its own line.** Their results
   start with a capital and end with a period.
 - **`ping` prints a row per probe, and `speed` leads with the rate.**

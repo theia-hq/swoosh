@@ -56,6 +56,10 @@ fn swoosh(home: &PathBuf, args: &[&str]) -> Output {
         .args(args)
         .env_remove("SWOOSH_HOME")
         .stdin(Stdio::null());
+    // The step `key` names after it makes one depends on an ssh session.
+    for variable in swoosh::touch::SSH_VARIABLES {
+        command.env_remove(variable);
+    }
     // SAFETY: `setsid` is async-signal-safe and touches only the child's own session.
     unsafe {
         command.pre_exec(|| {

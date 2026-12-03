@@ -378,9 +378,10 @@ async fn inspecting_a_sealed_key_asks_for_nothing() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Of makers racing for one empty home one makes the key and says so; the rest find it and hand back the key
-/// on disk, a `serve` its secret. A make whose directory was not synced after the key was in place is still
-/// made. Red when a loser fails, when two say they made it, or when an unsynced make reads as none.
+/// Of `key`s racing for one empty home one makes the key and says so; the rest find it and hand back the key on
+/// disk, and so does a write that another's key landed ahead of. A make whose directory was not synced after the
+/// key was in place is still made. Red when a loser fails, when two say they made it, or when an unsynced make
+/// reads as none.
 #[test]
 fn two_makers_at_once_leave_one_key() {
     let (home, dir) = home("two-makers");
@@ -389,21 +390,17 @@ fn two_makers_at_once_leave_one_key() {
         std::sync::Arc::new(home),
     );
     let makers: Vec<_> = (0..8)
-        .map(|maker| {
+        .map(|_| {
             let (barrier, home) = (barrier.clone(), home.clone());
             std::thread::spawn(move || {
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .expect("a runtime");
                 barrier.wait();
-                if maker % 2 == 0 {
-                    super::make(&home, super::MayMake::ungated()).expect("made or found")
-                } else {
-                    let secret = super::resolve_with(
-                        super::Identity::Persisted,
-                        &home,
-                        &mut Scripted::new([]),
-                    )
-                    .expect("made or opened");
-                    super::Inspected::Found(secret.node_id())
-                }
+                runtime
+                    .block_on(super::find_or_make(&home, super::HalfMadeRoot::Refused))
+                    .expect("made or found")
             })
         })
         .collect();
@@ -411,20 +408,21 @@ fn two_makers_at_once_leave_one_key() {
         .into_iter()
         .map(|maker| maker.join().expect("a maker"))
         .collect();
-    let on_disk = crate::testkit::stored_key(&crate::key_file::KeyFile::machine(&home));
+    let file = crate::key_file::KeyFile::machine(&home);
+    let on_disk = crate::testkit::stored_key(&file);
     let made = read
         .iter()
         .filter(|read| matches!(read, super::Inspected::Made { .. }))
         .count();
-    assert!(made <= 1, "one says it made it: {read:?}");
+    assert_eq!(made, 1, "one says it made it: {read:?}");
     for read in read {
         assert_eq!(read.key(), on_disk);
     }
-    // A maker that comes after finds what is there: the same loss, without the race.
-    let late = super::make(&home, super::MayMake::ungated()).expect("found");
+    // A writer that takes no `home.lock` can land between the check and the write: the write finds its key.
+    let late = super::mint_ungated(&home, &file).expect("another's is there");
+    let late = super::minted(&home, late).expect("found");
     assert_eq!(late, super::Inspected::Found(on_disk));
 
-    let file = crate::key_file::KeyFile::machine(&home);
     let secret = keystore::Secret::generate().unwrap();
     let unsynced = file.refuse(keystore::Error::Unsynced {
         path: file.path().to_path_buf(),
@@ -433,7 +431,7 @@ fn two_makers_at_once_leave_one_key() {
     assert!(matches!(
         super::Minted::of(secret, Err(unsynced)),
         Ok(super::Minted::Made {
-            failed: Some(_),
+            unsynced: Some(_),
             ..
         })
     ));

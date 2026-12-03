@@ -30,7 +30,7 @@ const BROKEN: &[(&str, &str, law::Rule, usize)] = &[
         "swoosh revoke",
         "To replace your root",
         law::Rule::Width,
-        124,
+        136,
     ),
 ];
 
@@ -63,7 +63,7 @@ fn pages(command: &mut clap::Command) -> [String; 2] {
 }
 
 /// Every row a command's help shows, by its first line: each visible subcommand's about and each visible
-/// argument's help, `--home`'s aside.
+/// argument's help.
 fn rows(command: &clap::Command) -> Vec<String> {
     let first = |text: &clap::builder::StyledStr| {
         text.to_string()

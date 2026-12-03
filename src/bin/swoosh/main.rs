@@ -46,18 +46,16 @@ mod screen;
 /// `--home`'s row, which fits 80 where `serve -h` sets its column.
 const HOME_HELP: &str = "Use another home";
 
-/// `--home`'s long help, naming the default home of the platform this binary was built for
-/// ([`swoosh::home::Home::resolve`]).
+/// The end of `swoosh`'s own help: the default home of the platform this binary was built for
+/// ([`swoosh::home::Home::resolve`]), and what a home is.
 #[cfg(target_os = "macos")]
-const HOME_LONG_HELP: &str = "Use another home\n\n\
-    The default is ~/Library/Application Support/swoosh.\n\
+const HOMES: &str = "The default home is ~/Library/Application Support/swoosh.\n\
     Each home is its own machine, with its own key.";
 
-/// `--home`'s long help, naming the default home of the platform this binary was built for
-/// ([`swoosh::home::Home::resolve`]).
+/// The end of `swoosh`'s own help: the default home of the platform this binary was built for
+/// ([`swoosh::home::Home::resolve`]), and what a home is.
 #[cfg(not(target_os = "macos"))]
-const HOME_LONG_HELP: &str = "Use another home\n\n\
-    The default is $XDG_STATE_HOME/swoosh, else ~/.local/state/swoosh.\n\
+const HOMES: &str = "The default home is $XDG_STATE_HOME/swoosh, else ~/.local/state/swoosh.\n\
     Each home is its own machine, with its own key.";
 
 #[derive(Debug, Parser)]
@@ -71,6 +69,7 @@ const HOME_LONG_HELP: &str = "Use another home\n\n\
     about = "Reach your own machines by their keys.",
     // The verbs print under the command table's headings, which clap has no section for.
     help_template = help::template(),
+    after_help = HOMES,
     // A bare `swoosh` is a mistake, not a default action: print the help on stderr and exit 2. This
     // must hold even with `SWOOSH_HOME` set, but an env-backed global `--home` counts as an arg to clap,
     // so `arg_required_else_help` would fall to a terse "subcommand required" line there instead of the
@@ -80,11 +79,10 @@ const HOME_LONG_HELP: &str = "Use another home\n\n\
 )]
 struct Cli {
     // clap appends the `[env: SWOOSH_HOME]` annotation itself from `env` below, so the help must NOT
-    // spell the env var again (doing so double-prints it). The default is a runtime path clap cannot
-    // render, so the long help names the one for the platform this binary was built for.
+    // spell the env var again (doing so double-prints it). The default home is in the top command's
+    // help (`HOMES`): a long help here would lay out every verb's `--help` in clap's long form.
     #[arg(
         help = HOME_HELP,
-        long_help = HOME_LONG_HELP,
         long = "home",
         id = "node-home",
         value_name = "dir",
