@@ -25,12 +25,18 @@ To take it off:
   swoosh root forget /Volumes/backup/signet
 ```
 
-The directory holds `root.key`, which is locked with the signet's passphrase, and `devices`. The file and
+The directory holds `root.key` and `devices`. `root.key` opens with the signet's passphrase. The file and
 its passphrase together are you, so keep them apart: the directory on a stick or in an archive, the
 passphrase in your head or your password manager.
 
-Run it on the machine that holds the signet. A device you adopted holds no signet and does not need a
-backup: its owner can enrol it again.
+If your root also has Touch ID, the copy has that lock too. It opens nothing on another machine, but a copy
+with it opens if either its P-256 lock or the passphrase is broken
+([`swoosh lock`](reference/commands/lock.md)). To back up without it, take it off the root first; the
+passphrase stays: `swoosh root lock touch-id --remove`. Taking it off the copy alone does not last: the next
+`swoosh root backup` to that directory puts it back.
+
+Run `swoosh root backup` on the machine that holds the signet. A device you adopted holds no signet and does
+not need a backup: its owner can enrol it again.
 
 ## Restore it
 

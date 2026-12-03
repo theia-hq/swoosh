@@ -40,7 +40,8 @@ To add Touch ID beside the passphrase:
   on a key that has one changes it. A copy of the key file made earlier still opens with the old one.
 - `touch-id`: a touch on this Mac's sensor, on macOS only. It is added beside the passphrase, and either
   opens the key. It opens on the Mac that set it, so a copy of the key file taken to another machine opens
-  with the passphrase.
+  with the passphrase. On a copied file, this lock rests on the P-256 curve; the passphrase lock (Argon2id)
+  uses none. With both, whichever is broken first opens the file.
 
 `--remove` takes one lock off. The last lock comes off only after a warning and the passphrase. Where
 your root is kept on this machine, the key's passphrase stays beside Touch ID.
@@ -68,7 +69,8 @@ Made this machine's key, locked with a passphrase:
 first. Other copies of the root keep the old one. `swoosh root lock touch-id` adds Touch ID beside it, and
 `--remove` takes it off. The root's passphrase never comes off: it is how every copy opens on another
 machine. Name a copy's directory to change that copy: `swoosh root lock passphrase <dir>`. There is no
-bare read for the root; `swoosh status` shows its `lock` row.
+bare read for the root; `swoosh status` shows its `lock` row. `swoosh root backup` copies `root.key` with
+every lock it has, and taking one off later does not change a copy already made.
 
 <!-- live-run: the passphrase typed varies -->
 ```console
