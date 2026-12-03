@@ -474,6 +474,27 @@ async fn the_missed_make_refusals_hold_the_law() {
             Touched::TimedOut,
         ]
     };
+    // A first key is made beside a root only where the root's header reads, so that root is a sealed one.
+    let sealed_root = {
+        let dir =
+            std::env::temp_dir().join(format!("swoosh-law-missed-root-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        swoosh::config::create_store_dir(&dir).expect("a home");
+        let root = dir.join("root.key");
+        let passphrase = keystore::Passphrase::try_from(zeroize::Zeroizing::new(
+            "a passphrase long enough".to_owned(),
+        ))
+        .expect("a passphrase");
+        keystore::KeyFile::strict(root.clone())
+            .write(
+                &keystore::Secret::generate().expect("a secret"),
+                keystore::Protection::Passphrase(&passphrase),
+            )
+            .expect("seal a root");
+        let sealed = std::fs::read(&root).expect("read it back");
+        let _ = std::fs::remove_dir_all(&dir);
+        sealed
+    };
     let mut printed = Vec::new();
     for (at, (touched, plain)) in ends()
         .into_iter()
@@ -495,7 +516,7 @@ async fn the_missed_make_refusals_hold_the_law() {
                 &["a passphrase long enough"]
             }
             Some(false) => {
-                std::fs::write(home.root_key(), b"a root kept here").expect("a root");
+                private(&home.root_key(), &sealed_root);
                 &["a passphrase long enough"]
             }
         };
@@ -505,6 +526,7 @@ async fn the_missed_make_refusals_hold_the_law() {
         let refused = swoosh::identity::lock(&home, keystore::Method::TouchId, false, &mut prompt)
             .await
             .expect_err("a miss refuses");
+        assert_eq!(prompt.touches().len(), 1, "the touch was asked: {refused}");
         printed.push(refused);
         let _ = std::fs::remove_dir_all(&dir);
     }
