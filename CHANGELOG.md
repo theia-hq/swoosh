@@ -279,6 +279,11 @@ All notable changes to swoosh, newest first.
   data out of order, and swoosh held it without limit (RUSTSEC-2026-0185). Any machine that knew your
   machine's key could do it, and so could a machine you connected to. swoosh now drops a connection that sends
   data with too many gaps, and a machine can leave at most 16 MiB of unread data per connection.
+- **One datagram from anyone could stop `swoosh serve` on iroh, its default transport.** A single
+  unauthenticated datagram sent to the listening endpoint could make the QUIC library panic, which ends
+  `serve`. It exposes no key or data. This is fixed
+  ([GHSA-58v7-prvq-5462](https://github.com/n0-computer/noq/security/advisories/GHSA-58v7-prvq-5462));
+  v0.14.1 has the bug.
 - **`swoosh root restore` on a machine that was not one of your devices left revoked devices admitted.**
   `swoosh serve` there let in a device your root had revoked until its standing expired or the root next
   issued a device list. Restore now applies the revocations on every machine.
