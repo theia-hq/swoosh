@@ -97,6 +97,19 @@ std_instead_of_core = "warn"
 [lints.rust]
 unused_must_use = "deny"
 
+# The passphrase lock is slow by design, and unoptimized it is slow enough to be most of the test
+# suite's time. These crates build optimized in dev and test; cost, salt and file bytes do not
+# change, and overflow checks and debug assertions stay on.
+[profile.dev.package]
+argon2.opt-level = 3
+blake2.opt-level = 3
+zeroize.opt-level = 3
+keystore.opt-level = 3
+chacha20poly1305.opt-level = 3
+curve25519-dalek.opt-level = 3
+ed25519-dalek.opt-level = 3
+sha2.opt-level = 3
+
 # Ship a lean release binary: strip symbols, whole-program LTO, single codegen unit. Roughly halves the
 # artifact at no runtime cost: only a longer release link, a CI concern rather than a user's.
 [profile.release]
