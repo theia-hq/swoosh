@@ -45,7 +45,7 @@ pub struct LockCmd {
 /// so `--help` never offers one that does nothing; no lock is `--remove`, and no value is the read.
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum LockMethod {
-    // No doc comment: a documented value makes clap print `lock --help` in its long form, a block per value.
+    // No doc comment: a documented value makes clap print a block per value in `lock --help`.
     Passphrase,
     #[cfg(target_os = "macos")]
     TouchId,
@@ -320,8 +320,8 @@ const TOUCH_ID_GLOSS: &str = "a touch on this Mac's sensor; opens on this Mac on
 const PASSPHRASE_GLOSS: &str = "typed at each use; a copy opens on any machine";
 
 /// The commands the read's steps name.
-const ADD_TOUCH_ID: &str = "swoosh lock touch-id";
-const ADD_PASSPHRASE: &str = "swoosh lock passphrase";
+pub(crate) const ADD_TOUCH_ID: &str = "swoosh lock touch-id";
+pub(crate) const ADD_PASSPHRASE: &str = "swoosh lock passphrase";
 const REMOVE_TOUCH_ID: &str = "swoosh lock touch-id --remove";
 const REMOVE_PASSPHRASE: &str = "swoosh lock passphrase --remove";
 
@@ -510,7 +510,7 @@ fn made(now: Methods, key: &str) -> Block<'_> {
 
 /// The warning after a result whose write is in place though the key store answered `failed` after it, so
 /// the person knows the write may not survive a power cut; no block where nothing failed.
-fn failure(failed: Option<&str>) -> Block<'_> {
+pub(crate) fn failure(failed: Option<&str>) -> Block<'_> {
     failed.map_or_else(Block::default, |failed| {
         Block::default()
             .head(

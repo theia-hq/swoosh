@@ -7,7 +7,7 @@
 //!
 //! The flow under test is the offline round trip:
 //!
-//! 1. the DEVICE makes its key and prints it (`swoosh status --key`);
+//! 1. the DEVICE makes its key and prints it (`swoosh key`);
 //! 2. the ROOT signs for that key, as `swoosh invite laptop <key>` does where it is kept, so no seed ever
 //!    travels (built in process from a test root: signing takes the root's passphrase at a terminal,
 //!    which a child process has none of; the command's own half is proven in `commands/invite_tests.rs`);
@@ -82,10 +82,10 @@ async fn the_invite_round_trip_admits_the_device_and_refuses_a_stranger() {
     std::fs::create_dir_all(&device_dir).unwrap();
 
     // 1. The device makes its key and prints it.
-    let identity = swoosh(&["leave", "--new-key", "--home", path_str(&device_dir)]);
+    let identity = swoosh(&["key", "--home", path_str(&device_dir)]);
     assert!(
         identity.status.success(),
-        "leave --new-key failed: {}",
+        "key failed: {}",
         stderr(&identity)
     );
     let device_id: NodeId = String::from_utf8(identity.stdout)
@@ -94,23 +94,19 @@ async fn the_invite_round_trip_admits_the_device_and_refuses_a_stranger() {
         .next()
         .unwrap()
         .parse()
-        .expect("leave --new-key prints the new key alone");
+        .expect("key prints the key alone");
 
     // 2. The root signs for that key: no seed travels. The owner's machine is where the invite says it
     //    came from.
-    let owner = swoosh(&["leave", "--new-key", "--home", path_str(&signet_dir)]);
-    assert!(
-        owner.status.success(),
-        "leave --new-key failed: {}",
-        stderr(&owner)
-    );
+    let owner = swoosh(&["key", "--home", path_str(&signet_dir)]);
+    assert!(owner.status.success(), "key failed: {}", stderr(&owner));
     let owner_id: NodeId = String::from_utf8(owner.stdout)
         .unwrap()
         .lines()
         .next()
         .unwrap()
         .parse()
-        .expect("leave --new-key prints the new key alone");
+        .expect("key prints the key alone");
     let root = TestRoot::seeded(0x21);
     let standing = root
         .device_badge(

@@ -374,6 +374,8 @@ pub enum Kind {
     Unlock(Method),
     /// Nothing is at the path.
     Absent,
+    /// A write into the absence of a file found one there.
+    Occupied,
     /// An adopt found another key at the path: the one the file holds, or for a sealed file claims.
     Different(PublicKey),
     /// A touch was cancelled by the person or the system, or did not match.
@@ -409,6 +411,7 @@ impl Refused {
             },
             Error::Unlock { method, .. } => Kind::Unlock(*method),
             Error::Absent { .. } => Kind::Absent,
+            Error::Occupied { .. } => Kind::Occupied,
             Error::Different { existing, .. } => Kind::Different(*existing),
             Error::TouchId { source, .. } => match source {
                 TouchIdError::Declined(_) => Kind::Declined,

@@ -264,6 +264,77 @@ pub fn damaged_line(what: &Disagreement) -> String {
     }
 }
 
+/// A home whose records name a root but whose machine key is gone: one restored from a system backup, which
+/// leaves `machine/` out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Restored {
+    /// No root is kept here.
+    NoRoot,
+    /// A root is kept here, which `leave` keeps.
+    KeepsRoot,
+}
+
+/// Who a restored home's steps are said to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StepsFor {
+    /// A person reading `status`, who wants this machine to be one of their devices again.
+    Status,
+    /// A person whose own command was refused, which runs once this machine has left.
+    Command,
+}
+
+/// One line of the steps out of a restored home.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// A sentence.
+    Say(&'static str),
+    /// A command to type.
+    Run(&'static str),
+}
+
+impl Restored {
+    /// Whether the restored `home` keeps a root.
+    ///
+    /// # Errors
+    ///
+    /// The revocations could not be read, or whether a root key file is there could not be told.
+    pub async fn read(home: &Home) -> Result<Self, StandingError> {
+        let kept = exists(&home.root_key()).await? && Standing::revoked_root(home).await?.is_none();
+        Ok(if kept { Self::KeepsRoot } else { Self::NoRoot })
+    }
+
+    /// The steps that start over. `leave` keeps a root kept here, and after it `invite` finishes that root under
+    /// a new key; with none, `join` makes this machine a device again, and any other command just runs.
+    pub fn steps(self, said_to: StepsFor) -> impl Iterator<Item = Step> {
+        let (stays, then) = match (self, said_to) {
+            (Self::KeepsRoot, _) => (
+                Some("A root kept on this machine stays."),
+                Some("swoosh invite <name> <key>"),
+            ),
+            (Self::NoRoot, StepsFor::Status) => (None, Some("swoosh join")),
+            (Self::NoRoot, StepsFor::Command) => (None, None),
+        };
+        stays
+            .map(Step::Say)
+            .into_iter()
+            .chain([Step::Say("To start over:"), Step::Run("swoosh leave")])
+            .chain(
+                then.into_iter()
+                    .flat_map(|then| [Step::Say("Then:"), Step::Run(then)]),
+            )
+    }
+
+    /// The steps as a refusal's lines, under its head.
+    pub(crate) fn refusal_steps(self) -> String {
+        self.steps(StepsFor::Command)
+            .map(|step| match step {
+                Step::Say(text) => format!("\n  {text}"),
+                Step::Run(command) => format!("\n    {command}"),
+            })
+            .collect()
+    }
+}
+
 /// The line a command prints when this machine's standing moved between its check and its write: a `join`,
 /// `leave` or mint ran meanwhile, and nothing was written.
 pub const CHANGED: &str = "this machine's records changed while this ran: run it again.";

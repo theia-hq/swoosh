@@ -15,7 +15,7 @@ pub(crate) const GROUPS: [(&str, &[&str]); 6] = [
     ("Serve", &["serve", "stop", "service"]),
     ("Your devices", &["invite", "join", "leave", "sync"]),
     ("People and links", &["contact", "share", "revoke"]),
-    ("Keys", &["lock", "root"]),
+    ("Keys", &["key", "lock", "root"]),
 ];
 
 /// The top-level help template: clap's own about, usage and options, with the grouped verbs between them

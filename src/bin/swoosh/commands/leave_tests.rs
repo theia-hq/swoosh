@@ -419,14 +419,9 @@ async fn after_leave_a_torn_root_key_names_no_command() {
     assert!(home.root_key().exists(), "the torn root stays");
 
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    crate::commands::status::report::run_to(
-        &home,
-        crate::commands::status::report::Print::Report,
-        &mut out,
-        &mut err,
-    )
-    .await
-    .unwrap();
+    crate::commands::status::report::run_to(&home, &mut out, &mut err)
+        .await
+        .unwrap();
     let out = String::from_utf8(out).unwrap();
     assert_eq!(
         out.lines().last(),

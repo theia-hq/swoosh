@@ -6,6 +6,7 @@ pub mod contact;
 pub mod forward;
 pub mod invite;
 pub mod join;
+pub mod key;
 pub mod learning;
 pub mod leave;
 pub mod lock;

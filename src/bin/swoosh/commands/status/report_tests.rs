@@ -20,7 +20,7 @@ use swoosh::testkit::{STANDING_UNTIL, TestNode, TestRoot};
 use tightbeam::tunnel::{CancellationToken, ServiceCatalog};
 use zeroize::Zeroizing;
 
-use super::{Print, run_to, unix_now};
+use super::{run_to, unix_now};
 use crate::screen::law::Rule;
 
 /// This machine's key.
@@ -118,7 +118,7 @@ fn gone(seed: u8, label: &str) -> RevokedDevice {
 /// The report `status` prints on stdout for `home`, its stdout and stderr held to the screen law.
 async fn status(home: &Home) -> String {
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    run_to(home, Print::Report, &mut out, &mut err)
+    run_to(home, &mut out, &mut err)
         .await
         .expect("status reads the home");
     held(&String::from_utf8(err).expect("the notices are text"));
@@ -1009,22 +1009,6 @@ async fn status_on_a_home_with_no_key_makes_none() {
         Some(head_row("key", "none yet").as_str()),
         "{out}"
     );
-    assert!(!home.machine().exists(), "status made a key");
-}
-
-/// `status --key` with no key refuses, names `join`, and makes nothing.
-#[tokio::test]
-async fn status_key_with_no_key_refuses_and_names_join() {
-    let home = keyless("no-key-key");
-    let (mut out, mut err) = (Vec::new(), Vec::new());
-    let refused = run_to(&home, Print::Key, &mut out, &mut err)
-        .await
-        .expect_err("no key to print");
-    assert_eq!(
-        refused.to_string(),
-        "this machine has no key yet; to make one and print it: swoosh join"
-    );
-    assert!(out.is_empty() && err.is_empty());
     assert!(!home.machine().exists(), "status made a key");
 }
 
@@ -2043,9 +2027,7 @@ async fn status_reports_a_damaged_serve_toml_as_unknown() {
         overwrite(&home.serve_toml(), bytes);
         let before = tree(home.dir());
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        run_to(&home, Print::Report, &mut out, &mut err)
-            .await
-            .unwrap();
+        run_to(&home, &mut out, &mut err).await.unwrap();
         assert_eq!(
             serving_row(held(&String::from_utf8(out).unwrap())),
             "unknown"
@@ -2086,9 +2068,7 @@ async fn status_reports_a_damaged_serve_toml_as_unknown() {
     )
     .unwrap();
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    run_to(&home, Print::Report, &mut out, &mut err)
-        .await
-        .unwrap();
+    run_to(&home, &mut out, &mut err).await.unwrap();
     assert_eq!(
         serving_row(held(&String::from_utf8(out).unwrap())),
         "unknown"
@@ -2108,9 +2088,7 @@ async fn status_reports_a_damaged_serve_toml_as_unknown() {
     .unwrap();
     overwrite(&socket, b"not a socket");
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    run_to(&home, Print::Report, &mut out, &mut err)
-        .await
-        .unwrap();
+    run_to(&home, &mut out, &mut err).await.unwrap();
     assert_eq!(
         serving_row(held(&String::from_utf8(out).unwrap())),
         "unknown"
@@ -2257,9 +2235,7 @@ async fn status_refuses_uncallable_names_before_intersecting_the_catalog() {
             ))) if found == reserved
         ));
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        run_to(&home, Print::Report, &mut out, &mut err)
-            .await
-            .unwrap();
+        run_to(&home, &mut out, &mut err).await.unwrap();
         assert_eq!(
             serving_row(held(&String::from_utf8(out).unwrap())),
             "unknown"
@@ -2766,9 +2742,7 @@ async fn every_unheld_line_still_breaks() {
     let toml = home("unheld-toml");
     overwrite(&toml.serve_toml(), b"this is not TOML\n");
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    run_to(&toml, Print::Report, &mut out, &mut err)
-        .await
-        .unwrap();
+    run_to(&toml, &mut out, &mut err).await.unwrap();
     printed.push(held(&String::from_utf8(err).unwrap()).to_owned());
     for (owner, start, _) in &UNHELD {
         let met = printed
