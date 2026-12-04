@@ -201,6 +201,8 @@ fn a_service_added_to_serve_toml_starts_on_the_next_serve() {
     let path = home.join("serve.toml");
     let original = "services = []\noff = [\"unused\"]\n";
     std::fs::write(&path, original).unwrap();
+    // The key first, so the run's first line on stderr is the one this reads, not the made lines.
+    assert!(swoosh_in(&home, &run, &["key"]).status.success());
     let (first, banner, said) = serve(&home, &run, &["ping"]);
     assert!(banner.contains("\n\n  key            "), "{banner}");
     assert!(

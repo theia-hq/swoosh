@@ -487,6 +487,8 @@ async fn a_self_slip_revoked_mid_session_is_cut() {
 #[tokio::test]
 async fn a_self_anchored_session_survives_ten_sweeps_and_a_leave() {
     let scratch = Scratch::new("leave");
+    // A pin beside no key is a home restored without it, where `serve` makes none.
+    swoosh(&scratch.0, &["key"]);
     swoosh::config::write_signet(
         &swoosh::testkit::lock(),
         &scratch.home(),
@@ -565,6 +567,8 @@ async fn a_pin_written_under_serve_is_trusted_without_restart() {
 #[tokio::test]
 async fn a_quiet_serve_stopped_over_the_wire_says_who_stopped_it() {
     let scratch = Scratch::new("quiet-stop");
+    // A pin beside no key is a home restored without it, where `serve` makes none.
+    swoosh(&scratch.0, &["key"]);
     let root = TestRoot::seeded(0x54);
     swoosh::config::write_signet(&swoosh::testkit::lock(), &scratch.home(), root.node_id())
         .unwrap();
@@ -627,6 +631,8 @@ async fn a_quiet_serve_stopped_over_the_wire_says_who_stopped_it() {
 #[tokio::test]
 async fn control_stop_is_not_bound() {
     let scratch = Scratch::new("no-control-stop");
+    // A pin beside no key is a home restored without it, where `serve` makes none.
+    swoosh(&scratch.0, &["key"]);
     let root = TestRoot::seeded(0x55);
     swoosh::config::write_signet(&swoosh::testkit::lock(), &scratch.home(), root.node_id())
         .unwrap();
@@ -651,6 +657,8 @@ async fn control_stop_is_not_bound() {
 #[tokio::test]
 async fn control_services_is_not_bound() {
     let scratch = Scratch::new("no-control-services");
+    // A pin beside no key is a home restored without it, where `serve` makes none.
+    swoosh(&scratch.0, &["key"]);
     let root = TestRoot::seeded(0x56);
     swoosh::config::write_signet(&swoosh::testkit::lock(), &scratch.home(), root.node_id())
         .unwrap();

@@ -33,6 +33,11 @@ All notable changes to swoosh, newest first.
   `swoosh key`.
 - **A home restored from a backup without its key refuses a new key.** `swoosh key` and `swoosh lock` write
   nothing and print the steps to start over, the first being `swoosh leave`.
+- **`serve`, `share` and `root restore` make this machine's key, and say so.** Where the home has none,
+  each prints the same lines `swoosh key` does on stderr, at once, so a command that then fails has said it,
+  and `serve --quiet` does too. A home restored from a backup without its key refuses all three, with the
+  steps to start over. `serve` and `share` on a home they cannot write now stop with
+  `could not lock <home>/home.lock: <reason>`.
 - **`contact`, `share` and `revoke` put each command on its own line.** Their results
   start with a capital and end with a period.
 - **`ping` prints a row per probe, and `speed` leads with the rate.**

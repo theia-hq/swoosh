@@ -160,7 +160,8 @@ async fn dial(server: &Scratch, desk: &Scratch, link: &Link) -> Option<VerifyKey
     // The dialer: the identity its verb states, resolved from its home and bound as the root binds it.
     let secret = swoosh::identity::resolve(outward.identity(), &desk.home)
         .await
-        .unwrap();
+        .unwrap()
+        .secret;
     let transport = secret
         .with_bytes(bifrost_iroh::Endpoint::bind_local_with_secret)
         .await

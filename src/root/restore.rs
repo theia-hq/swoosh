@@ -39,6 +39,7 @@ use super::{
 };
 use crate::escape::EscapedPath;
 use crate::home::{Home, HomeWrite};
+use crate::identity::{HalfMadeRoot, Made};
 use crate::key_file::{KeyFile, Kind};
 use crate::passphrase::{Asked, Prompt};
 use crate::roster::Epoch;
@@ -173,7 +174,9 @@ pub struct Synced {
     pub renamed: Option<Renamed>,
 }
 
-/// Restore the root in the copy at `dir` on this machine: every check, the passphrase, then the root's files.
+/// Restore the root in the copy at `dir` on this machine: every check, the passphrase, then this machine's key
+/// where it has none, then the root's files. A key made is put in `made`, which the caller says whether the restore
+/// then succeeds or fails: nothing is printed under `home.lock`.
 ///
 /// # Errors
 ///
@@ -182,6 +185,7 @@ pub async fn restore(
     home: &Home,
     dir: &Path,
     prompt: &mut impl Prompt,
+    made: &mut Option<Made>,
 ) -> Result<Restored, RestoreError> {
     let key_file = dir.join(KEY_FILE);
     if !key_file.is_file() {
@@ -235,12 +239,9 @@ pub async fn restore(
         }
         Standing::Device { .. } => true,
     };
-    // A machine with no key makes its own: a copy never carries one.
-    let own = crate::identity::inspect(home)
-        .map_err(RootError::from)?
-        .key()
-        .verify_key()
-        .map_err(RootError::from)?;
+    // `None` on a machine with no key, which makes its own below: a copy never carries one, and a key not made
+    // yet is listed and revoked nowhere.
+    let was = super::own_key(home)?;
     // The copy's list, required and verified now, before the prompt: these bytes are the ones written.
     let Some((copied, copied_bytes)) = read_list_at(&dir.join(LIST_FILE), pin)? else {
         return Err(RestoreError::NoList {
@@ -248,7 +249,7 @@ pub async fn restore(
         });
     };
     // Revoked by the copy's list or by one held here, a fork kept as the conflict among them.
-    if copied.is_revoked_key(&own) || super::own_key_revoked(home, pin)? {
+    if was.is_some_and(|own| copied.is_revoked_key(&own)) || super::own_key_revoked(home, pin)? {
         return Err(RestoreError::RevokedOwnKey);
     }
     if !prompt.terminal() {
@@ -269,6 +270,20 @@ pub async fn restore(
     let home_lock = HomeWrite::take(home).await.map_err(RootError::from)?;
     still(&home_lock, home, standing).await?;
     not_admitting(&home_lock, home)?;
+    // A key that was here is the one checked above; one that was not is made here, so a restore refused before
+    // this leaves none behind.
+    if was.is_some() {
+        super::same_own(&home_lock, home, was)?;
+    }
+    let read = crate::identity::find_or_make_held(&home_lock, home, HalfMadeRoot::Allowed)
+        .await
+        .map_err(RootError::from)?;
+    *made = read.made().cloned();
+    let own = read.key().verify_key().map_err(RootError::from)?;
+    // Again, on the key this machine has now: another command can write one while the prompt waits.
+    if copied.is_revoked_key(&own) || super::own_key_revoked(home, pin)? {
+        return Err(RestoreError::RevokedOwnKey);
+    }
     // The copy's key bytes, staged beside `root.key` and opened there as this root with the passphrase,
     // before anything of the root is written: bytes that do not open refuse as a copy that changed, with
     // nothing written. Not on a restore that stopped after its `root.key`, which keeps the one it wrote.

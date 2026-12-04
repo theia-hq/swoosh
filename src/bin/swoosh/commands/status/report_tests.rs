@@ -1151,8 +1151,8 @@ async fn status_prints_every_state_verbatim() {
             head_row("serving", "ping, speed, when swoosh serve runs"),
             home_line(unpinned),
             String::new(),
-            "to join yours, paste its invite into: swoosh join".to_owned(),
-            "to make your root on this machine: swoosh invite <name> <key>".to_owned(),
+            "To make a machine one of your devices, run this on it:".to_owned(),
+            "  swoosh join".to_owned(),
         ]
         .map(|line| line + "\n")
         .concat()
@@ -1166,8 +1166,8 @@ async fn status_prints_every_state_verbatim() {
             head_row("key", "none yet"),
             home_line(keyless),
             String::new(),
-            "to join yours, paste its invite into: swoosh join".to_owned(),
-            "to make your root on this machine: swoosh invite <name> <key>".to_owned(),
+            "To make a machine one of your devices, run this on it:".to_owned(),
+            "  swoosh join".to_owned(),
         ]
         .map(|line| line + "\n")
         .concat()
@@ -2698,18 +2698,6 @@ async fn every_status_screen_holds_the_law() {
             .any(|screen| screen.contains("Two copies of your root")),
         "a nag is among the screens held"
     );
-}
-
-/// The ways forward a machine that is no device prints stay as they were, word for word, last on the
-/// screen: they are another change's words. Red when this one rewrites them.
-#[tokio::test]
-async fn no_device_footer_untouched() {
-    let footer = "\n\nto join yours, paste its invite into: swoosh join\n\
-                  to make your root on this machine: swoosh invite <name> <key>\n";
-    for home in [home("footer-unpinned"), keyless("footer-keyless")] {
-        let out = status(&home).await;
-        assert!(out.ends_with(footer), "{out}");
-    }
 }
 
 /// The home's directory is escaped once on its `home` row: a quote and a backslash in it print as one

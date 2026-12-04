@@ -267,24 +267,30 @@ impl ShareTarget {
         Ok(Some(key))
     }
 
-    /// Load without provisioning on the live path; only a valid next-start share permits first use.
-    pub async fn secret(
-        &self,
-        home: &Home,
-        issuer: Option<NodeId>,
-    ) -> eyre::Result<identity::Secret> {
-        let secret = match &self.basis {
-            ShareBasis::Live { .. } => identity::load(home).await?.ok_or_else(|| {
-                eyre::eyre!("this home has no stored identity; cannot share from the running node")
-            })?,
+    /// Load without provisioning on the live path; only a valid next-start share permits first use. A key made
+    /// is handed back beside it, for the caller to say before it checks the key with [`signs_as`](Self::signs_as).
+    pub async fn secret(&self, home: &Home) -> eyre::Result<identity::Resolved> {
+        Ok(match &self.basis {
+            ShareBasis::Live { .. } => identity::Resolved {
+                secret: identity::load(home).await?.ok_or_else(|| {
+                    eyre::eyre!(
+                        "this home has no stored identity; cannot share from the running node"
+                    )
+                })?,
+                made: None,
+            },
             ShareBasis::Next { .. } => {
                 identity::resolve(identity::Identity::Persisted, home).await?
             }
-        };
-        if let Some(issuer) = issuer {
-            Self::same_identity(secret.node_id(), issuer)?;
+        })
+    }
+
+    /// Refuse a `secret` that is not the key the running node reported, where it reported one.
+    pub fn signs_as(secret: &identity::Secret, issuer: Option<NodeId>) -> eyre::Result<()> {
+        match issuer {
+            Some(issuer) => Self::same_identity(secret.node_id(), issuer),
+            None => Ok(()),
         }
-        Ok(secret)
     }
 
     /// Recheck the disk identity and recorded live PID under the home write lock before appending the record.

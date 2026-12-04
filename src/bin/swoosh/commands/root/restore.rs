@@ -15,6 +15,9 @@ use swoosh::sync::Dial;
 use swoosh::touch::{Lines, WARNING};
 use swoosh::transport::ReachArgs;
 
+use crate::commands::key;
+use crate::screen::Paint;
+
 /// put your root on this machine from a copy
 #[derive(Debug, Args)]
 pub struct RestoreCmd {
@@ -28,17 +31,22 @@ pub struct RestoreCmd {
 impl RestoreCmd {
     /// Check, ask and write, at the terminal: the exchange to run next, or the refusal.
     pub async fn run_local(self, home: &Home) -> eyre::Result<RestoreSync> {
-        self.restore(home, &mut Terminal).await
+        self.restore(home, &mut Terminal, &mut std::io::stderr())
+            .await
     }
 
     pub(crate) async fn restore(
         self,
         home: &Home,
         prompt: &mut impl Prompt,
+        err: &mut impl Paint,
     ) -> eyre::Result<RestoreSync> {
-        let restored = swoosh::root::restore(home, &self.dir, prompt).await?;
+        let mut made = None;
+        let restored = swoosh::root::restore(home, &self.dir, prompt, &mut made).await;
+        // Before a failure is returned, so a restore that made the key and then failed has said it.
+        key::made(made.as_ref(), key::lock_here(), err);
         Ok(RestoreSync {
-            restored,
+            restored: restored?,
             reach: self.reach,
         })
     }

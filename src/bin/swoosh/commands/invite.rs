@@ -549,9 +549,9 @@ fn parse_key(text: &str) -> eyre::Result<VerifyKey> {
     }
 }
 
-/// This machine's key, made if the home has none.
+/// This machine's key, which every root act left here: a device has one, and a mint or its finish made one.
 fn own_key(home: &Home) -> eyre::Result<NodeId> {
-    Ok(swoosh::identity::inspect(home)?.key())
+    Ok(swoosh::identity::peek(home)?.ok_or(RootError::StandingChanged)?)
 }
 
 /// The named device's own renewal length, or the default when it has none.

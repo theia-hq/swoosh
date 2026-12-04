@@ -37,6 +37,7 @@ use crate::codec::{
 use crate::contacts::DeviceLabel;
 use crate::escape::EscapedPath;
 use crate::home::{Home, HomeWrite, ServeLock};
+use crate::identity::HalfMadeRoot;
 use crate::key_file::{KeyFile, Kind, Refused};
 use crate::passphrase::{Asked, Prompt};
 use crate::reach_report::{Missed, Reach, Why};
@@ -1723,7 +1724,7 @@ async fn make(
     if !prompt.terminal() {
         return Err(RootError::NoTerminal);
     }
-    let own = crate::identity::inspect(home)?.key().verify_key()?;
+    let was = own_key(home)?;
     let _ = writeln!(
         out,
         "This makes your root on this machine: a second key, not a machine, that vouches for all your \
@@ -1741,6 +1742,7 @@ async fn make(
     let home_lock = HomeWrite::take(home).await?;
     still(&home_lock, home, Standing::Unpinned).await?;
     not_admitting(&home_lock, home)?;
+    let own = own_here(&home_lock, home, was).await?;
     // An unpinned home keeps no root but a revoked one, which is no root: the new one takes its place.
     remove_file(&key_file)?;
     KeyFile::root(home).write(&secret, Protection::Passphrase(&passphrase))?;
@@ -1780,14 +1782,14 @@ async fn finish(
     let locked = read_header(&KeyFile::root(home))?;
     let pin = root_key.verify_key()?;
     let list = read_list(home, None, pin)?;
-    let own = crate::identity::inspect(home)?.key().verify_key()?;
-    let listed = list.as_ref().and_then(|list| {
+    let was = own_key(home)?;
+    let listed = list.as_ref().zip(was).and_then(|(list, own)| {
         list.members()
             .iter()
             .find(|member| member.node == own)
-            .map(|member| member.standing.clone())
+            .map(|member| (own, member.standing.clone()))
     });
-    if let Some(standing) = listed
+    if let Some((own, standing)) = listed
         && standing
             .cap()
             .verify_member_at_root_without_revocation(at(unix_now()), own, pin)
@@ -1796,11 +1798,12 @@ async fn finish(
         let home_lock = HomeWrite::take(home).await?;
         still(&home_lock, home, Standing::InterruptedMint { root_key }).await?;
         not_admitting(&home_lock, home)?;
+        same_own(&home_lock, home, was)?;
         take_standing(&home_lock, home, root_key, &standing)?;
         return Ok(None);
     }
 
-    let act = Act::new(home, root_key, None, list.as_ref(), Some(own));
+    let act = Act::new(home, root_key, None, list.as_ref(), was);
     if !prompt.terminal() {
         return Err(RootError::NoTerminalToUnlock);
     }
@@ -1820,6 +1823,11 @@ async fn finish(
     let home_lock = HomeWrite::take(home).await?;
     still(&home_lock, home, Standing::InterruptedMint { root_key }).await?;
     not_admitting(&home_lock, home)?;
+    let own = own_here(&home_lock, home, was).await?;
+    // Told here where the key was made here: a key made now is in none of the records, so nothing said or
+    // brought forward before this would have read otherwise.
+    root.act.own = Some(own);
+    root.act.book.own = Some(own);
     root.take_own(&home_lock, own)?;
     Ok(Some(root))
 }
@@ -1910,6 +1918,34 @@ async fn still(_home_lock: &HomeWrite, home: &Home, was: Standing) -> Result<(),
     } else {
         Err(RootError::StandingChanged)
     }
+}
+
+/// Refuse, under `home.lock`, when this machine's key is no longer `was`, the one the act read before its
+/// prompt, or `None` where it read none.
+fn same_own(_home_lock: &HomeWrite, home: &Home, was: Option<VerifyKey>) -> Result<(), RootError> {
+    if own_key(home)? == was {
+        Ok(())
+    } else {
+        Err(RootError::StandingChanged)
+    }
+}
+
+/// This machine's key under `home.lock`, for a mint or its finish: still `was`, or made here where it read
+/// none. A key is made only once the person has answered, so an act refused before then leaves none behind.
+/// Any change of key over the prompt stops the act, one that arrived included: the records it checked were read
+/// for the key it found, or for none. Run again, it reads the key that is here.
+async fn own_here(
+    home_lock: &HomeWrite,
+    home: &Home,
+    was: Option<VerifyKey>,
+) -> Result<VerifyKey, RootError> {
+    same_own(home_lock, home, was)?;
+    let read = crate::identity::find_or_make_held(home_lock, home, HalfMadeRoot::Allowed).await?;
+    // `join` can write a key with no `home.lock`, so one can land after the read above.
+    if was.is_none() && read.made().is_none() {
+        return Err(RootError::StandingChanged);
+    }
+    Ok(read.key().verify_key()?)
 }
 
 /// Refuse, under `home.lock`, to make or finish a root here while a `serve --admit` admits another root's

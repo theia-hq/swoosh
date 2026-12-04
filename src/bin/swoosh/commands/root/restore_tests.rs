@@ -96,7 +96,7 @@ async fn restore_asking(
     prompt: &mut Counting,
 ) -> (eyre::Result<()>, String) {
     let mut err = Vec::new();
-    let result = match restore_cmd(dir).restore(home, prompt).await {
+    let result = match restore_cmd(dir).restore(home, prompt, &mut err).await {
         Ok(sync) => sync.finish(home, dial, &mut err).await,
         Err(refused) => Err(refused),
     };
@@ -157,8 +157,14 @@ async fn restore_on_a_new_machine_keeps_its_own_key() {
     let home = machine("restore-no-key", SPARE);
     std::fs::remove_file(home.key()).unwrap();
     let dir = stick(&home, &list);
-    restore(&home, &dir, &Answering::nobody()).await.0.unwrap();
+    let (result, err) = restore(&home, &dir, &Answering::nobody()).await;
+    result.unwrap();
     let made = own_key(&home);
+    assert!(
+        err.starts_with("Made this machine's key, with no lock.\nTo lock it with "),
+        "{err}"
+    );
+    assert!(err.contains("\n\nrestored root:"), "{err}");
     assert_ne!(made, node(LAPTOP));
     assert_ne!(made, root());
 }
@@ -217,7 +223,7 @@ async fn restore_refuses_a_revoked_own_key() {
     );
     let mut prompt = Counting::refusing();
     let refused = restore_cmd(&dir)
-        .restore(&home, &mut prompt)
+        .restore(&home, &mut prompt, &mut Vec::new())
         .await
         .expect_err("refused");
     assert_eq!(
@@ -716,6 +722,28 @@ impl<F: FnMut()> swoosh::passphrase::Prompt for Meanwhile<F> {
     fn say(&mut self, _line: &str) {}
 }
 
+/// A prompt with nobody at a terminal.
+struct NoTerminal;
+
+impl swoosh::passphrase::Prompt for NoTerminal {
+    fn terminal(&self) -> bool {
+        false
+    }
+
+    fn unlock(&mut self, _asked: swoosh::passphrase::Asked<'_>) -> eyre::Result<Passphrase> {
+        eyre::bail!("nobody is here")
+    }
+
+    fn choose(
+        &mut self,
+        _asked: swoosh::passphrase::Asked<'_>,
+    ) -> eyre::Result<swoosh::passphrase::Choice> {
+        eyre::bail!("nobody is here")
+    }
+
+    fn say(&mut self, _line: &str) {}
+}
+
 /// Fold `list`, signed by the root, into `home` from another thread, as a running `serve` would.
 fn fold_from_beside(home: &Home, list: &RosterDoc) {
     let (home, bytes) = (home.clone(), TestRoot::seeded(ROOT).sign_update(list));
@@ -736,16 +764,17 @@ fn fold_from_beside(home: &Home, list: &RosterDoc) {
 }
 
 /// A copy is its key and the list beside it: one without its list is refused before the prompt, and
-/// nothing is written. Red when the restore signs from no records.
+/// nothing is written, this machine's first key included. Red when the restore signs from no records.
 #[tokio::test]
 async fn restore_refuses_a_copy_with_no_devices() {
     let home = machine("restore-no-list", SPARE);
+    std::fs::remove_dir_all(home.machine()).unwrap();
     let dir = stick(&home, &records(1, &[live(LAPTOP, "laptop")], Vec::new()));
     std::fs::remove_file(dir.join("devices")).unwrap();
     let before = crate::commands::invite::invite_tests::snapshot(home.dir());
     let mut prompt = Counting::refusing();
     let refused = restore_cmd(&dir)
-        .restore(&home, &mut prompt)
+        .restore(&home, &mut prompt, &mut Vec::new())
         .await
         .expect_err("refused");
     assert_eq!(
@@ -770,7 +799,10 @@ async fn restore_writes_the_devices_bytes_it_verified() {
     let verified = std::fs::read(dir.join("devices")).unwrap();
     let devices = dir.join("devices");
     let mut prompt = Meanwhile(|| std::fs::write(&devices, b"not a list").unwrap());
-    let sync = restore_cmd(&dir).restore(&home, &mut prompt).await.unwrap();
+    let sync = restore_cmd(&dir)
+        .restore(&home, &mut prompt, &mut Vec::new())
+        .await
+        .unwrap();
     sync.finish(&home, &Answering::nobody(), &mut Vec::new())
         .await
         .unwrap();
@@ -800,7 +832,10 @@ async fn restore_never_writes_the_copys_list_over_a_newer_one() {
     let dir = stick(&home, &records(2, &rows, Vec::new()));
     let newer = records(3, &rows, Vec::new());
     let mut prompt = Meanwhile(|| fold_from_beside(&home, &newer));
-    let sync = restore_cmd(&dir).restore(&home, &mut prompt).await.unwrap();
+    let sync = restore_cmd(&dir)
+        .restore(&home, &mut prompt, &mut Vec::new())
+        .await
+        .unwrap();
     sync.finish(&home, &Answering::nobody(), &mut Vec::new())
         .await
         .unwrap();
@@ -827,36 +862,98 @@ async fn restore_on_a_device_keeps_a_copy_at_the_same_number_as_a_fork() {
 }
 
 /// A list revoking this machine, folded here while the restore waits at its prompt, refuses the restore under
-/// the lock before `root.key` is written: the check before the prompt is made again where it counts. Red
-/// when only the check before the prompt is made.
+/// the lock before `root.key` is written, and so does a key written meanwhile that the copy revokes, or any in
+/// place of the one checked before the prompt: the checks are made again where they count, on the key this machine
+/// has then. Red when only the checks before the prompt are made.
 #[tokio::test]
 async fn restore_refuses_when_a_list_revoking_this_machine_lands_during_the_prompt() {
-    let home = scratch("restore-revoked-meanwhile");
     let rows = [live(OWN, "desk"), live(LAPTOP, "laptop")];
-    device_of(&home, &rows[0]).await;
-    crate::commands::invite::invite_tests::held(&home, &records(1, &rows, Vec::new()));
-    let dir = stick(&home, &records(2, &rows, Vec::new()));
-    let revoking = records(
-        3,
-        &[live(LAPTOP, "laptop"), revoked(OWN, "desk")],
-        Vec::new(),
-    );
-    let mut asked = 0;
-    let mut prompt = Meanwhile(|| {
-        asked += 1;
-        fold_from_beside(&home, &revoking);
-    });
-    let refused = restore_cmd(&dir)
-        .restore(&home, &mut prompt)
-        .await
-        .expect_err("refused");
-    assert_eq!(
-        format!("{refused:#}"),
-        "this machine's key was revoked; to restore here, first give this machine a new key: swoosh leave \
-         --new-key"
-    );
-    assert_eq!(asked, 1);
-    assert!(!home.root_key().exists(), "the root was never written");
+    let laptop = live(LAPTOP, "laptop");
+    let revoking = records(3, &[laptop.clone(), revoked(OWN, "desk")], Vec::new());
+    // A list lands, or a key does, where this machine had one or none.
+    for had_key in [None, Some(false), Some(true)] {
+        let (home, copied) = match had_key {
+            None => {
+                let home = scratch("restore-revoked-meanwhile");
+                device_of(&home, &rows[0]).await;
+                crate::commands::invite::invite_tests::held(&home, &records(1, &rows, Vec::new()));
+                (home, records(2, &rows, Vec::new()))
+            }
+            Some(had_key) => {
+                let home = machine("restore-key-meanwhile", OWN);
+                if !had_key {
+                    std::fs::remove_file(home.key()).unwrap();
+                }
+                let rows = [laptop.clone(), revoked(SPARE, "old")];
+                (home, records(2, &rows, Vec::new()))
+            }
+        };
+        let dir = stick(&home, &copied);
+        let mut asked = 0;
+        let mut prompt = Meanwhile(|| {
+            asked += 1;
+            let Some(had_key) = had_key else {
+                return fold_from_beside(&home, &revoking);
+            };
+            let _ = std::fs::remove_file(home.key());
+            let seed = if had_key { NAS } else { SPARE };
+            let mut secret = TestNode::seeded(seed).seed();
+            KeyFile::new(home.key())
+                .write(&keystore::Secret::take(&mut secret), Protection::Plain)
+                .unwrap();
+        });
+        let refused = restore_cmd(&dir)
+            .restore(&home, &mut prompt, &mut Vec::new())
+            .await
+            .expect_err("refused");
+        assert_eq!(
+            format!("{refused:#}"),
+            if had_key == Some(true) {
+                swoosh::standing::CHANGED
+            } else {
+                "this machine's key was revoked; to restore here, first give this machine a new key: swoosh \
+                 leave --new-key"
+            },
+            "{had_key:?}"
+        );
+        assert_eq!(asked, 1, "{had_key:?}");
+        assert!(
+            !home.root_key().exists(),
+            "{had_key:?}: the root was never written"
+        );
+        assert!(
+            had_key.is_none() || !home.devices().exists(),
+            "{had_key:?}: nor a list"
+        );
+    }
+}
+
+/// A key is made only once nothing the copy or the terminal refuses is left: a restore on a machine with no key
+/// that has no terminal or a wrong passphrase leaves the home as it was, and says nothing was made. Red when the key
+/// is made ahead of either.
+#[tokio::test]
+async fn a_refused_restore_makes_no_key() {
+    for refused in ["no terminal", "wrong passphrase"] {
+        let home = machine("restore-refused", SPARE);
+        std::fs::remove_dir_all(home.machine()).unwrap();
+        let dir = stick(&home, &records(1, &[live(LAPTOP, "laptop")], Vec::new()));
+        let before = crate::commands::invite::invite_tests::snapshot(home.dir());
+        let mut err = Vec::new();
+        let cmd = restore_cmd(&dir);
+        let result = match refused {
+            "no terminal" => cmd.restore(&home, &mut NoTerminal, &mut err).await,
+            _ => {
+                let mut prompt = Counting::new(["not it", "not it", "not it"]);
+                cmd.restore(&home, &mut prompt, &mut err).await
+            }
+        };
+        assert!(result.is_err(), "{refused}");
+        assert!(
+            crate::commands::invite::invite_tests::snapshot(home.dir()) == before,
+            "{refused}"
+        );
+        assert!(err.is_empty(), "{refused}");
+    }
 }
 
 /// A fork kept here (`devices.conflict`) that revokes this machine, at the number of the list held, which
@@ -873,7 +970,7 @@ async fn restore_refuses_when_a_fork_held_here_revokes_this_machine() {
     let dir = stick(&home, &records(2, &rows, Vec::new()));
     let mut prompt = Counting::new([PASS]);
     let refused = restore_cmd(&dir)
-        .restore(&home, &mut prompt)
+        .restore(&home, &mut prompt, &mut Vec::new())
         .await
         .expect_err("refused");
     assert_eq!(
@@ -901,7 +998,7 @@ async fn restore_refuses_when_a_fork_revoking_this_machine_lands_during_the_prom
         fold_from_beside(&home, &fork);
     });
     let refused = restore_cmd(&dir)
-        .restore(&home, &mut prompt)
+        .restore(&home, &mut prompt, &mut Vec::new())
         .await
         .expect_err("refused");
     assert_eq!(
@@ -1010,7 +1107,7 @@ async fn restore_refuses_a_copy_whose_key_changes_during_the_prompt() {
         std::fs::write(&key_file, &bytes).unwrap();
     });
     let refused = restore_cmd(&dir)
-        .restore(&home, &mut prompt)
+        .restore(&home, &mut prompt, &mut Vec::new())
         .await
         .expect_err("refused");
     assert_eq!(
