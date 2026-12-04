@@ -335,7 +335,7 @@ pub(crate) async fn restoring(home: &Home, asked: &mut Asked, flags: &[&str]) ->
     let Verb::RootRestore(cmd) = verb(&argv) else {
         panic!("root restore parses");
     };
-    let restored = cmd.restore(home, asked).await.unwrap();
+    let restored = cmd.restore(home, asked, &mut Vec::new()).await.unwrap();
     Outward::RootRestore(Box::new(restored))
 }
 

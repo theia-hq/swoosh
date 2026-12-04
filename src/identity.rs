@@ -117,35 +117,75 @@ pub enum Identity {
 /// outward dial into a provisioning step: the home the caller named for one `swoosh reach` must be left
 /// as it was found, because the key that would appear there is the root a later `serve` gates its fleet
 /// on, and nothing asked for a fleet. A sealed key is unlocked at the terminal.
-pub async fn resolve(intent: Identity, home: &Home) -> eyre::Result<Secret> {
-    resolve_with(intent, home, &mut Terminal)
+///
+/// It says whether it made the key and prints nothing: the verb says it, before anything else can fail.
+pub async fn resolve(intent: Identity, home: &Home) -> eyre::Result<Resolved> {
+    resolve_with(intent, home, &mut Terminal).await
+}
+
+/// The secret a verb binds under, and the key [`resolve`] made for it where the home had none.
+#[must_use = "a key made is said"]
+pub struct Resolved {
+    /// The secret.
+    pub secret: Secret,
+    /// The key made, where this made one.
+    pub made: Option<Made>,
 }
 
 /// [`resolve`], asking `prompt` for the passphrase of a sealed key.
 ///
+/// A first key is made as [`find_or_make`] makes one, never beside a root whose making did not finish: only the
+/// `invite` that finishes it makes that key.
+///
 /// The key file store is synchronous: it runs once per verb, before any transport is bound.
-pub fn resolve_with(
+pub async fn resolve_with(
     intent: Identity,
     home: &Home,
     prompt: &mut impl Prompt,
-) -> eyre::Result<Secret> {
+) -> eyre::Result<Resolved> {
     let file = key_file(home);
+    let found = |secret| Resolved { secret, made: None };
     match intent {
-        Identity::Persisted => match open(&file, prompt)? {
-            Some(secret) => Ok(secret),
-            None => match mint_ungated(home, &file)? {
-                Minted::Made { secret, .. } => Ok(secret),
-                // Another writer's key, sealed if it was `lock`'s, so it opens by its own lock.
-                Minted::Occupied(refused) => {
-                    open(&file, prompt)?.ok_or_else(|| eyre::Report::new(refused))
+        Identity::Persisted => {
+            if let Some(secret) = open(&file, prompt)? {
+                return Ok(found(secret));
+            }
+            let minted = {
+                let home_lock = crate::home::HomeWrite::take(home).await?;
+                // Another command may have made it while this one waited.
+                match peek(home)? {
+                    Some(_) => None,
+                    None => {
+                        let may = MayMake::read(&home_lock, home, HalfMadeRoot::Refused).await?;
+                        Some(mint(home, &file, may)?)
+                    }
                 }
-            },
-        },
-        Identity::Ephemeral => Ok(Secret::ephemeral()),
+            };
+            // Another writer's key, sealed if it was `lock`'s, opens by its own lock: after `home.lock` is let
+            // go, which is never held while a person is asked.
+            match minted {
+                Some(Minted::Made { secret, unsynced }) => {
+                    let made = Made::of(&secret, unsynced);
+                    Ok(Resolved {
+                        secret,
+                        made: Some(made),
+                    })
+                }
+                Some(Minted::Occupied(refused)) => open(&file, prompt)?
+                    .map(found)
+                    .ok_or_else(|| refused.into()),
+                None => open(&file, prompt)?
+                    .map(found)
+                    .ok_or_else(|| NotMade::Changed.into()),
+            }
+        }
+        Identity::Ephemeral => Ok(found(Secret::ephemeral())),
         // Load the persisted key only if it already exists; never create it. So a provisioned operator's
         // outward dial roots at their own key (their badge admits at their gated node) while a fresh
         // install dials out ephemerally, with nothing written to disk.
-        Identity::PersistedIfPresent => Ok(open(&file, prompt)?.unwrap_or_else(Secret::ephemeral)),
+        Identity::PersistedIfPresent => Ok(found(
+            open(&file, prompt)?.unwrap_or_else(Secret::ephemeral),
+        )),
     }
 }
 
@@ -159,13 +199,21 @@ pub async fn load(home: &Home) -> eyre::Result<Option<Secret>> {
 
 /// Which key the home's key file is, WITHOUT unlocking it, minting a plain key first when the home has none.
 ///
-/// `join` and `invite` read the key this way before they use it. For a sealed file the key is what its header
-/// claims, checked as a key at tightbeam's bridge ([`key_of`]); nothing here asks for a passphrase, so reading
-/// a key never blocks on a prompt.
+/// Bare `join` reads the key this way before it prints it, with no leave read ([`MayMake`]) and no `home.lock`,
+/// the one caller that asks for neither. For a sealed file the key is what its header claims, checked as a key
+/// at tightbeam's bridge ([`key_of`]); nothing here asks for a passphrase, so reading a key never blocks on a
+/// prompt.
 pub fn inspect(home: &Home) -> eyre::Result<Inspected> {
-    match peek(home)? {
-        Some(key) => Ok(Inspected::Found(key)),
-        None => minted(home, mint_ungated(home, &key_file(home))?),
+    if let Some(key) = peek(home)? {
+        return Ok(Inspected::Found(key));
+    }
+    match mint(home, &key_file(home), MayMake::ungated())? {
+        // Its caller has no line to say an unsynced key beside.
+        Minted::Made {
+            unsynced: Some(refused),
+            ..
+        } => Err(refused.into()),
+        made => minted(home, made),
     }
 }
 
@@ -181,11 +229,20 @@ pub async fn find_or_make(home: &Home, half_made: HalfMadeRoot) -> eyre::Result<
         return Ok(Inspected::Found(key));
     }
     let home_lock = crate::home::HomeWrite::take(home).await?;
-    // Another command may have made it while this one waited.
+    // Another command may have made it while this one waited, so the key is looked for again.
+    find_or_make_held(&home_lock, home, half_made).await
+}
+
+/// [`find_or_make`], under the `home.lock` its caller holds.
+pub(crate) async fn find_or_make_held(
+    home_lock: &crate::home::HomeWrite,
+    home: &Home,
+    half_made: HalfMadeRoot,
+) -> eyre::Result<Inspected> {
     if let Some(key) = peek(home)? {
         return Ok(Inspected::Found(key));
     }
-    let may = MayMake::read(&home_lock, home, half_made).await?;
+    let may = MayMake::read(home_lock, home, half_made).await?;
     minted(home, mint(home, &key_file(home), may)?)
 }
 
@@ -193,10 +250,7 @@ pub async fn find_or_make(home: &Home, half_made: HalfMadeRoot) -> eyre::Result<
 /// machine's.
 fn minted(home: &Home, minted: Minted) -> eyre::Result<Inspected> {
     match minted {
-        Minted::Made { secret, unsynced } => Ok(Inspected::Made {
-            key: secret.node_id(),
-            failed: unsynced.and_then(|refused| refused.unsynced()),
-        }),
+        Minted::Made { secret, unsynced } => Ok(Inspected::Made(Made::of(&secret, unsynced))),
         Minted::Occupied(refused) => match peek(home)? {
             Some(key) => Ok(Inspected::Found(key)),
             None => Err(refused.into()),
@@ -233,25 +287,47 @@ pub fn locks(home: &Home, prompt: &impl Prompt) -> Result<Option<Locks>, Refused
         .map(|stored| Locks::of(&stored, prompt)))
 }
 
-/// The home's key as [`inspect`] read it: already there, or made by this read.
+/// The home's key as [`find_or_make`] or [`inspect`] read it: already there, or made by this read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Inspected {
     /// The key was already in the home.
     Found(NodeId),
     /// The home had no key, and this read made one, plain.
-    Made {
-        /// The key made.
-        key: NodeId,
-        /// As [`Locked::Made`]'s: a failure after the file was in place, said beside the made key.
-        failed: Option<String>,
-    },
+    Made(Made),
+}
+
+/// A first key, made plain, as the lines that say it was made need it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Made {
+    /// The key made.
+    pub key: NodeId,
+    /// As [`Locked::Made`]'s: a failure after the file was in place, said beside the made key.
+    pub failed: Option<String>,
+}
+
+impl Made {
+    /// `secret`, in place, with the key store's answer where its directory was not synced after.
+    fn of(secret: &Secret, unsynced: Option<Refused>) -> Self {
+        Self {
+            key: secret.node_id(),
+            failed: unsynced.and_then(|refused| refused.unsynced()),
+        }
+    }
 }
 
 impl Inspected {
     /// The key, whichever way it came.
-    pub fn key(self) -> NodeId {
+    pub fn key(&self) -> NodeId {
         match self {
-            Self::Found(key) | Self::Made { key, .. } => key,
+            Self::Found(key) | Self::Made(Made { key, .. }) => *key,
+        }
+    }
+
+    /// The key made, where this read made one.
+    pub fn made(&self) -> Option<&Made> {
+        match self {
+            Self::Found(_) => None,
+            Self::Made(made) => Some(made),
         }
     }
 }
@@ -1080,7 +1156,7 @@ enum Found {
     Mine(Methods),
     /// Nothing.
     Absent,
-    /// A key that is not this run's, read whole: another writer's, as a first `serve` mints with no
+    /// A key that is not this run's, read whole: another writer's, as `join` writes one with no
     /// `home.lock`.
     Theirs,
     /// A file that cannot be read, with the read's error, or this run's key under no lock this build knows.
@@ -1097,10 +1173,10 @@ impl<'lock> Drawn<'lock> {
         }
     }
 
-    /// What `file` holds now. `home.lock` keeps out every swoosh writer that takes it, but a first `serve`,
-    /// `invite` or `join` mints a plain key with none, so a file there may be another's. A header is a claim
-    /// anyone who can write the file can set, but it cannot claim the key this run just drew, so only a match
-    /// counts as this run's. A file that cannot be read is neither.
+    /// What `file` holds now. `home.lock` keeps out every swoosh writer that takes it, but a `join`, bare or given
+    /// a key, writes a plain key with none, so a file there may be another's. A header is a claim anyone who can
+    /// write the file can set, but it cannot claim the key this run just drew, so only a match counts as this
+    /// run's. A file that cannot be read is neither.
     fn found(&self, file: &KeyFile) -> Found {
         match file.load() {
             Ok(None) => Found::Absent,
@@ -1417,18 +1493,6 @@ fn mint(home: &Home, file: &KeyFile, _may: MayMake<'_>) -> eyre::Result<Minted> 
         Ok(source) => cannot(&source),
         Err(error) => eyre::Report::new(error),
     })
-}
-
-/// [`mint`] for a caller that does not ask for leave yet, where a key that was not synced is an error: these
-/// callers have no line to say it beside.
-fn mint_ungated(home: &Home, file: &KeyFile) -> eyre::Result<Minted> {
-    match mint(home, file, MayMake::ungated())? {
-        Minted::Made {
-            unsynced: Some(refused),
-            ..
-        } => Err(refused.into()),
-        minted => Ok(minted),
-    }
 }
 
 /// Make `<home>/machine/`, owner-only like the home above it, and mark it for system backups to leave out,

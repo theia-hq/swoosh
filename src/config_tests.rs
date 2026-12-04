@@ -321,3 +321,75 @@ fn every_home_file_is_written_by_the_one_routine() {
         "a file is written outside the one write routine: {found:?}"
     );
 }
+
+/// What makes this machine's first key, or asks for one to be made: the leave each make takes, and the calls that
+/// take it for a verb.
+const KEY_MAKERS: [&str; 6] = [
+    "MayMake::read(",
+    "MayMake::ungated(",
+    "find_or_make(",
+    "find_or_make_held(",
+    "identity::inspect(",
+    "Identity::Persisted",
+];
+
+/// How many uses of a [`KEY_MAKERS`] each file holds, with where the key made there is said, or why it is not.
+const KEYS_MADE: &[(&str, usize)] = &[
+    // `resolve_with`'s intent and its leave; `inspect`, for bare `join`; `find_or_make`'s call and the leave it
+    // comes to: their callers say it. And the leave of each of `lock`'s three makes, which say their own lines.
+    ("identity.rs", 8),
+    // `serve`'s identity, twice: `main.rs` says it.
+    ("reaching.rs", 1),
+    ("bin/swoosh/commands/serve.rs", 1),
+    // A mint and its finish, through one call: not said yet.
+    ("root.rs", 1),
+    // Handed to the command, which says it.
+    ("root/restore.rs", 1),
+    // Bare `join` prints the key itself.
+    ("bin/swoosh/commands/join.rs", 1),
+    // `key` and `share` say it.
+    ("bin/swoosh/commands/key.rs", 1),
+    ("bin/swoosh/commands/service_state.rs", 1),
+];
+
+/// Every place that makes this machine's key is named above with where it is said. Red when a new one is not.
+#[test]
+fn every_key_made_is_named() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    sources(&root, &mut files);
+    let mut found = Vec::new();
+    for path in files {
+        let name = path
+            .strip_prefix(&root)
+            .expect("under src")
+            .to_string_lossy()
+            .into_owned();
+        if name.ends_with("_tests.rs") || name == "testkit.rs" {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).expect("read a source");
+        let text = text
+            .find("#[cfg(test)]\nmod ")
+            .map_or(text.as_str(), |at| &text[..at]);
+        let uses: usize = text
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .map(|line| line.replace("Identity::PersistedIfPresent", ""))
+            .map(|line| {
+                KEY_MAKERS
+                    .iter()
+                    .filter(|maker| line.contains(**maker) && !line.contains("fn "))
+                    .count()
+            })
+            .sum();
+        let named = KEYS_MADE
+            .iter()
+            .find(|(file, _)| *file == name)
+            .map_or(0, |(_, count)| *count);
+        if uses != named {
+            found.push(format!("{name}: {uses} (named {named})"));
+        }
+    }
+    assert!(found.is_empty(), "a key is made unnamed: {found:?}");
+}

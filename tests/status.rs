@@ -255,7 +255,7 @@ fn status_report_is_on_stdout_and_its_notices_on_stderr() {
     let (stdout, stderr) = (text(&out.stdout), text(&out.stderr));
     assert!(stdout.starts_with("this machine "), "{stdout}");
     assert!(
-        stdout.contains("to join yours, paste its invite into: swoosh join"),
+        stdout.ends_with("run this on it:\n  swoosh join\n"),
         "{stdout}"
     );
     assert!(stderr.is_empty(), "{stderr}");

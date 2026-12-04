@@ -72,7 +72,7 @@ impl MayMake<'static> {
         }
     }
 
-    /// Leave with no read, for a caller that does not ask yet.
+    /// Leave with no read, for bare `join` (`inspect`), which does not ask yet.
     pub(super) const fn ungated() -> Self {
         Self(PhantomData)
     }

@@ -4,11 +4,12 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use clap::Parser as _;
-use keystore::Method;
+use keystore::{Method, Passphrase};
 use swoosh::config;
 use swoosh::home::{Home, HomeWrite};
-use swoosh::identity::Inspected;
+use swoosh::identity::{Identity, Made};
 use swoosh::key_file::KeyFile;
+use swoosh::passphrase::{Asked, Choice, Prompt};
 use swoosh::testkit::{Counting, TestNode, TestRoot, stored_key, touch_id};
 use swoosh::touch::TouchHere;
 
@@ -33,6 +34,37 @@ impl std::io::Write for Closed {
 }
 
 impl crate::screen::Paint for Closed {}
+
+/// A prompt that answers as `.1` does, in whose home `.0` a pin arrives once it says what is made, which is after
+/// the check made before anything is asked.
+struct Pinned(Home, Counting);
+
+impl Prompt for Pinned {
+    fn terminal(&self) -> bool {
+        true
+    }
+
+    fn unlock(&mut self, asked: Asked<'_>) -> eyre::Result<Passphrase> {
+        self.1.unlock(asked)
+    }
+
+    fn choose(&mut self, asked: Asked<'_>) -> eyre::Result<Choice> {
+        self.1.choose(asked)
+    }
+
+    fn say(&mut self, line: &str) {
+        self.1.say(line);
+    }
+
+    fn warn(&mut self, line: &str) {
+        put(&self.0, Holds::Pin);
+        self.1.warn(line);
+    }
+
+    fn touch_here(&self) -> TouchHere {
+        self.1.touch_here()
+    }
+}
 
 /// What a keyless home holds.
 #[derive(Debug, Clone, Copy)]
@@ -100,8 +132,9 @@ const TORN: &str = "this machine's records disagree (root.key is not a root key)
 
 /// A home with no key makes one only where its records name no live root: `key` and `lock`, bare or not, refuse
 /// any other with the steps `status` prints, before anything is asked, and write nothing. A root whose making did not
-/// finish stops `key` alone. Where a key is made, `key` prints it though nobody reads stderr, and `status` sends
-/// nobody to `leave`, which refuses there. The lines that say one was made name a lock that can be put on it there.
+/// finish stops `key`, `serve` and `share` alone. Where a key is made, `key` prints it though nobody reads
+/// stderr, and `status` sends nobody to `leave`, which refuses there. A pin that arrives while `lock` waits at
+/// its prompt stops it the same way. The lines that say one was made name a lock that can be put on it there.
 /// Red when a key is made under an old standing, or a home with none is left with no way to one.
 #[tokio::test]
 async fn a_first_key_is_made_only_where_no_live_root_is_named() {
@@ -182,6 +215,10 @@ async fn a_first_key_is_made_only_where_no_live_root_is_named() {
         let out = String::from_utf8(out).unwrap();
         match (key_says, shown) {
             (Some(says), Err(error)) => {
+                // `serve` and `share` take theirs here.
+                let resolved = swoosh::identity::resolve(Identity::Persisted, &home).await;
+                let refused = resolved.err().map(|error| format!("{error:#}"));
+                assert_eq!(refused.as_deref(), Some(says), "{shape:?}");
                 assert_eq!(format!("{error:#}"), says, "{shape:?}");
                 assert_eq!((out.as_str(), bytes(home.dir())), ("", before), "{shape:?}");
                 assert_eq!(
@@ -200,9 +237,32 @@ async fn a_first_key_is_made_only_where_no_live_root_is_named() {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    for (method, beside, says) in [
+        (Method::Passphrase, None, RESTORED),
+        (Method::TouchId, None, RESTORED),
+        (Method::TouchId, Some(Root), RESTORED_KEEPER),
+    ] {
+        let dir = std::env::temp_dir().join(format!("swoosh-key-{}-pinned", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        config::create_store_dir(&dir).unwrap();
+        let home = Home::resolve(Some(dir.clone())).unwrap();
+        if let Some(holds) = beside {
+            put(&home, holds);
+        }
+        let counting = Counting::new(["correct horse battery staple"]);
+        let mut prompt = Pinned(home.clone(), counting.at_this_mac(keystore::Health::Live));
+        let refused = swoosh::identity::lock(&home, method, false, &mut prompt)
+            .await
+            .unwrap_err();
+        assert_eq!(format!("{refused:#}"), says, "{method:?} {beside:?}");
+        assert!(prompt.1.touches().is_empty(), "{method:?} {beside:?}");
+        assert!(!home.key().exists(), "{method:?} {beside:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     // The lines for a made key: the step is one that works where `key` ran, and a failure after the write is
     // said before the verb's own screen.
-    let made = Inspected::Made {
+    let made = Made {
         key: TestNode::seeded(OWN).node_id(),
         failed: Some("synced nothing".to_owned()),
     };
@@ -218,7 +278,7 @@ async fn a_first_key_is_made_only_where_no_live_root_is_named() {
         ),
     ] {
         let mut err = Vec::new();
-        super::made(&made, here, &mut err);
+        super::made(Some(&made), here, &mut err);
         assert_eq!(
             String::from_utf8(err).unwrap(),
             format!(

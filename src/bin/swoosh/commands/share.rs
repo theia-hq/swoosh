@@ -45,6 +45,8 @@ use swoosh::serve::{Scheme, ServedTarget};
 use tightbeam::identity::AsVerifyKey as _;
 
 use super::service_state::{ShareBasis, ShareTarget};
+use crate::commands::key;
+use crate::screen::Paint;
 
 /// Make a link to a service for a person, a device, a key, or anyone
 #[derive(Debug, Args)]
@@ -314,7 +316,7 @@ impl ShareCmd {
         home: &Home,
         stdin: impl Read,
         out: &mut impl Write,
-        err: &mut impl Write,
+        err: &mut impl Paint,
     ) -> eyre::Result<()> {
         let source = match self.what {
             Shared::Service(service) => {
@@ -377,7 +379,7 @@ impl Issue {
         home: &Home,
         save: Option<&Path>,
         out: &mut impl Write,
-        err: &mut impl Write,
+        err: &mut impl Paint,
     ) -> eyre::Result<()> {
         let service = &self.service;
         let serves = &self.target.target;
@@ -403,7 +405,7 @@ impl Issue {
         // A `--save` file is made before a row is written, so a directory that takes no new file refuses
         // with no row.
         let save = save.map(NewFile::make).transpose()?;
-        let link = self.sign(home, &bound, issuer).await?;
+        let link = self.sign(home, &bound, issuer, err).await?;
         let delivered = Delivered::new(&link, save)?;
         let until = Until::from_now(self.lifetime.duration(), Some(&self.lifetime));
         // A one-use link says so in the grant's own line, so its end prints once.
@@ -547,8 +549,18 @@ impl Issue {
 
     /// Sign the link under this machine's key (made here on first use) and record its row under
     /// `home.lock`, so the link is on disk before it prints and this machine's gate admits it.
-    async fn sign(&self, home: &Home, bound: &Bound, issuer: Option<NodeId>) -> eyre::Result<Link> {
-        let secret = self.target.secret(home, issuer).await?;
+    async fn sign(
+        &self,
+        home: &Home,
+        bound: &Bound,
+        issuer: Option<NodeId>,
+        err: &mut impl Paint,
+    ) -> eyre::Result<Link> {
+        let resolved = self.target.secret(home).await?;
+        // At once, so a share that then refuses has said it.
+        key::made(resolved.made.as_ref(), key::lock_here(), err);
+        let secret = resolved.secret;
+        ShareTarget::signs_as(&secret, issuer)?;
         // A slip bound to this machine's own key would let a copy of that key vouch for any device it
         // likes, so the root of a person is never this machine.
         if let Bind::Fleet(root) = bound.bind

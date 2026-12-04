@@ -127,6 +127,23 @@ async fn share(home: &Home, args: &[&str]) -> Ran {
     share_with(home, args, b"").await
 }
 
+/// What a run that made this machine's key says first.
+fn made_lines() -> String {
+    let made = swoosh::identity::Made {
+        key: TestNode::seeded(OWN).node_id(),
+        failed: None,
+    };
+    let mut err = Vec::new();
+    crate::commands::key::made(Some(&made), crate::commands::key::lock_here(), &mut err);
+    String::from_utf8(err).unwrap()
+}
+
+/// The key `target` signs with in `home`, checked as `share` checks it.
+async fn signed(target: &ShareTarget, home: &Home, issuer: Option<NodeId>) -> eyre::Result<()> {
+    let secret = target.secret(home).await?.secret;
+    ShareTarget::signs_as(&secret, issuer)
+}
+
 async fn rows(home: &Home) -> Vec<GrantRecord> {
     Grants::at(home.links()).load().await.unwrap()
 }
@@ -1267,7 +1284,14 @@ async fn absent_defaults_explicit_empty_and_first_use_remain_distinct() {
         "saved services do not list that service"
     );
     let key = TestNode::seeded(BOB_LAPTOP).node_id().to_string();
-    let link = share(&home, &["ping", &key]).await.link();
+    let ran = share(&home, &["ping", &key]).await;
+    let link = ran.link();
+    assert_eq!(
+        ran.out.trim().lines().count(),
+        1,
+        "stdout is the link alone"
+    );
+    assert!(ran.err.starts_with(&made_lines()), "{}", ran.err);
     assert!(
         home.key().exists(),
         "valid next-start first use still provisions"
@@ -1386,7 +1410,7 @@ async fn later_pid_key_and_home_changes_cannot_replace_the_selected_live_basis()
     let issuer = target.issuer(&home).await.unwrap();
     let foreign = scratch("other-home").await;
     std::fs::remove_file(foreign.key()).unwrap();
-    assert!(target.secret(&foreign, issuer).await.is_err());
+    assert!(signed(&target, &foreign, issuer).await.is_err());
     assert!(!foreign.key().exists());
     std::fs::write(home.serve_lock(), format!("{other}\n")).unwrap();
     assert!(
@@ -1411,7 +1435,7 @@ async fn later_pid_key_and_home_changes_cannot_replace_the_selected_live_basis()
     swoosh::identity::write(&TestNode::seeded(BOB_LAPTOP).seed(), &home)
         .await
         .unwrap();
-    assert!(target.secret(&home, issuer).await.is_err());
+    assert!(signed(&target, &home, issuer).await.is_err());
     let guard = HomeWrite::take(&home).await.unwrap();
     assert!(
         target
@@ -1441,7 +1465,8 @@ async fn next_final_identity_missing_or_changed_has_no_running_node_claim() {
         .unwrap();
     let issuer = target.issuer(&home).await.unwrap();
     assert!(issuer.is_none());
-    let secret = target.secret(&home, issuer).await.unwrap();
+    let secret = target.secret(&home).await.unwrap().secret;
+    ShareTarget::signs_as(&secret, issuer).unwrap();
     let guard = HomeWrite::take(&home).await.unwrap();
     target.recheck(&guard, &home, secret.node_id()).unwrap();
     std::fs::remove_file(home.key()).unwrap();
@@ -1475,9 +1500,16 @@ async fn valid_first_use_may_leave_its_key_when_append_later_fails() {
     std::fs::create_dir(home.links()).unwrap();
     let ran = share(&home, &["demo", "anyone"]).await;
     assert!(ran.result.is_err());
-    assert!(ran.out.is_empty() && ran.err.is_empty());
+    assert!(ran.out.is_empty());
+    assert_eq!(ran.err, made_lines(), "said, and nothing else");
     assert!(swoosh::identity::load(&home).await.unwrap().is_some());
     assert!(home.links().is_dir());
+
+    // The share that follows finds that key, and says nothing of it.
+    std::fs::remove_dir(home.links()).unwrap();
+    let ran = share(&home, &["demo", "anyone"]).await;
+    ran.made();
+    assert!(!ran.err.contains("Made this machine's key"), "{}", ran.err);
 }
 
 /// `share` folds a name in `serve.toml` as `serve` does, so `Web=sshd:` is the shell `serve` binds as `web`.

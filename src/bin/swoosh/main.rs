@@ -1100,7 +1100,14 @@ async fn run() -> eyre::Result<()> {
     // writing nothing. Resolve it before binding, since the secret is what the transport is bound under.
     // A serving node took `serve.lock` with its claim, before its key is read, so a key replacement can
     // never replace the key it is serving as.
-    let secret = swoosh::identity::resolve(identity, &home).await?;
+    let resolved = swoosh::identity::resolve(identity, &home).await?;
+    // At once, so a `serve` whose bind then fails has said it.
+    commands::key::made(
+        resolved.made.as_ref(),
+        commands::key::lock_here(),
+        &mut std::io::stderr(),
+    );
+    let secret = resolved.secret;
 
     // The one and only place a concrete transport is named. Everything downstream speaks `bifrost`. The
     // reach-family flags travel on the verb itself, so the bind mode and the dial hints are read off the

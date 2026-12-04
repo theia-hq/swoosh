@@ -1308,6 +1308,39 @@ async fn a_root_act_with_no_terminal_refuses_before_the_prompt() {
     assert_eq!(prompt.0.events(), 0);
 }
 
+/// A mint or a finish refused for want of a terminal makes no key; one that is answered makes this machine's, and
+/// signs this machine's row for it. Red when the key is made ahead of the prompt.
+#[tokio::test]
+async fn a_refused_mint_or_finish_makes_no_key() {
+    for half_made in [false, true] {
+        let home = home("refused-mint");
+        std::fs::remove_dir_all(home.machine()).unwrap();
+        if half_made {
+            private(&home.root_key(), &sealed(ROOT));
+        }
+        let mut prompt = NoTerminal(Counting::new([PASS]));
+        let refused = Root::mint_to(&home, &mut prompt, &mut io::sink()).await;
+        assert!(refused.is_err(), "{half_made}");
+        assert!(!home.machine().exists(), "{half_made}");
+
+        let minted = Root::mint_to(&home, &mut Counting::new([PASS]), &mut io::sink()).await;
+        let Ok(Minted::Made(root)) = minted else {
+            panic!("{half_made}: {minted:?}");
+        };
+        let made = crate::testkit::stored_key(&crate::key_file::KeyFile::machine(&home));
+        let made = made.verify_key().unwrap();
+        assert_eq!(
+            root.rows().iter().map(|row| row.node).collect::<Vec<_>>(),
+            [made]
+        );
+        // What an act's own lines and checks read as this machine's.
+        assert!(matches!(
+            root.records().check_add(made, &name("again")),
+            Err(RootError::OwnKey { .. })
+        ));
+    }
+}
+
 #[tokio::test]
 async fn the_first_invite_under_this_machines_name_moves_this_machine() {
     let home = home("mint-clash");
@@ -2469,84 +2502,85 @@ async fn a_key_the_list_named_meanwhile_is_never_added_under_another_name() {
     );
 }
 
-/// A prompt that, while a mint or its finish waits at it, joins this home to the root seeded `OTHER`, as a
-/// `join` run beside it would, then answers.
-struct JoiningPrompt {
-    home: Home,
+/// What lands in a home while a mint or its finish waits at its prompt.
+#[derive(Debug, Clone, Copy)]
+enum Lands {
+    /// A join to the root seeded `OTHER`, as a `join` run beside it would make.
+    Join,
+    /// A key in place of this machine's.
+    OtherKey,
+    /// This machine's first key.
+    FirstKey,
 }
 
-impl JoiningPrompt {
-    fn join(&self) -> eyre::Result<Passphrase> {
-        let standing = TestRoot::seeded(OTHER).standing(key(OWN)).unwrap();
-        crate::joining::join(
-            &crate::home::HomeWrite::wait(&self.home).unwrap(),
-            &self.home,
-            crate::joining::Join {
-                root: TestRoot::seeded(OTHER).node_id(),
-                standing: &standing,
-                from: TestNode::seeded(LAPTOP).node_id(),
-                name: &"own".parse().unwrap(),
-                pin_changes: true,
-            },
-        )
-        .unwrap();
-        crate::passphrase::passphrase(Zeroizing::new(PASS.to_owned()))
+impl Lands {
+    fn in_home(self, home: &Home) {
+        if let Self::Join = self {
+            let standing = TestRoot::seeded(OTHER).standing(key(OWN)).unwrap();
+            return crate::joining::join(
+                &crate::home::HomeWrite::wait(home).unwrap(),
+                home,
+                crate::joining::Join {
+                    root: TestRoot::seeded(OTHER).node_id(),
+                    standing: &standing,
+                    from: TestNode::seeded(LAPTOP).node_id(),
+                    name: &"own".parse().unwrap(),
+                    pin_changes: true,
+                },
+            )
+            .map(drop)
+            .unwrap();
+        }
+        let _ = std::fs::remove_file(home.key());
+        let mut seed = TestNode::seeded(LAPTOP).seed();
+        KeyFile::new(home.key())
+            .write(&keystore::Secret::take(&mut seed), Protection::Plain)
+            .unwrap();
     }
 }
 
-impl Prompt for JoiningPrompt {
-    fn terminal(&self) -> bool {
-        true
-    }
-
-    fn unlock(&mut self, _asked: Asked<'_>) -> eyre::Result<Passphrase> {
-        self.join()
-    }
-
-    fn choose(&mut self, _asked: Asked<'_>) -> eyre::Result<Choice> {
-        self.join().map(Choice::Chosen)
-    }
-
-    fn say(&mut self, _line: &str) {}
-}
-
+/// A join, or a key that is not the one read before the prompt, that lands while a mint or its finish waits at it
+/// stops the act, with nothing made or signed. Red when the standing or the key under the lock is not compared.
 #[tokio::test]
-async fn a_join_during_a_mints_prompt_stops_the_mint() {
-    let home = home("mint-joined");
-    let mut prompt = JoiningPrompt { home: home.clone() };
-    let error = Root::mint_to(&home, &mut prompt, &mut io::sink())
-        .await
-        .map(|_| ())
-        .unwrap_err();
-    assert!(matches!(error, RootError::StandingChanged), "{error:?}");
-    assert_eq!(
-        error.to_string(),
-        "this machine's records changed while this ran: run it again."
-    );
-    assert_eq!(
-        config::load_signet(&home).await.unwrap(),
-        Some(TestRoot::seeded(OTHER).node_id()),
-        "the root it joined is still the one it trusts"
-    );
-    assert!(!home.root_key().exists(), "no root was made");
-}
-
-#[tokio::test]
-async fn a_join_during_a_finishs_prompt_stops_the_finish() {
-    let home = home("finish-joined");
-    STOP.set(Some(Seam::Keyed));
-    let stopped = Root::mint_to(&home, &mut Counting::new([PASS]), &mut io::sink()).await;
-    STOP.set(None);
-    assert!(stopped.is_err());
-
-    let mut prompt = JoiningPrompt { home: home.clone() };
-    let finished = Root::mint_to(&home, &mut prompt, &mut io::sink()).await;
-    assert!(finished.is_err(), "the finish stops");
-    assert_eq!(
-        config::load_signet(&home).await.unwrap(),
-        Some(TestRoot::seeded(OTHER).node_id()),
-        "the root it joined is still the one it trusts"
-    );
+async fn a_change_during_a_mints_or_finishs_prompt_stops_it() {
+    for half_made in [false, true] {
+        for lands in [Lands::Join, Lands::OtherKey, Lands::FirstKey] {
+            let home = home("mint-changed");
+            if half_made {
+                private(&home.root_key(), &sealed(ROOT));
+            }
+            if let Lands::FirstKey = lands {
+                std::fs::remove_file(home.key()).unwrap();
+            }
+            let mut prompt = Then(|| lands.in_home(&home), Counting::new([PASS]));
+            let error = Root::mint_to(&home, &mut prompt, &mut io::sink())
+                .await
+                .map(|_| ())
+                .unwrap_err();
+            if half_made && matches!(lands, Lands::Join) {
+                // Its root beside another root's pin: the records disagree.
+                assert!(matches!(error, RootError::Standing(_)), "{error:?}");
+            } else {
+                assert!(matches!(error, RootError::StandingChanged), "{error:?}");
+                assert_eq!(
+                    error.to_string(),
+                    "this machine's records changed while this ran: run it again."
+                );
+            }
+            assert_eq!(
+                home.root_key().exists(),
+                half_made,
+                "no root was made: {lands:?}"
+            );
+            assert!(!home.devices().exists(), "{half_made} {lands:?}");
+            let pinned = matches!(lands, Lands::Join).then(|| TestRoot::seeded(OTHER).node_id());
+            assert_eq!(
+                config::load_signet(&home).await.unwrap(),
+                pinned,
+                "the root it joined, or none, is the one it trusts"
+            );
+        }
+    }
 }
 
 #[tokio::test]
@@ -2595,7 +2629,7 @@ async fn a_restore_on_a_device_killed_after_its_key_holds_the_copys_list() {
     );
 
     STOP.set(Some(Seam::Keyed));
-    let killed = super::restore(&home, &dir, &mut Counting::new([PASS])).await;
+    let killed = super::restore(&home, &dir, &mut Counting::new([PASS]), &mut None).await;
     STOP.set(None);
     assert!(killed.is_err(), "stopped at the seam");
     let pin = TestRoot::seeded(ROOT).verify_key();
@@ -2603,7 +2637,7 @@ async fn a_restore_on_a_device_killed_after_its_key_holds_the_copys_list() {
     assert_eq!(held_now.epoch(), Epoch(3), "the copy's list landed first");
     assert!(matches!(standing(&home).await, Standing::HoldsRoot { .. }));
 
-    let again = super::restore(&home, &dir, &mut Counting::new([PASS])).await;
+    let again = super::restore(&home, &dir, &mut Counting::new([PASS]), &mut None).await;
     assert!(
         matches!(again, Err(super::RestoreError::AlreadyHere)),
         "{again:?}"
@@ -2626,7 +2660,7 @@ async fn a_restore_on_a_device_killed_after_its_key_holds_the_copys_list() {
     );
 }
 
-/// A prompt that runs `.0` when it is asked to unlock, then answers as `.1` does.
+/// A prompt that runs `.0` when it is asked for a passphrase, then answers as `.1` does.
 struct Then<F: FnMut()>(F, Counting);
 
 impl<F: FnMut()> Prompt for Then<F> {
@@ -2640,6 +2674,7 @@ impl<F: FnMut()> Prompt for Then<F> {
     }
 
     fn choose(&mut self, asked: Asked<'_>) -> eyre::Result<Choice> {
+        (self.0)();
         self.1.choose(asked)
     }
 
@@ -2668,6 +2703,7 @@ async fn restore_refuses_bytes_that_do_not_open_after_they_were_staged() {
             ROOT,
             &records(1, vec![own_row()], Vec::new(), Vec::new()),
         );
+        std::fs::remove_file(home.key()).unwrap();
         let key_file = dir.join("root.key");
         // A as restore reads it, B for the key store's read, and A again for the prompt's re-read.
         std::fs::write(&key_file, &served).unwrap();
@@ -2677,8 +2713,10 @@ async fn restore_refuses_bytes_that_do_not_open_after_they_were_staged() {
             || std::fs::write(&key_file, &served).unwrap(),
             Counting::new([PASS]),
         );
-        let refused = super::restore(&home, &dir, &mut prompt).await;
+        let mut made = None;
+        let refused = super::restore(&home, &dir, &mut prompt, &mut made).await;
         BETWEEN_READS.set(None);
+        assert!(made.is_some(), "{tag}: the key it made is handed back");
         assert!(
             matches!(&refused, Err(super::RestoreError::Changed { dir: changed }) if *changed == dir),
             "{tag}: {refused:?}"
@@ -2719,7 +2757,7 @@ async fn a_restore_whose_re_cut_meets_a_moved_list_carries_it_and_offers_the_cut
         [(TestNode::seeded(LAPTOP).node_id(), device.clone())],
     );
 
-    let restored = super::restore(&home, &dir, &mut Counting::new([PASS]))
+    let restored = super::restore(&home, &dir, &mut Counting::new([PASS]), &mut None)
         .await
         .unwrap();
     // Another copy of the root cut past the fleet's list, listing this machine and me/nas.
@@ -2805,7 +2843,7 @@ async fn a_killed_restore_finished_by_the_next_act_serves_none_the_copy_revoked(
     let _ = std::fs::remove_dir_all(&dir);
     copy(&dir, ROOT, &revoking_the_laptop());
     STOP.set(Some(Seam::Keyed));
-    let killed = super::restore(&home, &dir, &mut Counting::new([PASS])).await;
+    let killed = super::restore(&home, &dir, &mut Counting::new([PASS]), &mut None).await;
     STOP.set(None);
     assert!(killed.is_err(), "stopped at the seam");
 
@@ -3021,7 +3059,7 @@ async fn a_half_made_root_is_retired_as_a_made_one() {
         &records(1, vec![own_row()], Vec::new(), Vec::new()),
     );
     STOP.set(Some(Seam::Keyed));
-    let stopped = super::restore(&restored, &dir, &mut Counting::new([PASS])).await;
+    let stopped = super::restore(&restored, &dir, &mut Counting::new([PASS]), &mut None).await;
     STOP.set(None);
     assert!(stopped.is_err());
     assert!(restored.devices().exists());

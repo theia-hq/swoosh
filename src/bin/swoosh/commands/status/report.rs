@@ -44,11 +44,12 @@ pub(crate) const COLUMN: usize = 17;
 /// What a machine that is no device of a root is, beside `this machine`.
 const NOT_A_DEVICE: &str = "not one of your devices yet";
 
-/// The ways forward a machine that is no device of a root prints, last.
-const NOT_A_DEVICE_STEPS: [&str; 2] = [
-    "to join yours, paste its invite into: swoosh join",
-    "to make your root on this machine: swoosh invite <name> <key>",
-];
+/// The one step a machine that is no device of a root prints, last, over [`JOIN`]. True whether this machine or
+/// another is the one to add.
+const NOT_A_DEVICE_STEP: &str = "To make a machine one of your devices, run this on it:";
+
+/// The step's command.
+const JOIN: &str = "swoosh join";
 
 /// Print the report. Writes nothing to the home.
 pub(crate) async fn run(home: &Home) -> eyre::Result<()> {
@@ -307,8 +308,10 @@ impl Report {
     /// A machine that is no device of a root: says so beside `this machine`, and its ways forward last.
     fn not_a_device(&mut self) {
         self.standing = Some(NOT_A_DEVICE.to_owned());
-        self.nags
-            .push(Nag::said(NOT_A_DEVICE_STEPS.map(Said::line)));
+        self.nags.push(Nag::said([
+            Said::line(NOT_A_DEVICE_STEP),
+            Said::command(JOIN),
+        ]));
     }
 
     /// The root's line, this machine's line, the devices, and the lines about renewing, on a device of a

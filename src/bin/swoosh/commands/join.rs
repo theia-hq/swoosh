@@ -307,7 +307,7 @@ impl JoinCmd {
             // it on the root's machine still joins it next time.
             let key = match swoosh::identity::inspect(home)? {
                 swoosh::identity::Inspected::Found(key) => key,
-                swoosh::identity::Inspected::Made { key, .. } => {
+                swoosh::identity::Inspected::Made(swoosh::identity::Made { key, .. }) => {
                     made = Some(key);
                     key
                 }

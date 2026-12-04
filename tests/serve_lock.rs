@@ -214,3 +214,39 @@ fn join_refuses_while_an_admitting_serve_runs() {
         assert!(!scratch.home.join(file).exists(), "{file} is not written");
     }
 }
+
+/// A `serve` on an empty home says on stderr that it made the key before it goes on to fail, under `--quiet` too, and
+/// the next one, which finds the key, does not say it again. Red when it is said only by a serve that succeeds, or on
+/// stdout.
+#[test]
+fn a_failed_serve_still_says_it_made_the_key() {
+    let scratch = Scratch::new("serve-made");
+    let run = scratch.run("run");
+    let revoked = TestRoot::seeded(0x31);
+    swoosh::revoked::add(
+        &swoosh::testkit::lock(),
+        &swoosh::home::Home::resolve(Some(scratch.home.clone())).unwrap(),
+        [nauthy::Revocation::Key(revoked.verify_key())],
+    )
+    .unwrap();
+    // Refused once the key is resolved, as a bind that fails is.
+    let root = format!("root:{}", revoked.node_id());
+    let args = ["serve", "--local", "--quiet", "--admit", &root, "ping"];
+    let refusal = format!("error: {root} was revoked on this machine; recovery is a new root.\n");
+    let key = scratch.home.join("machine").join("key");
+    assert!(!key.exists());
+
+    let first = swoosh(&scratch.home, &run, &args);
+    let said = String::from_utf8(first.stderr).unwrap();
+    assert_eq!(first.status.code(), Some(1), "{said}");
+    assert!(first.stdout.is_empty());
+    assert!(
+        said.starts_with("Made this machine's key, with no lock.\nTo lock it with "),
+        "{said}"
+    );
+    assert!(said.ends_with(&format!("\n\n{refusal}")), "{said}");
+    assert!(key.exists());
+
+    let second = swoosh(&scratch.home, &run, &args);
+    assert_eq!(String::from_utf8(second.stderr).unwrap(), refusal);
+}

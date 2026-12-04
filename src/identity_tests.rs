@@ -250,6 +250,8 @@ async fn an_outward_dial_never_creates_the_key_under_an_explicit_home() {
     let dialed = super::resolve(super::Identity::PersistedIfPresent, &home)
         .await
         .expect("an outward dial resolves against a home with no key");
+    assert_eq!(dialed.made, None, "and it says it made none");
+    let dialed = dialed.secret;
     assert!(
         !path.exists(),
         "an outward dial must write nothing, whatever home it was pointed at"
@@ -258,6 +260,13 @@ async fn an_outward_dial_never_creates_the_key_under_an_explicit_home() {
     let served = super::resolve(super::Identity::Persisted, &home)
         .await
         .expect("a serving verb provisions the key");
+    let made = served.made.expect("it says it made the key");
+    let served = served.secret;
+    assert_eq!(made.key, served.node_id());
+    let again = super::resolve(super::Identity::Persisted, &home)
+        .await
+        .expect("a serving verb finds the key");
+    assert_eq!(again.made, None, "made once, said once");
     assert!(path.exists(), "only a persisting intent writes the key");
     assert_ne!(
         dialed.node_id(),
@@ -267,7 +276,8 @@ async fn an_outward_dial_never_creates_the_key_under_an_explicit_home() {
 
     let reached = super::resolve(super::Identity::PersistedIfPresent, &home)
         .await
-        .expect("an outward dial resolves against a provisioned home");
+        .expect("an outward dial resolves against a provisioned home")
+        .secret;
     assert_eq!(
         reached.node_id(),
         served.node_id(),
@@ -313,7 +323,9 @@ async fn a_sealed_key_opens_under_its_passphrase() {
     ] {
         let secret =
             super::resolve_with(intent, &home, &mut Scripted::new(["correct horse battery"]))
-                .expect("the passphrase opens it");
+                .await
+                .expect("the passphrase opens it")
+                .secret;
         assert_eq!(secret.node_id(), node, "{intent:?} binds the sealed key");
     }
 
@@ -333,7 +345,7 @@ async fn a_wrong_passphrase_is_never_a_new_identity() {
         super::Identity::PersistedIfPresent,
     ] {
         let mut wrong = Scripted::new(["battery staple", "battery staple", "battery staple"]);
-        let refused = super::resolve_with(intent, &home, &mut wrong);
+        let refused = super::resolve_with(intent, &home, &mut wrong).await;
         let Err(error) = refused else {
             panic!("a wrong passphrase refuses");
         };
@@ -378,9 +390,9 @@ async fn inspecting_a_sealed_key_asks_for_nothing() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Of `key`s racing for one empty home one makes the key and says so; the rest find it and hand back the key on
-/// disk, and so does a write that another's key landed ahead of. A make whose directory was not synced after the
-/// key was in place is still made. Red when a loser fails, when two say they made it, or when an unsynced make
+/// Of `key`s, `serve`s and `share`s racing for one empty home one makes the key and says so; the rest find it and
+/// hand back the key on disk, and so does a write that another's key landed ahead of. A make whose directory was
+/// not synced after the key was in place is still made. Red when a loser fails, when two say they made it, or when an unsynced make
 /// reads as none.
 #[test]
 fn two_makers_at_once_leave_one_key() {
@@ -390,7 +402,7 @@ fn two_makers_at_once_leave_one_key() {
         std::sync::Arc::new(home),
     );
     let makers: Vec<_> = (0..8)
-        .map(|_| {
+        .map(|at| {
             let (barrier, home) = (barrier.clone(), home.clone());
             std::thread::spawn(move || {
                 let runtime = tokio::runtime::Builder::new_current_thread()
@@ -398,9 +410,23 @@ fn two_makers_at_once_leave_one_key() {
                     .build()
                     .expect("a runtime");
                 barrier.wait();
-                runtime
-                    .block_on(super::find_or_make(&home, super::HalfMadeRoot::Refused))
-                    .expect("made or found")
+                runtime.block_on(async {
+                    if at % 2 == 0 {
+                        return super::find_or_make(&home, super::HalfMadeRoot::Refused)
+                            .await
+                            .expect("made or found");
+                    }
+                    let mut prompt = Scripted::new([]);
+                    let resolved =
+                        super::resolve_with(super::Identity::Persisted, &home, &mut prompt)
+                            .await
+                            .expect("made or found");
+                    let key = resolved.secret.node_id();
+                    resolved.made.map_or(super::Inspected::Found(key), |made| {
+                        assert_eq!(made.key, key);
+                        super::Inspected::Made(made)
+                    })
+                })
             })
         })
         .collect();
@@ -410,16 +436,13 @@ fn two_makers_at_once_leave_one_key() {
         .collect();
     let file = crate::key_file::KeyFile::machine(&home);
     let on_disk = crate::testkit::stored_key(&file);
-    let made = read
-        .iter()
-        .filter(|read| matches!(read, super::Inspected::Made { .. }))
-        .count();
+    let made = read.iter().filter(|read| read.made().is_some()).count();
     assert_eq!(made, 1, "one says it made it: {read:?}");
     for read in read {
         assert_eq!(read.key(), on_disk);
     }
     // A writer that takes no `home.lock` can land between the check and the write: the write finds its key.
-    let late = super::mint_ungated(&home, &file).expect("another's is there");
+    let late = super::mint(&home, &file, super::MayMake::ungated()).expect("another's is there");
     let late = super::minted(&home, late).expect("found");
     assert_eq!(late, super::Inspected::Found(on_disk));
 
@@ -449,7 +472,9 @@ async fn rewriting_a_sealed_key_proves_it_and_keeps_it_sealed() {
         &home,
         &mut Scripted::new(["correct horse battery"]),
     )
+    .await
     .expect("open the sealed key")
+    .secret
     .with_bytes(|seed| *seed);
     let before = std::fs::read(home.key()).expect("read the sealed key");
 
@@ -987,7 +1012,10 @@ async fn a_touch_id_only_key_resolves_by_the_touch() {
         .touching([Touched::Opened(Some(keystore::Secret::take(
             &mut [0x11; 32],
         )))]);
-    let secret = super::resolve_with(super::Identity::Persisted, &home, &mut prompt).unwrap();
+    let secret = super::resolve_with(super::Identity::Persisted, &home, &mut prompt)
+        .await
+        .unwrap()
+        .secret;
     assert_eq!(
         secret.node_id(),
         crate::testkit::TestNode::seeded(0x11).node_id()
@@ -1960,7 +1988,9 @@ async fn a_sealed_make_that_times_out_keeps_its_last_line() {
             &first,
             &mut Counting::new([LONG]),
         )
-        .expect("the chosen passphrase opens it");
+        .await
+        .expect("the chosen passphrase opens it")
+        .secret;
         assert_eq!(opened.node_id(), key, "{tag}");
         let _ = std::fs::remove_dir_all(&first_dir);
 

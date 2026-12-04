@@ -6,7 +6,7 @@
 
 use clap::Args;
 use swoosh::home::Home;
-use swoosh::identity::{HalfMadeRoot, Inspected};
+use swoosh::identity::{HalfMadeRoot, Made};
 use swoosh::touch::TouchHere;
 
 use crate::commands::lock;
@@ -19,15 +19,13 @@ pub struct KeyCmd {}
 impl KeyCmd {
     /// Print the key on stdout, and what was made on stderr.
     pub async fn run(self, home: &Home) -> eyre::Result<()> {
-        // For the step the made lines name, which a person runs later: a run with no terminal still names
-        // Touch ID, and one over ssh does not, where Touch ID cannot be set.
-        let here = TouchHere::of(
-            cfg!(target_os = "macos"),
-            swoosh::touch::over_ssh(|name| std::env::var_os(name)),
-            || true,
-        );
-        self.show(home, here, &mut std::io::stdout(), &mut std::io::stderr())
-            .await
+        self.show(
+            home,
+            lock_here(),
+            &mut std::io::stdout(),
+            &mut std::io::stderr(),
+        )
+        .await
     }
 
     /// [`run`](Self::run), the key on `out` and the made lines on `err`.
@@ -39,18 +37,29 @@ impl KeyCmd {
         err: &mut impl Paint,
     ) -> eyre::Result<()> {
         let read = swoosh::identity::find_or_make(home, HalfMadeRoot::Refused).await?;
-        made(&read, here, err);
+        made(read.made(), here, err);
         writeln!(out, "{}", read.key())?;
         out.flush()?;
         Ok(())
     }
 }
 
-/// Say on `err` that `read` made this machine's key, how to lock it `here`, and a blank line, so the verb's own
-/// screen stands apart; nothing where the key was found. A failed write is dropped: the key is made by then, and a
-/// stderr nobody reads must not stop the verb that made it.
-pub(crate) fn made(read: &Inspected, here: TouchHere, err: &mut impl Paint) {
-    let Inspected::Made { failed, .. } = read else {
+/// Whether the step the [`made`] lines name can be Touch ID. A person runs it later, so a run with no terminal
+/// still names Touch ID, and one over ssh does not, where Touch ID cannot be set.
+pub(crate) fn lock_here() -> TouchHere {
+    TouchHere::of(
+        cfg!(target_os = "macos"),
+        swoosh::touch::over_ssh(|name| std::env::var_os(name)),
+        || true,
+    )
+}
+
+/// Say on `err` that this run made this machine's key, how to lock it `here`, and a blank line, so the verb's own
+/// screen stands apart; nothing where it made none. Said as soon as the key is made, so a verb that then fails has
+/// said it, and by `serve --quiet` too: it happens once in a home's life. A failed write is dropped: the key is
+/// made by then, and a stderr nobody reads must not stop the verb that made it.
+pub(crate) fn made(key: Option<&Made>, here: TouchHere, err: &mut impl Paint) {
+    let Some(Made { failed, .. }) = key else {
         return;
     };
     let block = Block::default().text("Made this machine's key, with no lock.".to_owned());

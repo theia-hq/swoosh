@@ -154,8 +154,10 @@ async fn lock_changes_an_existing_one_after_the_current_one() {
          A copy made earlier still opens with the old passphrase.\n",
     );
     let mut opens = Counting::new([OTHER]);
-    swoosh::identity::resolve_with(swoosh::identity::Identity::Persisted, &home, &mut opens)
-        .expect("the new passphrase opens it");
+    let _opened =
+        swoosh::identity::resolve_with(swoosh::identity::Identity::Persisted, &home, &mut opens)
+            .await
+            .expect("the new passphrase opens it");
 }
 
 /// Removing the passphrase needs the current one; a wrong one removes nothing. Red when the file is written
@@ -269,7 +271,8 @@ async fn no_prompt_or_passphrase_refusal_names_a_key_file() {
         swoosh::identity::Identity::Persisted,
         &home,
         &mut Counting::new(["a", "b", "c"]),
-    );
+    )
+    .await;
     let refusal = format!("{:#}", resolved.err().expect("three wrong ones refuse"));
     assert!(!refusal.contains(&home_dir), "{refusal}");
     assert_eq!(
