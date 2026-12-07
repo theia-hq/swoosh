@@ -1,52 +1,72 @@
 # Remote IT for a relative
 
-You are the family tech support. A relative has a computer you want to fix remotely, without walking
+You are the one a relative asks for tech help. Their computer needs fixing remotely, without walking
 them through anything, without a paid remote-desktop account, and without their machine needing a public
 IP. Set it up once, in person or on one guided call, then reach it whenever it breaks. After setup they
 never run a command again.
 
 The setup: make their machine one of *your* devices, so it trusts you and you can reach its shell any time.
 
+This gives their machine full access to yours too: a device reaches every service your other devices serve, a
+shell included. If that is more than you want, a contact and a [link](../keys.md#link) are narrower: you get
+one service on their machine, and they get nothing on yours.
+
 ## Set it up once (on their machine)
 
 On their machine, install swoosh ([Getting started](../getting-started.md)). `swoosh join` makes the machine's
-key and prints the line to run on your own machine:
+key and prints the command to run on your own machine:
 
-<!-- live-run: the key and the name differ per run, and `grandma-pc` replaces the name it was captured with; shown from a terminal, where it then waits for the invite -->
+<!-- pending live-run: R4 -->
 ```console
 $ swoosh join
-This machine's key: ed01xit3ttgrt4l2amqm3dne66e2ohl3y2w7g7khznwcxqszwxskcpma
-On the machine where your root is kept:  swoosh invite grandma-pc ed01xit3ttgrt4l2amqm3dne66e2ohl3y2w7g7khznwcxqszwxskcpma
-Then paste the invite here:
+Made this machine's key, with no lock.
+
+To get an invite for this machine, run this where your root is kept,
+or on your first machine if you have no root yet:
+
+  swoosh invite grandma-pc ed01xit3ttgrt4l2amqm3dne66e2ohl3y2w7g7khznwcxqszwxskcpma
+
+The name comes from this machine's hostname.
+
+Then paste the invite it prints.
+Invite:
 ```
 
-Sample output: the name in that line is the machine's own, and the sample uses `grandma-pc` for it. On your
-machine, run that line. It asks for your root's passphrase and prints the invite, which holds no secret:
+Sample output: the name comes from their machine's hostname, and the sample uses `grandma-pc`. On the machine
+where your root is kept, run that command. It asks for your root's passphrase and prints the invite, which
+holds no secret and joins only the machine that made that key. The invite is one long line; the sample cuts it
+with `…`:
 
-<!-- live-run: the root, the dates and the invite differ per run; the invite is one long line, cut here with …; `grandma-pc` replaces the name it was captured with -->
+<!-- pending live-run: R4 -->
 ```console
 $ swoosh invite grandma-pc ed01xit3ttgrt4l2amqm3dne66e2ohl3y2w7g7khznwcxqszwxskcpma
 Root passphrase:
-me/grandma-pc will be one of your own devices: it reaches everything your devices serve.
+me/grandma-pc will be one of your own devices.
+It reaches everything your devices serve.
 invite:ed016uhcii7rrh32jb76cdssftkzbdrlkfc7nad3veish26j5jtw54ua.…
-me/grandma-pc runs 90d from now, until 2027-02-28 (the default; --expires sets 1h to 365d).
+me/grandma-pc runs 90d from now, until 28 Feb 2027.
+Change it with --expires, from 1h to 365d.
 ```
 
 Paste the invite into their waiting `swoosh join`:
 
-<!-- live-run: the root and the date differ per run, and `grandma-pc` replaces the name it was captured with; the lines about locking the key are cut -->
+<!-- pending live-run: R4 -->
 ```console
-This machine is now me/grandma-pc, a device of this root, until 2027-02-28:
+This machine is now me/grandma-pc, a device of this root, until 28 Feb 2027:
   root:ed01q4yf4w4ya6mbn3zdswlqpvbh7xsllkavdiuh6nmuh7ceie2eot2a
 
 An invite alone does not prove who sent it.
-On the machine that keeps your root, check that swoosh status shows that key.
+On the machine that keeps your root, check that swoosh status shows that root.
 If it does not, leave this root:
   swoosh leave
+
+This machine's key has no lock.
+To lock it with a passphrase:
+  swoosh lock passphrase
 ```
 
-Compare that root with the `key` row under `your root` in `swoosh status` on your machine. On their machine,
-start a shell that comes back on reboot:
+On a Mac the last lines also offer Touch ID. An invite does not prove who sent it, so compare that root with the `key` row under `your root` in
+`swoosh status` on your machine. Then, on their machine, serve a shell that comes back on reboot:
 
 <!-- manual: runs on their machine -->
 ```console
@@ -58,11 +78,12 @@ Then [run `swoosh serve` at login](run-at-login.md), so the machine is reachable
 the last thing they ever have to touch.
 
 If you cannot be on a call, `swoosh invite grandma-pc --new-key` makes an invite that carries the machine's
-key. Anyone holding it becomes `me/grandma-pc`, so send it privately; the machine pipes it to `swoosh join`.
+key. Anyone holding it becomes `me/grandma-pc` until its date, so send it privately. On their machine, which
+must not have a key yet, `swoosh join` reads it.
 
 ## Fix it from home, any time
 
-Their machine is now `me/grandma-pc` among your devices. ssh straight in over the overlay, no public IP:
+Their machine is now `me/grandma-pc` among your devices. ssh straight in by name; it needs no public IP:
 
 <!-- manual: interactive ssh -->
 ```console
@@ -76,16 +97,17 @@ Run a one-off command without a full session:
 $ swoosh ssh me/grandma-pc -- sudo apt upgrade -y
 ```
 
-The machine admits you because it is one of your devices. Nobody else gets in.
+It admits you because you are one of its devices.
 
 ## The limit
 
 Their machine trusts your root fully: joining makes it one of your devices, so you can reach every service it
-serves. That is the point here, but you should only do this on a machine you are meant to administer. If you
-stop being their IT, revoke the device where your root is kept: `swoosh revoke me/grandma-pc`.
+serves. That is the point here, but only do this on a machine you are meant to administer. If you stop being
+their IT, revoke the device where your root is kept: `swoosh revoke me/grandma-pc`. A device that has not
+learned of the revoke keeps admitting it until its date; see [Who gets in](../keys.md#who-gets-in).
 
 ## Next
 
-- [Keys](../keys.md) how the gate decides who gets in.
-- [Reach your own devices](reach-your-own-devices.md) the same enrollment, for your own machines.
-- [Commands](../reference/commands.md#ssh) ssh over the overlay, and one-off commands.
+- [Keys](../keys.md) how `swoosh serve` decides who gets in.
+- [Reach your own devices](reach-your-own-devices.md) the same steps, for your own machines.
+- [Commands](../reference/commands.md#ssh) ssh to a machine by name, and one-off commands.

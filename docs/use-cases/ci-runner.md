@@ -7,86 +7,84 @@ long-lived SSH key copied into a secret store forever.
 Make the runner one of your devices. It reaches your machines like any other of your devices, and you cut it
 off by revoking that one device.
 
-## Enroll the runner
+## Add the runner
 
-A runner has no console to run `swoosh join` at, so the invite carries the runner's key. From the machine that
-keeps your root, create it:
+A runner has no console to run `swoosh join` at, so the invite carries the runner's key, and whoever holds the
+invite is the runner's whole device until its date. From the machine that keeps your root, create it:
 
-<!-- live-run: the key, the root and the dates differ per run; the invite is cut to its first characters -->
+<!-- pending live-run: R4 -->
 ```console
 $ swoosh invite ci-runner --new-key
 Root passphrase:
-me/ci-runner will be one of your own devices: it reaches everything your devices serve.
+me/ci-runner will be one of your own devices.
+It reaches everything your devices serve.
 invite:lqeihikog3a2…
-me/ci-runner runs 90d from now, until 2027-02-28 (the default; --expires sets 1h to 365d).
-anyone holding this invite becomes me/ci-runner until 2027-02-28: send it privately.
-it ends on 2027-02-28 and is not renewed on its own
+me/ci-runner runs 90d from now, until 28 Feb 2027.
+Change it with --expires, from 1h to 365d.
+anyone holding this invite becomes me/ci-runner until 28 Feb 2027: send it privately.
+it ends on 28 Feb 2027 and is not renewed on its own
 ```
 
-Sample output; the invite is one long line, cut here with `…`. Store the whole line as a CI secret named
-`THEIA_INVITE`.
+Sample output; the invite is one long line, cut here with `…`. Store it as a CI secret named `SWOOSH_INVITE`.
+Piped, the command hands `gh` the invite alone:
 
-On GitHub Actions, the swoosh action installs swoosh, joins with the invite and serves the runner's default
-services (a keyless shell plus `ping` and `speed`), all for your devices only:
-
-<!-- manual: runs in a CI job -->
-```yaml
-# in your CI job
-- uses: theia-hq/swoosh-action@v2
-  with:
-    invite: ${{ secrets.THEIA_INVITE }}
+<!-- manual: sets a GitHub secret -->
+```console
+$ swoosh invite ci-runner --new-key | gh secret set SWOOSH_INVITE --repo <owner>/<repo>
 ```
 
-After this step, the runner is `me/ci-runner`.
-
-Not on GitHub Actions? Install swoosh and join by hand. The invite holds a secret key, so pass it on stdin;
-`swoosh join` refuses it as an argument:
+In the job, install swoosh and join with the invite. The invite holds a secret key, so pass it on stdin;
+`swoosh join` refuses it as an argument. The swoosh GitHub Action has not been updated to these commands
+yet; its page follows.
 
 <!-- manual: runs in a CI job -->
 ```yaml
 - run: curl -fsSL https://raw.githubusercontent.com/theia-hq/swoosh/main/scripts/install.sh | sh
-- run: printf '%s' "$THEIA_INVITE" | swoosh join
+- run: printf '%s' "$SWOOSH_INVITE" | swoosh join
   env:
-    THEIA_INVITE: ${{ secrets.THEIA_INVITE }}
+    SWOOSH_INVITE: ${{ secrets.SWOOSH_INVITE }}
 ```
 
-`swoosh join` prints the root it joined. Check that it matches the `key` row under `your root` in
-`swoosh status` where your root is kept; an invite alone does not prove who sent it.
+`swoosh join` prints the root it joined. An invite does not prove who sent it, so check that the root matches
+the `key` row under `your root` in `swoosh status` where your root is kept:
 
-<!-- live-run: the key, the root and the date differ per run; lines about locking the key are cut -->
+<!-- pending live-run: R4 -->
 ```console
-$ printf '%s' "$THEIA_INVITE" | swoosh join
-This machine is now me/ci-runner, a device of this root, until 2027-02-28:
+$ printf '%s' "$SWOOSH_INVITE" | swoosh join
+This machine is now me/ci-runner, a device of this root, until 28 Feb 2027:
   root:ed01q4yf4w4ya6mbn3zdswlqpvbh7xsllkavdiuh6nmuh7ceie2eot2a
 
 An invite alone does not prove who sent it.
-On the machine that keeps your root, check that swoosh status shows that key.
-If it does not, leave this root:
+This machine's key came in that invite.
+Whoever made the invite may hold the key too.
+On the machine that keeps your root, check that swoosh status shows that root.
+If it does not, leave this root and set this machine's key aside:
   swoosh leave
+
+This machine's key has no lock.
+To lock it with a passphrase:
+  swoosh lock passphrase
 ```
 
 ## Ssh into the runner
 
-To reach the runner interactively (poke at a live failure, say), hold it open with `expires`:
+To reach the runner interactively (poke at a live failure, say), serve a shell from the job for a set time:
 
 <!-- manual: runs in a CI job -->
 ```yaml
-- uses: theia-hq/swoosh-action@v2
-  with:
-    invite: ${{ secrets.THEIA_INVITE }}
-    expires: 15m
+- run: swoosh serve ssh --expires 15m
 ```
 
-The step stays open until the node ends, so later steps do not run. From your own machine:
+The step runs until `--expires` ends it, so later steps wait. From your own machine:
 
 <!-- manual: opens an interactive ssh session -->
 ```console
 $ swoosh ssh me/ci-runner
 ```
 
-The hold ends when `expires` elapses, or early, from your machine:
+The hold ends when `--expires` elapses, or early, from your machine:
 
-<!-- manual: sample output; the lines the stop reference pins, needs a live runner -->
+<!-- pending live-run: R9 -->
 ```console
 $ swoosh stop me/ci-runner
 Stopped me/ci-runner (ed01q7m2xk4p…).
@@ -97,19 +95,18 @@ It serves again when swoosh serve next runs on ci-runner.
 
 On the deploy box, receive pushed files into a directory:
 
-<!-- manual: long-running serve on the deploy host -->
+<!-- manual: long-running serve on the deploy box -->
 ```console
 $ swoosh serve recv:/srv/releases
 ```
 
-Omit `expires` on the runner's step: the step returns once the node is up, the job advances, and the node
-keeps serving in the background until the job ends. Push the artifact to the deploy box by name; the runner
-is one of your devices, so the box admits it:
+From the runner, push the artifact to the deploy box by name. The runner is one of your devices, so the box
+admits it:
 
-<!-- live-run: sent from one of your devices to another; the machine name here is me/laptop -->
+<!-- pending live-run: R9 -->
 ```console
-$ swoosh send app.tar me/laptop
-Sent app.tar (200.0 KiB) to me/laptop.
+$ swoosh send app.tar me/deploybox
+Sent app.tar (200.0 KiB) to me/deploybox.
 ```
 
 To ssh into the deploy box instead, serve `ssh` there and run `swoosh ssh me/deploybox -- <command>` from
@@ -125,14 +122,17 @@ tells your other devices:
 $ swoosh revoke me/ci-runner
 ```
 
-A running `swoosh serve` picks the block up without a restart. The runner's key can never be one of your
-devices again. To rotate instead, create a new invite, update the CI secret, and revoke the old device.
+A running `swoosh serve` here refuses the runner without a restart, and the runner's key can never be added
+as a device again. To rotate the key instead, run `swoosh invite ci-runner --new-key` again and set the new
+invite as the secret. The old invite keeps working until the date that command prints; to end it sooner,
+revoke the device and invite the runner again.
 
 ## The limit
 
-Anyone who can read the `THEIA_INVITE` secret becomes `me/ci-runner`, so scope the secret to the job that
-needs it and rotate it like any credential. A revoke is passed to your other devices when you run it, and a
-device that never syncs keeps admitting the runner until its date. See [revocation](../keys.md#revocation).
+The runner is a whole device: it can reach every service your other devices serve, a shell included. Anyone
+who can read the `SWOOSH_INVITE` secret becomes `me/ci-runner` until its date, so scope the secret to the job
+that needs it and give the invite a short `--expires`. If the secret leaks, revoke the runner as above. A device
+that has not learned of the revoke keeps admitting the runner until its date. See [Who gets in](../keys.md#who-gets-in).
 
 ## Next
 
