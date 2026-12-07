@@ -33,6 +33,8 @@ All notable changes to swoosh, newest first.
   it with a person instead.
 
 ### Changed
+- **`ping`, `speed`, `status <machine>` and `send` show `Reaching me/nas…` while a connection takes over a second.**
+  It prints on stderr at a terminal only and clears when the connection opens or fails. A pipe sees nothing.
 - **`ping` and `status <machine>` put a failed probe's words in the `error:` line.** A machine that does not
   answer, refuses or breaks mid-probe used to print a line about it on stdout as well. That line is gone, and
   the `error:` line says what it said, such as `error: me/nas: reached, but refused (unavailable: busy)`. The

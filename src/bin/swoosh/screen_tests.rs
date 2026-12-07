@@ -1,9 +1,11 @@
+use core::cell::RefCell;
+use core::time::Duration;
 use std::io;
 
 use anstream::AutoStream;
 use swoosh::escape::EscapedComplete;
 
-use super::{Block, Cell, Paint, Screen, Span, StateLine, Style, width};
+use super::{Block, Cell, Paint, Screen, Span, StateLine, Style, waiting, width};
 
 /// The screen as a pipe reads it.
 fn written(screen: &Screen<'_>) -> String {
@@ -338,4 +340,45 @@ fn a_title_carries_its_value_or_stacks_it() {
         ),
         format!("this machine\n    {long}\n")
     );
+}
+
+/// At a terminal, an open that takes 2 s finds `Reaching me/nas…` on the tape while it is pending, drawn
+/// after a second, and the erase follows once it resolves; in a pipe, or for an open of half a second,
+/// nothing is written. Red when the line shows in a pipe or under a second, is drawn only after the open, or
+/// is left on the row.
+#[tokio::test(start_paused = true)]
+async fn the_waiting_line_shows_only_at_a_terminal_after_a_second() {
+    let shown = async |at_terminal, takes| {
+        let tape = RefCell::new(Vec::new());
+        let read = |tape: &RefCell<Vec<u8>>| String::from_utf8(tape.borrow().clone()).unwrap();
+        let open = async {
+            tokio::time::sleep(takes).await;
+            read(&tape)
+        };
+        let pending = waiting("me/nas", at_terminal, &mut Tape(&tape), open).await;
+        (pending, read(&tape))
+    };
+    let (slow, quick) = (Duration::from_secs(2), Duration::from_millis(500));
+    assert_eq!(
+        shown(true, slow).await,
+        (
+            "Reaching me/nas…".to_owned(),
+            "Reaching me/nas…\r\x1b[2K".to_owned()
+        )
+    );
+    assert_eq!(shown(false, slow).await, (String::new(), String::new()));
+    assert_eq!(shown(true, quick).await, (String::new(), String::new()));
+}
+
+/// A writer onto a tape the open it waits on can read while it is pending.
+struct Tape<'a>(&'a RefCell<Vec<u8>>);
+
+impl io::Write for Tape<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.borrow_mut().write(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }

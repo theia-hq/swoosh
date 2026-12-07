@@ -45,7 +45,7 @@ use swoosh::transport::ReachArgs;
 
 use crate::commands::route::Route;
 use crate::commands::{machine, through_serve};
-use crate::screen::Paint;
+use crate::screen::{self, Paint};
 
 pub mod report;
 
@@ -133,7 +133,9 @@ impl StatusCmd {
             lane: OpenLane::Main,
             slip: peer.self_present(),
         };
-        let (session, follow) = match source.observed(&ask).await {
+        let open = source.observed(&ask);
+        let opened = screen::waiting(&machine::named(machine), err.at_terminal(), err, open).await;
+        let (session, follow) = match opened {
             Ok(observed) => observed,
             Err(unopened) => {
                 let line = match unopened {

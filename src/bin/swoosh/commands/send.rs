@@ -14,6 +14,8 @@
 //! names that key.
 
 use core::cell::Cell;
+use core::future::poll_fn;
+use core::task::Poll;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -39,6 +41,7 @@ use transfer::wire::{Blob, Transfer};
 use crate::commands::machine;
 use crate::commands::route::{Route, peer_error};
 use crate::commands::through_serve::{ServeStopped, Unresponsive};
+use crate::screen::{self, Paint};
 
 /// The service name a receiver publishes and `swoosh send` reaches: a peer serving `recv:` receives,
 /// `swoosh send` pushes.
@@ -160,7 +163,7 @@ impl SendCmd {
         machine: &Machine,
         admitted: Admitted<'s>,
         sent: &Cell<bool>,
-        err: &mut impl std::io::Write,
+        err: &mut impl Paint,
     ) -> eyre::Result<()> {
         self.run_send(
             source,
@@ -195,7 +198,7 @@ impl SendCmd {
         ask: Ask,
         admitted: Admitted<'s>,
         sent: &Cell<bool>,
-        err: &mut impl std::io::Write,
+        err: &mut impl Paint,
     ) -> eyre::Result<()> {
         // Expand directories, then pipeline up to MAX_INFLIGHT files over concurrent streams.
         let mut files = Vec::new();
@@ -221,6 +224,7 @@ impl SendCmd {
         let first = First {
             admitted: &admitted,
             admitted_any: Cell::new(false),
+            opening: Cell::new(false),
             source,
             key: machine.key(),
         };
@@ -232,7 +236,20 @@ impl SendCmd {
                 None => break,
             }
         }
-        while let Some(result) = sending.next().await {
+        // The waiting line's second starts when a file begins its open, never while files only hash, and
+        // the line shows until a file stream of this run opens, or a file ends before any does, so the line
+        // that file prints comes after the erase.
+        let mut ended_first = match until(&mut sending, &first.opening).await {
+            Some(ended) => Some(ended),
+            None => {
+                let opened = until(&mut sending, &first.admitted_any);
+                screen::waiting(&machine::named(machine), err.at_terminal(), err, opened).await
+            }
+        };
+        while let Some(result) = match ended_first.take() {
+            Some(result) => Some(result),
+            None => sending.next().await,
+        } {
             match result {
                 Ok((name, len)) => {
                     writeln!(err, "{}", sent_line(&name, Size(len), &to))?;
@@ -327,6 +344,8 @@ struct First<'a, 's, S> {
     /// and so cannot be read in place.
     // A `Cell`: the file streams open through a shared borrow on one task.
     admitted_any: Cell<bool>,
+    /// Whether a file of this run began its open to the machine, after its hash: the waiting line's start.
+    opening: Cell<bool>,
     source: S,
     key: NodeId,
 }
@@ -355,6 +374,18 @@ impl<'s, S: StreamSource + Copy + 's> First<'_, 's, S> {
         };
         admitted.asked_through(self.source, self.key);
     }
+}
+
+/// The next file of `sending` to end, or `None` once `flag` is set or no file is left. A file sets `flag`
+/// inside its own poll, so it is read after each poll of the files; their wakers are the files' own.
+fn until<'a, F: Future>(
+    sending: &'a mut FuturesUnordered<F>,
+    flag: &'a Cell<bool>,
+) -> impl Future<Output = Option<F::Output>> + 'a {
+    poll_fn(move |cx| match sending.poll_next_unpin(cx) {
+        Poll::Pending if flag.get() => Poll::Ready(None),
+        polled => polled,
+    })
 }
 
 /// Why one file was not sent: its stream was not opened, kept typed for the run to sort; its transfer
@@ -412,6 +443,7 @@ async fn send_named<'s, S: StreamSource + Copy + 's>(
             .map_err(|error| Unsent::Failed(error.into()))?
     };
 
+    first.opening.set(true);
     let opened = first.source.open(ask).await.map_err(Unsent::Unopened)?;
     first.admitted();
     let mut source = tokio::fs::File::open(path)

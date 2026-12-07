@@ -38,7 +38,7 @@ use tokio::time::Instant;
 
 use crate::commands::route::Route;
 use crate::commands::{machine, through_serve};
-use crate::screen::Paint;
+use crate::screen::{self, Paint};
 
 /// How often a running speed test prints its current rate. One second matches iperf's default report
 /// interval and reads as a live, once-a-second heartbeat without flooding the terminal.
@@ -133,7 +133,9 @@ impl SpeedCmd {
             lane: OpenLane::Isolated,
             slip: self.peer.self_present(),
         };
-        let (session, follow) = match source.observed(&ask).await {
+        let open = source.observed(&ask);
+        let opened = screen::waiting(&machine::named(machine), err.at_terminal(), err, open).await;
+        let (session, follow) = match opened {
             Ok(observed) => observed,
             Err(Unopened::Refused(OpenRefusal::Peer(PeerRefusal::NotAdmitted))) => {
                 let diagnosis = reach::diagnose_through(&source, machine, &service, ask.slip).await;
