@@ -4,354 +4,151 @@ All notable changes to swoosh, newest first.
 
 ## Unreleased
 
+Start fresh: do not use a home made by v0.14.1 or earlier. The default home is now `~/.local/state/swoosh`,
+or `$XDG_STATE_HOME/swoosh` where that is set to an absolute path, and `~/Library/Application Support/swoosh`
+on macOS. It was `~/.config/swoosh`.
+
 ### New
-- **`swoosh key` shows this machine's key, and makes it first if there is none.** The key goes alone to
-  stdout, so `KEY=$(swoosh key)` works on a new home. A key it makes is said on stderr, with the one step to
-  lock it.
+- **`swoosh key` shows this machine's key, and makes it first if there is none.** The key goes alone to stdout,
+  so `KEY=$(swoosh key)` works on a new home. What it made is said on stderr.
 - **`swoosh lock` adds a lock to this machine's key.** `swoosh lock passphrase` and, on macOS, `swoosh lock
-  touch-id` each add a lock beside the ones the key has, and any one opens it. `--remove` takes one off.
-  `swoosh root lock touch-id` adds the same lock beside your root's passphrase. `status` says whether each
-  lock opens here.
-- **The Touch ID dialog says which command asked.** It reads `use this machine's key for swoosh serve`.
-- **Bare `swoosh lock` shows the key's locks and how to add one.**
-- **A key that came in an invite works only with that invite's root.** `join` will not take it to another
-  root; where that other root lists the key, it says how to revoke it. `leave` sets the key aside, and `status`
-  and `key` say it came in an invite, since whoever made the invite may hold it too. The expiry message now
-  says `swoosh invite <name>`, which renews a device without naming its key.
-- **`join`, `leave` and `revoke` print where they landed.** `join` prints the root it now trusts once, whole, for you to compare, and `swoosh leave` if it differs. `revoke` says which of your devices took it, or why it could not tell them, and the command to finish.
-- **`revoke root:<key>` ends a root for good on the machine it runs on.** It needs a terminal and the
-  8 characters after the key's `ed01` typed back. Where the root is kept, it asks for the root's passphrase
-  and deletes the root; on one of its devices, the machine leaves it; anywhere else, this machine never
-  trusts it.
-- **`share` makes a link to one service.** `swoosh share <service> <who>` makes one for a person (`bob`:
-  every machine of the root you saved for them), one machine (`bob/laptop`, or a key), or `anyone`. It
-  says on stderr what the link gives and until when, and prints only the link on stdout; `--save <file>`
-  writes it to a new private file instead. `--expires` takes a span like `2h`, `90d` or `1h30m`, from 1h to
-  365d (default 1h), and the line prints it as typed. `swoosh share <link>` makes a copy of a link for
-  `anyone` that ends sooner: any span up to its link's end.
-  A link to `anyone` for a service that is never open to everyone, such as ssh or `ping`, is refused; share
-  it with a person instead.
+  touch-id` each add a lock beside the ones the key has, and any one opens it. `--remove` takes one off. Bare
+  `swoosh lock` shows the locks and changes nothing.
+- **Your root is its own key, made by your first `swoosh invite`.** It asks for a passphrase, signs every device
+  you add, and stays on that machine until you copy it. It is written `root:ed01…`, and `contact add`,
+  `serve --admit`, `share` and `revoke` take it in that form.
+- **`swoosh root` copies, restores and forgets your root, and changes its locks.** `root backup <dir>` copies it
+  to a new directory, `root forget <dir>` removes it from this machine after checking the copy, `root restore
+  <dir>` puts it back, and `root lock [method] [dir]` shows or changes its locks, here or in a copy.
+- **`swoosh invite` adds one of your devices, or renews it.** `invite <name> <key>` adds the device that made
+  `<key>`, and carries no secret. `invite <name> --new-key` makes the key inside the invite, for a machine with
+  no console. `invite <name>` renews, and bare `invite` lists the devices due. `--expires` takes 1h to 365d.
+  `--root <dir>` uses a copy of your root.
+- **`swoosh join` makes this machine one of your devices from an invite.** It reads the invite from stdin, or
+  takes it as an argument unless the invite carries a key. It prints the root it now trusts, whole, to compare
+  with `swoosh status` where your root is kept. A machine that already trusts a root moves to another only with
+  `--switch`.
+- **`swoosh leave` stops this machine being one of your devices.** `--new-key` also gives it a new key. A key
+  that came in an invite works only with that invite's root, and `leave` sets it aside; `status` and `key` say
+  when a key came in an invite.
+- **`swoosh sync` exchanges your list of devices with your other devices.** Every `serve` does it as it starts,
+  then once an hour.
+- **`swoosh share <service> <who>` makes a link to one service.** `<who>` is a person (every machine of the root
+  you saved for them), `person/name`, a key, a root or `anyone`. The link alone goes to stdout, and what it gives
+  and until when goes to stderr. `--expires` takes 1h to 365d (default 1h), and `--save <file>` writes the link
+  to a new private file. `swoosh share <link>` makes a copy of a link for `anyone` that ends with it or sooner.
+- **`swoosh revoke <what>` takes back a link, a device, or everything shared with a contact.** `<what>` is a
+  link, a file or `-` holding one, `me/<name>`, a person, `person/name` or a key. Where your root is kept,
+  revoking a device offers it to your other devices and says which took it. `--root <dir>` uses a copy of your
+  root.
+- **`swoosh revoke root:<key>` ends a root for good on the machine it runs on.** It needs a terminal and the 8
+  characters after the key's `ed01` typed back. Where the root is kept it deletes the root; on one of its
+  devices the machine leaves it; anywhere else this machine never trusts it.
+- **`swoosh serve` takes services by name, and saves nothing it is given.** `swoosh serve ssh tv=tcp:127.0.0.1:8096`
+  serves exactly those for that run. `--with <service>` and `--without <service>` adjust the saved list for
+  that run. A bare `serve` serves the saved list, or `ping` and `speed` if none is saved. `serve recv:<dir>`
+  serves `recv`, and `serve proxy:<url>` serves `proxy` for one site. `--admit root:<key>` admits another
+  root's devices for that run.
+- **`swoosh service add`, `rm`, `on` and `off` change what this machine serves.** `add` and `rm` change the saved
+  list, which a bare `serve` serves; `off` turns a service off across restarts and `on` ends that. They act on
+  this machine only. `status me/<name>` ends with what that device serves.
+- **`swoosh stop me/<name>` stops swoosh serve on one of your devices.** Bare `swoosh stop` stops it here.
+- **`swoosh forward <machine> <service> <port | ->` and `swoosh proxy <machine> <url>` name where the bytes
+  go.** `forward` puts a service on a local port, or on stdout with `-`. `proxy` prints a local URL whose
+  requests leave from that machine; the URL carries a random token in its path, and a request without it is
+  refused. A machine serves a proxy for one site with `swoosh serve proxy:<url>`.
+- **`forward` and `proxy` keep listening when one connection fails.** A connection that could not open prints
+  `warning: a connection to me/nas failed: <why>` once, and not again until a connection opens; the run ends when the machine refuses a new connection.
+- **`swoosh status` prints blocks.** `this machine`, `your root`, `reach`, `internal routes`, `devices`,
+  `contacts` and `links you shared`, in that order, an empty one left out, then what to do next.
+- **`swoosh ping` prints a row per probe, and `swoosh speed` a row per direction.** `ping` ends with
+  `4 of 4 answered   min 1.0 ms   avg 2.5 ms   max 4.0 ms`. `speed` ends with a `path` row when it
+  could read the path, then `download   18.7 MiB/s   56.1 MiB in 3.0 s`.
+- **`ping`, `speed`, `status <machine>` and `send` show `Reaching me/nas…` on stderr at a terminal while a
+  connection takes over a second.** It is erased when the connection opens or fails.
+- **`send` prints `Sent app.tar (200.0 KiB) to me/deploybox.` on stderr and nothing on stdout.** A file it skips
+  prints `warning: did not send <file>: <reason>`, and `send` exits non-zero.
+- **While `swoosh serve` runs here, `ping`, `speed`, `status <machine>`, `send`, `forward` and `proxy` connect
+  through it.** They need no passphrase, and end with `error: swoosh serve did not answer here` if it stops
+  answering.
 
 ### Changed
-- **Errors, warnings and help rows drop the words the glossary retired.** Lines that said `resident`, `node`, `badge`, `standing`, `sealed`, `bound`, `origin` or a `grants ledger` now say `swoosh serve`, a machine, a device, a link, a website or `locked`; for example `this machine stopped being one of your devices 6d ago`, `the links file has an invalid end date` and `website error: ...`. `sync` is `Exchange your list of devices with your other devices`. One list of retired words is held against every help page and every screen the tests capture.
-- **`stop`, `service on` and `off`, `serve` and a change made through `swoosh serve` put each sentence on its own line.** This covers `stop` of a device that has just started, `service on` or `off` for a name that is not saved, `serve --admit` of a root saved as a person's, the warnings for a `serve.toml` that changed while `serve` runs, a service name in `serve.toml` that is a reserved word, `swoosh serve did not answer here`, and a change made and saved here that your devices have not been told of.
-- **`send` says `warning: did not send photo.bin: <reason>` for a file or path it skips,** where it said `skip photo.bin: <reason>`. A reason too long for the line goes on its own `reason` line.
-- **`ssh` says `First connection to me/nas; its key:` and prints the key whole on the next line,** where it printed `swoosh: pinning <key> on first connection (over the authenticated overlay)`. A machine with no name is `that machine`.
-- **`serve --local` prints `swoosh is serving, with relays off`, and the banner and `status` show a `relays` row of `on` or `off (--local)`,** where the row was `internet`. The row names the setting, not whether a relay is connected.
-- **`speed` puts `now` before the path, as `path   now direct` or `path   now relayed through <host>`, when the path changed during the run.**
-- **Help no longer says `mint` or `origin`.** `proxy` reads `Reach a website through a machine you name`, and `invite`'s key
-  argument points to `swoosh key`.
-- **`serve --help` drops the long notes under `--with` and `--without`.**
-- **A date prints as `25 Feb 2027`, in your local time.** It printed `2027-02-25`, the UTC day. Where the system cannot say the local time, the UTC day prints in the same form.
-- **Refusals and results about your root, key and home put one sentence on each line, and each command alone.** This covers `root backup`, `root forget`, `root lock`, `root restore` and `sync`; the refusals of root acts for a name that is taken or moved, a device that keeps its own key, a root at its limit of devices, keys, renewals or revoked ids, a list that changed meanwhile, an unsealed or unsupported root key, a copy that cannot be written, and no terminal for the passphrase; `join` refusing an ended invite or a revoked root; `serve` refusing a key as a root or a runtime directory; and `join` or a key replacement refusing while `swoosh serve` runs.
-- **A file or folder swoosh could not open, read, write or lock is named with a short reason.** `swoosh send` skips a
-  file with `warning: did not send a.txt: could not open it: permission denied`, where it said `skip a.txt: open:
-  Permission denied (os error 13)`. The reasons are `not found`, `permission denied`, `not a directory`, `is a directory`, `already exists`, `the
-  disk is full`, `the disk is read-only`, `already in use` and `timed out`; for any other the line gives none. A swoosh file, such
-  as the contacts file or a key file, whose permissions are too open is named with its fix, `chmod 600 <path>`. The
-  causes behind such an error are logged, and `RUST_LOG=swoosh::cause=debug` shows them.
-- **`swoosh ssh` says `ssh is not on your PATH` when the system cannot find `ssh`.** Any other failure to start it
-  prints `could not run ssh`, with the reason when swoosh has words for it.
-- **`swoosh sync` says when a device sends a list signed by another key.** It prints
-  `This device sent a list of your devices signed by a key that is not your root:` with the device's name on the
-  next line, and no longer counts that device as one that did not answer.
-- **`ping`, `speed`, `status <machine>` and `send` show `Reaching me/nas…` while a connection takes over a second.**
-  It prints on stderr at a terminal only and clears when the connection opens or fails. A pipe sees nothing.
-- **`invite` puts each sentence of its result on its own line.** When the span is the default, `Change it with
-  --expires, from 1h to 365d.` follows the `runs` line. When it replaces an invite that carried a key, it gives
-  `gh secret set SWOOSH_INVITE` alone on its line. A renewal lists the devices it covers by name, one a line,
-  with no key. `sync` lists the devices that hold a different list, one a line.
-- **`ping` and `status <machine>` put a failed probe's words in the `error:` line.** A machine that does not
-  answer, refuses or breaks mid-probe used to print a line about it on stdout as well. That line is gone, and
-  the `error:` line says what it said, such as `error: me/nas: reached, but refused (unavailable: busy)`. The
-  exit stays 1.
-- **`contact add` prints its result on stderr.** `Added alice/desk.` and
-  `alice/desk is already saved with that key.` replace the stdout lines that ended in a key. Stdout is empty.
-- **`swoosh root lock` and `swoosh root lock <dir>` show your root's locks instead of changing the passphrase.**
-  `swoosh root lock passphrase` changes it. The read asks for nothing and writes nothing. For a copy it shows
-  what the file says and does not open it.
-- **Where a key opens by Touch ID or a passphrase, the line before the Touch ID dialog says Cancel types the
-  passphrase instead.**
-- **When `swoosh invite` makes your root, it says so before it asks for the passphrase,** then shows the root's
-  key, your devices and the one step to back it up.
-- **`swoosh invite <name> <key>` refuses this machine's own name.** `--new-key` takes the same check, and so
-  does the first invite, which stops before it asks for a passphrase.
-- **`swoosh status --key` is gone: `swoosh key` prints the key.** `invite`'s refusal of a root key points to
-  `swoosh key`.
-- **A home restored from a backup without its key refuses a new key.** `swoosh key` and `swoosh lock` write
-  nothing and print the steps to start over, the first being `swoosh leave`.
-- **`serve`, `share` and `root restore` make this machine's key, and say so.** Where the home has none,
-  each prints the same lines `swoosh key` does on stderr, at once, so a command that then fails has said it,
-  and `serve --quiet` does too. A home restored from a backup without its key refuses all three, with the
-  steps to start over. `serve` and `share` on a home they cannot write now stop with
-  `could not lock <home>/home.lock: <reason>`.
-- **`leave --new-key` refuses on a machine with no key.** It replaces a key and never makes one: where nothing
-  is joined and there is no key, it says `swoosh key` makes one. A locked key's replacement gets a passphrase,
-  whatever locked the old one; an unlocked key's replacement stays unlocked.
-- **Bare `swoosh join` says when it made this machine's key.** The `swoosh invite` command now sits alone on its
-  line, with a line saying where the name comes from.
-- **`contact`, `share` and `revoke` put each command on its own line.** Their results
-  start with a capital and end with a period.
-- **`ping` prints a row per probe, and `speed` leads with the rate.**
-  `ping` prints the machine and its path, a round-trip time per probe, then a summary: `4 of 4 answered   min 0.6 ms   avg 66.2 ms   max 262.8 ms`.
-  A probe with no reply prints `no answer`, and `ping` exits 1 when none was answered.
-  `-v` is gone: every probe has a row.
-  `speed` prints the rate for each second, then a result under the path: `download   18.7 MiB/s   93.6 MiB in 5.0 s`.
-- **A date within 24 hours prints as the time left.** `status`, `invite`, `join`, `leave` and `revoke` say
-  `ends in 1h 30m` or `for 2h` where they said `until`, `ends on` and a date. Further off, or past, the date prints as `25 Feb 2027`.
-- **Touch ID messages say whether the command goes on.** A message starts with `error:` where the command stops, and with `warning:` where swoosh asks for the passphrase instead.
-- **`swoosh serve` ends on one line, `Stopped serving.`, and refuses a missing `file:` path.** Every end prints it
-  on stderr after a blank line, with `--quiet` too; it printed `node stopped` on stdout, and `--quiet` withheld it.
-  A `file:` path you type that does not exist refuses the start with `error: <path> does not exist` and exit 1.
-  `--admit` prints `Admitting the devices of this root for this run:`, the root, and that this machine does not
-  get the keys that root revoked, so a device it revoked still gets in.
-- **`send` and the receive line lead with who and how much.** `send` prints `Sent app.tar (200.0 KiB) to
-  me/deploybox.` on stderr and nothing on stdout, and a missing path refuses before it dials. A receive service
-  prints `00:47  me/laptop sent 1.5 KiB: notes.txt`. `status <machine>` reads `me/nas   reachable, direct, 12.0 ms`.
-  `send` and the receive row show sizes as `28.6 MiB`. A peer's text is cut to fit 80 columns, and a reason a
-  machine gives reads `  reason   <text>` on its own row.
-- **`swoosh --help` lists the commands under headings, and `swoosh tree` is gone.** Help rows are one capitalized
-  phrase that fits 80 columns, `revoke` takes `<what>`, and `share` takes `<service> [who]`.
-- **`swoosh status` prints blocks, with no colons.** `this machine` (key, lock, serving, `home`) and `your root` (key, and
-  lock where it is kept here) lead; `reach`, `internal routes`, `devices`, `contacts` and `links you shared` follow, and what to do
-  comes last, each command on its own line. A contact saved as one machine reads `one machine`.
-- **A dial refused for an ended standing puts the remedy under the refusal.** The refusal says `standing` and
-  `a machine that admits only your devices`; the expiry warning starts with `warning:`.
-- **A `--local` dial that finds nothing says what to do.** The refusal names `swoosh status` on the other machine and
-  the `--peer` form with its key.
-- **`stop me/<name>` runs through `swoosh serve` too.** It warns when this machine's standing is about to
-  expire, and ends on the same lines as the other commands that dial: `swoosh serve` stopping, a `swoosh serve`
-  that does not answer, a dial that times out. A dial that times out now reads `could not reach me/nas: it is
-  offline or not running swoosh serve` and `Nothing was stopped.`
-- **`ping` and `status <machine>` run through `swoosh serve` too, and their lines drop `via iroh`.**
-  `status` reads `me/nas, path: direct, rtt 12.031 ms`; `ping` prints the device, then a `path:` row from a
-  reading taken after the run. If that fails, the path is left out, stderr says
-  `warning: could not read the path of this run`, and the exit code is unchanged.
-- **`speed`, `ping` and `status <machine>` print the same refusal with or without `swoosh serve`.** A machine that
-  refuses `speed` prints `error: stream refused: unavailable: <why>`, as `send` does, and `speed` prints its title
-  only once the stream is open. A `ping` or `status <machine>` that gets no answer in time prints an
-  `error:` line that starts `could not reach me/nas` either way; `speed` and `send` print an error whose words
-  differ by path.
-- **A `swoosh serve` that stops answering is named, and the expiring-standing warning follows the run.** `ping`,
-  `speed`, `status <machine>`, `send`, `forward` and `proxy` end with `error: swoosh serve did not answer here` and
-  exit 1; `send` stops there instead of skipping each file, and a `forward <port>` or `proxy` connection that fails later
-  keeps its warning. Through `serve`, `ping`, `speed`, `status` and `send` also warn when this machine's standing
-  is about to expire, as they do without it.
-- **`forward <machine> <service> -` runs through `swoosh serve` like `forward <port>`.** It warns when this machine's
-  standing is about to expire, as the other commands do, and a refusal prints the same line with or without `serve`.
-  A machine that hangs up on it prints `stream: early eof`, where it printed `early eof`. Without `serve`, it can end
-  with `the machine did not answer the request to open a stream in time`.
-- **`send` ends on a socket to `swoosh serve` that cannot be trusted.** It exits 1 and prints one error
-  instead of a `skip` line per remaining file: the two below.
-- **A socket that another process answers is named.** If the process answering `swoosh serve`'s socket is not the one
-  `serve` recorded, or `serve.lock` records none, `ping`, `speed`, `send`, `forward`, `proxy`, `status <machine>`,
-  `stop`, `sync`, `invite` and bare `service` exit 1 (`ssh` exits 255) and print
-  `error: another process is answering swoosh serve's socket`, then the process number and path, and `Nothing was sent
-  through it.` A socket path that is not yours alone, or a process answering as another user or one that cannot be
-  identified, prints `error: swoosh serve's socket is not private to you` and the second line names the cause. `revoke`, `root restore` and
-  `join` do their change first, then print it too. Bare `status` prints either text as a notice on stderr and exits 0.
-- **`send` says what to rerun when `swoosh serve` stops after files were sent.** The ending asks to rerun without
-  the files already marked `sent`, or says every file was marked `sent` when none are left.
-- **`forward <port>` and `proxy` run through `swoosh serve` too.** If `serve` stops, both end with
-  `error: swoosh serve stopped here and ended the connection to me/nas`. A `proxy` request that fails gets a
-  `502` whose body is one line, `proxy failed: <what went wrong>`, and `proxy` still prints its URL first.
-- **While `serve` runs, `ping`, `speed`, `status <machine>`, `send`, `forward`, `proxy` and `stop` refuse `--local`,
-  `--relay` and `--resolver`,** and the `SWOOSH_` variables that set them. Set them on `serve`.
-- **`speed` runs through `swoosh serve` too, and its title drops `via iroh`.** It reads
-  `speed test to <machine> (<mode>)` on both paths. The `path:` line comes from a reading taken after the
-  run; if that fails, there is no `path:` line, stderr says `warning: could not read the path of this run`,
-  and the exit code is unchanged.
-- **`send` runs through `swoosh serve` too, and says which file failed.** Every `warning: did not send <file>` line names its
-  file. If the machine cannot be reached before any file is admitted, `send` stops; once files are going, a file
-  that cannot be reached is skipped. An unreadable home, a `serve` error or a malformed reply also ends the run.
-  A `send` to `anyone` presents the link alone, with or without `serve`.
-- **`sync`, `invite`, `revoke`, `join` and `root restore` run through `swoosh serve` too.** `--local`, `--relay`
-  and `--resolver` do not apply while `serve` runs, and the command refuses before it writes anything. More than
-  16 `--peer` addresses for one key, or an address no machine can be reached at, is a usage error (exit 2). If,
-  after a `revoke`, `invite` or `root restore` has landed, `serve` is another version, has stopped or does not
-  answer, the command prints that line and exits 1.
-- **`forward <machine> <service> -` tells a finished stream from a cut-off one.** It exits 0 only when the other
-  side ends cleanly and, if you sent anything, the other machine holds it; any other end prints
-  `error: connection lost` and exits 1, with or without `swoosh serve` running. With a file or pipe on stdin, it
-  no longer cuts the upload when the other side finishes first.
-- **`forward <port>` and `proxy` keep listening when one connection fails, and say so once.** A connection that
-  could not open prints `warning: a connection to me/nas failed: <why>` on stderr, then nothing more until a
-  connection works again. A connection that opened never warns, whatever ends it. This holds by `swoosh serve`
-  and without it. A `forward <port>` listener stays up across a dropped connection, with or without `serve`:
-  the next connection redials. It ends when a new connection is refused (a revoke, a lapsed badge or link, or
-  `serve` stopping) with the refusal's line, and a host that cuts the session no longer ends it. The same holds
-  for `proxy`, with or without `serve`. A machine that
-  refuses the stream ends it with `error: stream refused: <why>`, and a failed connection's cause line reads the
-  same through `serve` as without it. A machine that refuses you mid-run ends a `proxy` run with the refusal
-  (`proxy` answers the request with a `403` first). A `proxy` client waiting on a host that was cut gets a
-  `502` for its own request, and one mid-body is reset. A request that ends the run also answers the clients
-  still waiting, with a `502` whose body is `proxy failed: <what went wrong>`. The `502` body of `proxy` no
-  longer carries raw peer text. Each holds at most 96 connections at once, so one listener cannot fill the streams a machine allows.
-- **A forward to a port, or a TCP service you serve, that the other machine cuts off now ends with a reset, not a clean
-  close.** A cut-off transfer no longer reads as complete. A forward's local client is also reset when the session
-  is lost or the stream is refused.
-- **`service off` takes any service name.** It no longer needs the name saved or a running serve, and says
-  `It is not saved here.` when the name is not saved. `service on` takes a saved name or one marked off; for a
-  marked name that is not saved it says `<name> is no longer off. It is not saved here.`. A change that would
-  grow `serve.toml` past 64 KiB is refused, nothing is written, and the error names `service rm` and `service on` as ways to make room.
-- **`service` and `status` show what the running serve holds.** `swoosh service` lists a bound service
-  that is not saved (`on, not saved`) and a name marked off with no saved service (`off, no service saved`).
-  A service the serve is refusing, such as one just removed, reads `refusing new connections`; `status` shows
-  it as `(refusing new connections)` and names bound services that are not saved. `service on`, `off` and `rm`
-  say `not saved here` where they said `not listed here`.
-- **The quirk and Noise transports and the `--transport` flag are gone.** swoosh reaches every machine over
-  iroh, with no selector. `SWOOSH_TRANSPORT` is gone too.
-- **Every command that dials takes one machine.** It can be `me/<name>`, `<person>/<name>`, a key, a `swoosh:`
-  link, or a file holding a link. A bare name of one of your devices (`desk`) is refused, with the command to
-  type instead (`swoosh ping me/desk`). A person alone (`alice`) works when one of their machines is saved,
-  and swoosh says which on stderr (`alice is alice/laptop.`). With several saved, it lists them and stops:
-  `ping`, `speed`, `status` and `proxy` no longer dial every machine of a person. A refused dial names the
-  machine and the service (`error: me/nas refused ssh`); for one of your own devices it also says why, when
-  it can tell, and what to run there.
-- **`--local`, `--peer`, `--relay` and `--resolver` are no longer listed in `--help`.** They
-  work as before, and each can now be set in the environment: `SWOOSH_LOCAL`,
-  `SWOOSH_PEER`, `SWOOSH_RELAY`, `SWOOSH_RESOLVER`. A flag beats its variable. `serve --quiet` (or
-  `SWOOSH_QUIET`), and `--service` on `ssh`, `send` and `proxy`, are hidden too.
-- **`swoosh serve recv:<dir>` serves `recv`.** That is the name `send` dials, so `send` needs no
-  `--service`. `recv:` alone saves into the inbox.
-- **`stop` takes one of your own devices.** `swoosh stop` stops swoosh serve here; `swoosh stop me/<name>`
-  stops it on one of your devices, and that machine prints which device stopped it. A contact's machine, a
-  key or a link is refused. `--at` is gone.
-- **`service add`, `rm`, `on` and `off` replace `service ls`, `enable` and `disable`.** `swoosh service add
-  <service>…` and `swoosh service rm <service>…` change this machine's list of services, which a bare
-  `swoosh serve` serves. A removed service stops answering at once; an added one is served from the next
-  time `serve` starts. `swoosh service on <service>` and `swoosh service off <service>` turn a listed service
-  on or off at once, and one turned off stays off across restarts. All four act on this machine only.
-  `swoosh status me/<name>` ends its line with what that device serves: `; serving: ssh, web`.
-- **`swoosh serve <name=target …>` serves exactly those services for that run only.** It no longer saves
-  them, repairs the saved list, or turns a service back on. A bare `swoosh serve` serves the saved list,
-  or `ping` and `speed` if none is saved. The banner says which, and shows a saved service that differs from
-  the one running.
-- **`swoosh serve --with <service>` and `--without <service>` change the saved services for that run only.** Both
-  repeat. `--with ssh` adds a service, `--without ping` omits one, and with none saved the starting list is
-  `ping` and `speed`. Nothing is saved, and later saved changes do not alter the running selection. A name
-  already saved is accepted with the same target and refused with a different one; omitting a name that is not
-  in the list is refused. They cannot be combined with service definitions.
-- **`swoosh service` shows a relative saved path as written.** Only a hand edit of `serve.toml` can save one
-  (`service add` stores the full path); the row says it resolves where `swoosh serve` starts. `status` and
-  `service on`, `off` and `rm` no longer depend on the current directory.
-- **`swoosh share <service>` refuses a relative saved path when no `serve` is running.** It makes no link;
-  start `swoosh serve`, then share.
-- **`service add` shows the path it stored.** `Added public to the saved list as file:/a/public.`
-- **A service definition is checked in full before `serve` or `service add` starts anything.** A refusal
-  names the entry's position and the kind of problem, such as an invalid name or target, and does not
-  repeat what you typed.
-- **The `serve` banner and `service` list share one row layout.** A row that would pass 80 columns is split
-  onto separate lines.
-- **`serve` syncs your device list as it starts, then once an hour.** Until that first sync ends, it asks a
-  stop from another device to wait.
-- **`forward` replaces `reach`, and `proxy` replaces `fetch`.** `swoosh forward <machine> <service> <port | ->`
-  always names where the bytes go: a local port, or `-` for stdout; with neither it stops and says so.
-  `swoosh proxy <machine> <url>` takes the machine first, in place of `--via`. A machine serves a proxy with
-  `swoosh serve proxy:<url>`, named `proxy`, or `<name>=proxy:<url>`; `swoosh serve proxy` alone, or
-  `<name>=proxy:` with no URL, is refused.
-- **A proxy serves a whole site.** `swoosh serve proxy:<url>` takes a site with no path or query, such as
-  `proxy:https://example.com`; a request may ask for any path on that site, and none on another.
-- **`swoosh proxy`'s local URL answers only requests made to it.** It prints the URL alone on stdout, with a
-  random part in its path; a request without that part, or with a Host that names another address, is
-  refused, so only a client given the URL can use it.
-- **`--present` is gone.** Give a link, or a file holding one, where the machine goes:
-  `swoosh ssh swoosh:…` or `swoosh ssh ./nas.link`.
-- **`swoosh ssh` to a key or a link gives ssh the full key of the machine it dials as the host.** ssh's own
-  lines, such as `Connection to <key> closed.`, `%h`, and `Host` blocks in your ssh config get the full key,
-  where they got its first 16 characters. A petname still reaches ssh as typed.
-- **`serve` warns when a shell, `ping`, `speed` or a receive service has live links made for something
-  else, and those links are refused when used.** A link made for one target is
-  refused by any other. Adding one to `serve.toml` while `serve` runs prints the same warning and leaves
-  the running services as they are.
-- **`share` replaces `grant`.** `grant issue` is `share <service> <who>`, and `grant narrow` is
-  `share <link>`. A link for `anyone` can always be copied, so `--delegable` is gone.
-- **Root keys take the form `root:ed01…`.** `contact add <person>`, `serve --admit`, `share` and `revoke`
-  take a root in that form; a root is refused as a machine. `contact add alice/laptop <key>` saves one
-  machine. swoosh can learn a contact's root from their machines you saved and asks before saving it.
-  Replacing a saved root needs a code typed at a terminal and ends the links you gave the old root.
-  A saved machine's key is never replaced; one key cannot be saved under two names. `contact signet` is gone.
-- **`contact rm` refuses while links you shared with that contact are live.** It names the fix,
-  `swoosh revoke <name>`.
-- **`revoke me/<name>` prints `revoked` only once your root has revoked the device.** If it cannot
-  use your root, it prints an `error:` saying the device is blocked on this machine only and names the
-  fix, then exits 1.
-- **`path:` names the path that carries bytes.** A direct path with a relay kept on standby reads
-  `direct`, where it read `through a relay`, and a relayed one names its relay:
-  `path: relayed through euc1-1.relay.n0.iroh.link`. `ping`, `speed` and `status <machine>` print the
-  same words.
-- **`ping -v` prints the path on its own line.** It prints first, then again each time the path
-  changes, instead of on every probe line.
-- **A received file's line names who sent it.** It now reads
-  `<service>: received <path> (<bytes> bytes) from <key>`, where `<key>` is the machine that sent the file.
-- **Connections to one machine are limited, each kind apart.** At most 64 ordinary streams, 128 `proxy`
-  pipes and 4 `speed` connections at a time, so one kind cannot starve another. Past a limit, the command
-  says `too many streams open to this machine; try again when one closes`.
-- **A machine that does not answer a request to open a stream times out.** Ordinary exchanges such as
-  `sync` and renewal wait 4 seconds, `proxy` pipes 10. The command says
-  `the machine did not answer the request to open a stream in time`, drops the stalled session and dials
-  again on the next request.
-- **A `proxy` of up to 128 pipes rides one session.** An iroh session carries at least 224 streams at once, so
-  a fan-out past 100 pipes no longer times out.
-- **`send` waits at most 10 minutes for the receiver to answer each file.** Then it reports
-  `the receiver did not answer within 10 minutes; the file may have arrived`. Before, it had no limit.
-- **Bare `status` lists the routes every `serve` answers,** under `internal routes`, with who reaches each, while
-  `serve` runs.
-- **No service can be named `control`, `lookup`, `me`, `root` or `anyone`.** Every command that takes a service
-  name refuses them with exit 2, and so does `serve.toml`, including its `off` list.
-- **Key-file refusals use swoosh's own words.** Refusals for a key file that cannot be read, is open to other
-  users, belongs to another user, is damaged or is not one this build reads, and for a wrong passphrase, now print
-  a head and a `file` row. A loose file also prints `chmod 600 -- <file>`. These used to print the key store's own
-  text. A copy's key file that is a link is now refused.
+- **Every command that reaches a machine takes one machine.** It is `me/<name>`, `<person>/<name>`, a person, a
+  key, a `swoosh:` link, or a file holding a link. A bare name of one of your devices is refused with the command
+  to type. A person with one saved machine works and is named on stderr (`alice is alice/laptop.`); with
+  several saved, the command lists them and stops. `ping alice` and `status alice` reported every machine, and
+  `speed alice` dialed the first that answered.
+- **`contact add alice root:<key>` saves a person's root, and `contact add alice/laptop <key>` one machine.** The
+  result goes to stderr (`Added alice/desk.`) and stdout is empty. `contact rm` refuses while links you shared
+  with that contact are live, and names `swoosh revoke <name>`.
+- **A date prints as `25 Feb 2027`, in your local time, and as the time left within 24 hours** (`ends in 1h
+  30m`).
+- **An error starts `error:`, where v0.14.1 started `Error:`, and a warning starts `warning:`.**
+- **`ping` and `status <machine>` print a failed probe as one `error:` line on stderr and nothing on stdout,**
+  such as `error: me/nas: reached, but refused (unavailable: busy)`. The exit is 1.
+- **`serve` prints `Stopped serving.` on stderr when it ends, however it ends.** A `file:` path you type that
+  does not exist refuses the start with `error: <path> does not exist`.
+- **The `serve` banner shows a `relays` row where it showed `internet`.**
+- **`ssh` prints `First connection to me/nas; its key:` and the key whole on the next line.** With no system
+  `ssh` it says `ssh is not on your PATH`.
+- **A file or folder swoosh could not open or read is named with a short reason**, such as `could not open it:
+  permission denied`. A key file open to other users is named with its fix, `chmod 600 <path>`.
+- **`sync` names a device that sends a list signed by another key.** It prints
+  `This device sent a list of your devices signed by a key that is not your root:`, then the device.
+- **A received file's line leads with the time and who sent it,** such as `00:47  me/laptop sent 1.5 KiB:
+  notes.txt`.
+- **A person, a device or a service cannot be named `control`, `lookup`, `me`, `root` or `anyone`.**
 
-### Fixed
-- **A normal `join` or `invite` no longer prints `ERROR relay_recv_channel closed`.** With `RUST_LOG` unset,
-  empty or invalid, only swoosh's own errors print, and no dependency's logs. Setting `RUST_LOG` turns them
-  back on.
-- **`share` refuses a link to a service whose saved definition is invalid.**
-- **A busy `swoosh serve` is no longer read as absent.** When `serve` holds this home but a command cannot
-  reach its socket (another `XDG_RUNTIME_DIR`, `serve` still starting, a full accept queue on macOS), the
-  command stops with `swoosh serve is running for this home, but this command cannot reach it` and the fix,
-  and no longer starts a second node beside it. A lock file that cannot be read, is another user's, or does
-  not answer in time stops it with `could not lock <home.lock>`.
-- **`revoke`, `root restore` and `join` with a reach flag refuse before the act** when `serve` holds the home
-  but cannot be reached, is of another version, does not answer, or has a socket another process answers or that is not yours alone, and print `Nothing was changed.`
-- **A root act that lands and then cannot reach `serve` says so.** `root restore` and `join` print
-  `The change is made and saved here. Your devices have not been told yet.` before the error. `revoke me/<name>`
-  prints `me/<name> is blocked on this machine, not yet on your other devices` and
-  `to finish, run it again: swoosh revoke me/<name>`. The first line also comes before the errors for a
-  `swoosh serve` of another version or one that does not answer.
-  If `serve` is another version, stops answering, or stops after the first exchange of a `revoke` that no newer list held back, the error
-  adds that the sync `serve` runs as it starts tells your devices. After `invite`, `root restore` or a `revoke` a
-  newer list held back, a stopped `serve` ends with `Start it again.` and no such clause.
-- **A command that dials a machine checks it is not this machine first.** `ping me/<this machine>` and the other
-  commands that dial end with `<name> is this machine` (`that key is this machine's` for a key) and exit 2, with
-  or without `swoosh serve`, before anything is opened, minted or asked. A sealed key no longer asks for its
-  passphrase to say so.
-- **A `swoosh serve` of another version, or one that does not answer, ends a command before its own bind.** The lines
-  are `swoosh serve on this machine is a different version` and `swoosh serve did not answer here`. A `serve` that
-  closes the connection without answering is checked against `serve.lock`: held, it counts as not answering; held while its key is
-  replaced, it reads `this machine's key is being replaced`; released, the command runs on its own.
-- **A damaged key file is named before the passphrase is asked.** Without `swoosh serve`, a command that dials
-  any machine and finds a sealed key file whose header names no key prints the damaged-key line.
-- **Updated SSH and filesystem dependencies** following RUSTSEC-2026-0495 and RUSTSEC-2026-0486.
-- **Updated the QUIC transport dependencies** following RUSTSEC-2026-0523, RUSTSEC-2026-0524 and RUSTSEC-2026-0538.
-- **Local badge expiry refusal uses the effective expiry bound.** Renewal expiry checks include the endpoint. Displayed dates and renewal warnings are unchanged.
-- **A push could replace a file in the receiving directory, or write outside it through a symlink.**
-  A pushed file now lands only as a new file inside that directory.
-  A name already taken there is refused, and `send` prints a `skip` line and exits non-zero.
-- **Another machine could make swoosh run out of memory on iroh, its default transport.** The machine sent
-  data out of order, and swoosh held it without limit (RUSTSEC-2026-0185). Any machine that knew your
-  machine's key could do it, and so could a machine you connected to. swoosh now drops a connection that sends
-  data with too many gaps, and a machine can leave at most 16 MiB of unread data per connection.
-- **One datagram from anyone could stop `swoosh serve` on iroh, its default transport.** A single
-  unauthenticated datagram sent to the listening endpoint could make the QUIC library panic, which ends
-  `serve`. It exposes no key or data. This is fixed
-  ([GHSA-58v7-prvq-5462](https://github.com/n0-computer/noq/security/advisories/GHSA-58v7-prvq-5462));
-  v0.14.1 has the bug.
-- **`swoosh root restore` on a machine that was not one of your devices left revoked devices admitted.**
-  `swoosh serve` there let in a device your root had revoked until its standing expired or the root next
-  issued a device list. Restore now applies the revocations on every machine.
+### Removed
+- `swoosh identity` is `swoosh key`. `identity protect` is `swoosh lock`. `identity export` and `identity
+  restore` are `swoosh root backup` and `swoosh root restore` for your root; nothing backs up a machine's key.
+- `swoosh adopt` is `swoosh join`, and `adopt --force` is `join --switch`, which only moves to another root.
+  `join` refuses an invite that ends sooner than this machine's current one, with no flag to override it. `join`
+  does not read `@<path>` or `SWOOSH_INVITE`; give it the invite on stdin.
+- `swoosh invite add <label>` is `swoosh invite <name> --new-key`, and `invite add --for <key>` is `invite <name>
+  <key>`. `invite ls` is bare `swoosh invite`, and `invite rm` is `swoosh revoke me/<name>`.
+- `swoosh grant issue` is `swoosh share`, and `grant narrow` is `share <link>`. `grant revoke` is `swoosh
+  revoke`, and `grant ls` is the `links you shared` block of `swoosh status`. `--for` is the `<who>` argument.
+  `--delegable` and `grant narrow --service` have no replacement.
+- `swoosh contact ls` is the `contacts` block of `swoosh status`, and `contact signet` is `contact add <person>
+  root:<key>`.
+- `swoosh fleet` is `swoosh sync`, and the `roster:` service is gone with it.
+- `swoosh reach` is `swoosh forward`, and `--to` is the last argument. `swoosh fetch --via <peer> <url>` is
+  `swoosh proxy <machine> <url>`, and the `fetch:` service is `proxy:<url>`.
+- `swoosh service ls` is bare `swoosh service`, and `enable` and `disable` are `service on` and `off`. A
+  machine's list of services is shown for your own devices only, at the end of `swoosh status me/<name>`.
+- `swoosh stop --at <peer>` is `swoosh stop me/<name>`.
+- `--present <link>` is gone: give the link where the machine goes, as in `swoosh ssh swoosh:…`.
+- `serve --resident` is gone: every `serve` holds its home.
+- `--transport` is gone: swoosh has one transport.
+- `ping -v` is gone: every probe has a row.
+- `swoosh tree` is gone: use `swoosh --help`.
+
+### Security
+- **A revoke acts on the machine it runs on.** A running `swoosh serve` there refuses the revoked link or device
+  from its next connection and ends sessions open under it. Your other devices stop admitting a revoked device
+  once they have the revoke: where your root is kept, `revoke` offers it to them, and the rest get it at their
+  next sync. Until then they admit it, up to its date. People who shared with your root keep admitting your
+  devices until each one's date.
+- **A link to `anyone` is refused for the shell, `ping`, `speed` and file receiving.** A forward to a local port
+  is not refused, so that link reaches the port for whoever holds it. A link for a person, a machine or a key
+  works only from there and cannot be copied.
+- **An invite made with `--new-key` is a whole device for whoever holds it, until its date.** `join` refuses it
+  as an argument, because other processes can read a command line.
+- **An error prints its reason, not the chain of causes.** `RUST_LOG=swoosh::cause=debug` shows the chain.
+- **A pushed file lands only as a new file inside the receiving directory.** A name already taken is refused. A
+  push could replace a file there, or write outside it through a symlink.
+- **Another machine could make swoosh run out of memory.** It sent data out of order and swoosh held it without
+  limit (RUSTSEC-2026-0185). swoosh now drops a connection that sends data with too many gaps.
+- **One datagram from anyone could stop `swoosh serve`.** A single unauthenticated datagram made the transport
+  library panic. It exposed no key or data
+  ([GHSA-58v7-prvq-5462](https://github.com/n0-computer/noq/security/advisories/GHSA-58v7-prvq-5462)); v0.14.1
+  has the bug.
+- **Dependencies are updated for advisories.** russh is 0.65.1 and rustix 1.1.6, where v0.14.1 had 0.63.1 and
+  1.1.4 (RUSTSEC-2026-0495, RUSTSEC-2026-0486). noq-proto and noq-udp come from a patched fork
+  (RUSTSEC-2026-0523, RUSTSEC-2026-0524, RUSTSEC-2026-0538).
+
+<!-- FOUNDER: closing line at the tag -->
 
 ## v0.14.1
 
