@@ -24,12 +24,14 @@ use tightbeam::identity::AsVerifyKey as _;
 use zeroize::Zeroizing;
 
 use super::{
-    BETWEEN_READS, Committed, MEANWHILE, Minted, Root, RootError, RootPlace, RootVerb, STOP, Seam,
+    BETWEEN_READS, Committed, MEANWHILE, Making, Minted, NewDevice, Root, RootError, RootPlace,
+    RootVerb, STOP, Seam,
 };
 use crate::codec::{Id, MAX_REVOKED, MAX_REVOKED_KEYS};
 use crate::config;
 use crate::contacts::DeviceLabel;
 use crate::home::Home;
+use crate::names::Suggested;
 use crate::passphrase::{Asked, Choice, Prompt};
 use crate::reach_report::{Missed, Reach, Why};
 use crate::roster::{Epoch, Member, RevokedDevice, RosterDoc};
@@ -287,9 +289,15 @@ async fn standing(home: &Home) -> Standing {
 async fn mint_asks_choose_then_repeat() {
     let home = home("mint-asks");
     let mut prompt = Counting::new([PASS]);
-    let minted = Root::mint_to(&home, &mut prompt, &mut io::sink())
-        .await
-        .unwrap();
+    let minted = Root::mint_to(
+        &home,
+        &mut prompt,
+        &Suggested::read(),
+        &mut None,
+        &mut io::sink(),
+    )
+    .await
+    .unwrap();
     assert!(matches!(minted, Minted::Made(_)));
     assert_eq!(
         prompt.events(),
@@ -313,9 +321,15 @@ async fn a_root_made_beside_a_touch_id_only_key_says_to_add_a_passphrase() {
     std::fs::write(home.key(), crate::testkit::touch_id::DEVICE_TOUCH_ID_ALONE).unwrap();
     std::fs::set_permissions(home.key(), std::fs::Permissions::from_mode(0o600)).unwrap();
     let mut out = Vec::new();
-    Root::mint_to(&home, &mut Counting::new([PASS]), &mut out)
-        .await
-        .unwrap();
+    Root::mint_to(
+        &home,
+        &mut Counting::new([PASS]),
+        &Suggested::read(),
+        &mut None,
+        &mut out,
+    )
+    .await
+    .unwrap();
     let out = String::from_utf8(out).unwrap();
     assert!(
         out.contains(crate::identity::TOUCH_ID_ALONE_BESIDE_ROOT),
@@ -324,9 +338,15 @@ async fn a_root_made_beside_a_touch_id_only_key_says_to_add_a_passphrase() {
 
     let home = self::home("mint-beside-plain");
     let mut out = Vec::new();
-    Root::mint_to(&home, &mut Counting::new([PASS]), &mut out)
-        .await
-        .unwrap();
+    Root::mint_to(
+        &home,
+        &mut Counting::new([PASS]),
+        &Suggested::read(),
+        &mut None,
+        &mut out,
+    )
+    .await
+    .unwrap();
     let out = String::from_utf8(out).unwrap();
     assert!(
         !out.contains(crate::identity::TOUCH_ID_ALONE_BESIDE_ROOT),
@@ -337,10 +357,15 @@ async fn a_root_made_beside_a_touch_id_only_key_says_to_add_a_passphrase() {
 #[tokio::test]
 async fn the_first_invite_mints_a_sealed_root_and_this_machines_standing() {
     let home = home("mint-sealed");
-    let Minted::Made(mut root) = Root::mint_to(&home, &mut Counting::new([PASS]), &mut io::sink())
-        .await
-        .unwrap()
-    else {
+    let Minted::Made(mut root) = Root::mint_to(
+        &home,
+        &mut Counting::new([PASS]),
+        &Suggested::read(),
+        &mut None,
+        &mut io::sink(),
+    )
+    .await
+    .unwrap() else {
         panic!("an unpinned home makes a root");
     };
     let root_key = root.key();
@@ -398,7 +423,14 @@ async fn the_first_invite_mints_a_sealed_root_and_this_machines_standing() {
 async fn a_mint_stopped_after_its_list_finishes_without_a_prompt() {
     let home = home("mint-listed");
     STOP.set(Some(Seam::Listed));
-    let stopped = Root::mint_to(&home, &mut Counting::new([PASS]), &mut io::sink()).await;
+    let stopped = Root::mint_to(
+        &home,
+        &mut Counting::new([PASS]),
+        &Suggested::read(),
+        &mut None,
+        &mut io::sink(),
+    )
+    .await;
     STOP.set(None);
     assert!(stopped.is_err());
     assert!(home.devices().exists() && !home.key_cert().exists() && !home.root_pub().exists());
@@ -407,13 +439,16 @@ async fn a_mint_stopped_after_its_list_finishes_without_a_prompt() {
         Standing::InterruptedMint { .. }
     ));
 
-    // The finish the next `invite` runs: the list beside the key carries this machine's standing.
+    // The finish the next `invite` runs: the list beside the key carries this machine's standing. It took a
+    // listed standing, so it says nothing of a root made now; the act presents the root as made.
     let mut prompt = Counting::refusing();
-    let finished = Root::mint_to(&home, &mut prompt, &mut io::sink())
+    let mut said = Vec::new();
+    let finished = Root::mint_to(&home, &mut prompt, &Suggested::read(), &mut None, &mut said)
         .await
         .unwrap();
     assert!(matches!(finished, Minted::Finished));
     assert_eq!(prompt.events(), 0, "no prompt once devices is written");
+    assert_eq!(String::from_utf8(said).unwrap(), "");
     let Standing::HoldsRoot { pin, .. } = standing(&home).await else {
         panic!("the mint finished");
     };
@@ -434,7 +469,14 @@ async fn a_mint_stopped_after_its_list_finishes_without_a_prompt() {
 async fn a_mint_killed_between_badge_and_pin_finishes_without_a_prompt() {
     let home = home("mint-badged");
     STOP.set(Some(Seam::Badged));
-    let stopped = Root::mint_to(&home, &mut Counting::new([PASS]), &mut io::sink()).await;
+    let stopped = Root::mint_to(
+        &home,
+        &mut Counting::new([PASS]),
+        &Suggested::read(),
+        &mut None,
+        &mut io::sink(),
+    )
+    .await;
     STOP.set(None);
     assert!(stopped.is_err());
     assert!(home.key_cert().exists() && !home.root_pub().exists());
@@ -444,9 +486,15 @@ async fn a_mint_killed_between_badge_and_pin_finishes_without_a_prompt() {
     ));
 
     let mut prompt = Counting::refusing();
-    let finished = Root::mint_to(&home, &mut prompt, &mut io::sink())
-        .await
-        .unwrap();
+    let finished = Root::mint_to(
+        &home,
+        &mut prompt,
+        &Suggested::read(),
+        &mut None,
+        &mut io::sink(),
+    )
+    .await
+    .unwrap();
     assert!(matches!(finished, Minted::Finished));
     assert_eq!(prompt.events(), 0);
     assert!(matches!(standing(&home).await, Standing::HoldsRoot { .. }));
@@ -456,19 +504,31 @@ async fn a_mint_killed_between_badge_and_pin_finishes_without_a_prompt() {
 async fn an_interrupted_mint_with_no_list_prompts_once() {
     let home = home("mint-bare");
     STOP.set(Some(Seam::Keyed));
-    let stopped = Root::mint_to(&home, &mut Counting::new([PASS]), &mut io::sink()).await;
+    let stopped = Root::mint_to(
+        &home,
+        &mut Counting::new([PASS]),
+        &Suggested::read(),
+        &mut None,
+        &mut io::sink(),
+    )
+    .await;
     STOP.set(None);
     assert!(stopped.is_err());
     assert!(home.root_key().exists() && !home.devices().exists());
 
     let mut prompt = Counting::new([PASS]);
-    let Minted::Made(mut root) = Root::mint_to(&home, &mut prompt, &mut io::sink())
-        .await
-        .unwrap()
+    let mut said = Vec::new();
+    let Minted::Made(mut root) =
+        Root::mint_to(&home, &mut prompt, &Suggested::read(), &mut None, &mut said)
+            .await
+            .unwrap()
     else {
         panic!("a finish that asked hands back the root it unlocked, so the act asks no more");
     };
     assert!(matches!(standing(&home).await, Standing::HoldsRoot { .. }));
+    // It signed this machine's row: the result says it finished the root, and nothing says a root was made now.
+    assert_eq!(root.first(), Some(Making::Finished));
+    assert_eq!(String::from_utf8(said).unwrap(), "");
     // The act goes on to its cut on the one prompt.
     root.sign_standing(key(LAPTOP), name("laptop"), Duration::from_secs(90 * DAY))
         .unwrap();
@@ -485,7 +545,14 @@ async fn an_interrupted_mint_with_no_list_prompts_once() {
 async fn an_interrupted_mint_takes_no_standing_that_is_not_its_own() {
     let home = home("mint-foreign");
     STOP.set(Some(Seam::Keyed));
-    let stopped = Root::mint_to(&home, &mut Counting::new([PASS]), &mut io::sink()).await;
+    let stopped = Root::mint_to(
+        &home,
+        &mut Counting::new([PASS]),
+        &Suggested::read(),
+        &mut None,
+        &mut io::sink(),
+    )
+    .await;
     STOP.set(None);
     assert!(stopped.is_err());
     // A standing another root signed, left where this machine keeps its own.
@@ -493,9 +560,15 @@ async fn an_interrupted_mint_takes_no_standing_that_is_not_its_own() {
     config::write_badge(&crate::testkit::lock(), &home, &foreign).unwrap();
 
     let mut prompt = Counting::new([PASS]);
-    let minted = Root::mint_to(&home, &mut prompt, &mut io::sink())
-        .await
-        .unwrap();
+    let minted = Root::mint_to(
+        &home,
+        &mut prompt,
+        &Suggested::read(),
+        &mut None,
+        &mut io::sink(),
+    )
+    .await
+    .unwrap();
     assert!(matches!(minted, Minted::Made(_)), "{minted:?}");
     assert_eq!(prompt.events(), 1, "it signs a standing of its own instead");
     let Standing::HoldsRoot { pin, .. } = standing(&home).await else {
@@ -547,40 +620,43 @@ impl Prompt for Marking {
     }
 }
 
+/// A mint says what the first invite makes, then a blank line, then the prompt; after it, the root it made
+/// says nothing of its own: the command draws the result from [`Root::first`]. Red on a line after the prompt
+/// or a past-tense one before it.
 #[tokio::test]
-async fn the_first_root_act_announces_before_the_prompt_and_after_the_mint() {
+async fn the_first_invite_explains_the_root_before_the_prompt() {
     let home = home("mint-lines");
     let log = Log::default();
     let mut prompt = Marking(log.clone(), Counting::new([PASS]));
-    let Minted::Made(mut root) = Root::mint_to(&home, &mut prompt, &mut log.clone())
-        .await
-        .unwrap()
-    else {
+    let Minted::Made(mut root) = Root::mint_to(
+        &home,
+        &mut prompt,
+        &Suggested::of("first-desk.local"),
+        &mut None,
+        &mut log.clone(),
+    )
+    .await
+    .unwrap() else {
         panic!("an unpinned home makes a root");
     };
     root.sign_standing(key(LAPTOP), name("laptop"), Duration::from_secs(90 * DAY))
         .unwrap();
     let _committed = root.commit_to(&mut log.clone()).await.unwrap();
-
-    let date = |label: &str| {
-        let row = root.rows().iter().find(|row| row.label.as_str() == label);
-        super::Date(row.unwrap().until).to_string()
-    };
-    let own = root.rows().iter().find(|row| row.node == key(OWN)).unwrap();
-    let expected = format!(
-        "This makes your root on this machine: a second key, not a machine, that vouches for all your devices.\n\
-         It is locked with a passphrase, which you type whenever you add, renew or revoke a device.\n\
-         <prompt>\n\
-         made your root root:{}, kept on this machine, locked with a passphrase.\n\
-         This machine is me/{} until {}. me/laptop can join until {}.\n\
-         Back up your root now, off this disk: swoosh root backup <dir>\n\
-         To keep it off this machine, back it up, then: swoosh root forget <dir>\n",
-        crate::credential::short(&root.key()),
-        own.label,
-        date(own.label.as_str()),
-        date("laptop"),
+    assert_eq!(root.first(), Some(Making::Made));
+    // Named from the hostname the caller read, never read again here.
+    assert!(
+        root.rows()
+            .iter()
+            .any(|row| row.node == key(OWN) && row.label.as_str() == "first-desk")
     );
-    assert_eq!(String::from_utf8(log.0.borrow().clone()).unwrap(), expected);
+    assert_eq!(
+        String::from_utf8(log.0.borrow().clone()).unwrap(),
+        "This is your first invite, so it makes your root on this machine.\n\
+         Your root is a key that vouches for each of your devices.\n\
+         Its passphrase is asked whenever you add, renew or revoke a device.\n\
+         \n\
+         <prompt>\n"
+    );
 }
 
 // --- present: every check before the prompt ---
@@ -1319,11 +1395,25 @@ async fn a_refused_mint_or_finish_makes_no_key() {
             private(&home.root_key(), &sealed(ROOT));
         }
         let mut prompt = NoTerminal(Counting::new([PASS]));
-        let refused = Root::mint_to(&home, &mut prompt, &mut io::sink()).await;
+        let refused = Root::mint_to(
+            &home,
+            &mut prompt,
+            &Suggested::read(),
+            &mut None,
+            &mut io::sink(),
+        )
+        .await;
         assert!(refused.is_err(), "{half_made}");
         assert!(!home.machine().exists(), "{half_made}");
 
-        let minted = Root::mint_to(&home, &mut Counting::new([PASS]), &mut io::sink()).await;
+        let minted = Root::mint_to(
+            &home,
+            &mut Counting::new([PASS]),
+            &Suggested::read(),
+            &mut None,
+            &mut io::sink(),
+        )
+        .await;
         let Ok(Minted::Made(root)) = minted else {
             panic!("{half_made}: {minted:?}");
         };
@@ -1341,57 +1431,73 @@ async fn a_refused_mint_or_finish_makes_no_key() {
     }
 }
 
+/// A new device under this machine's own name is refused at the mint's list and after a cut, by a key it made
+/// and by a key the root makes, with nothing moved.
 #[tokio::test]
-async fn the_first_invite_under_this_machines_name_moves_this_machine() {
+async fn invite_under_this_machines_name_refuses() {
     let home = home("mint-clash");
-    let Minted::Made(mut root) = Root::mint_to(&home, &mut Counting::new([PASS]), &mut io::sink())
-        .await
-        .unwrap()
-    else {
+    let Minted::Made(mut root) = Root::mint_to(
+        &home,
+        &mut Counting::new([PASS]),
+        &Suggested::read(),
+        &mut None,
+        &mut io::sink(),
+    )
+    .await
+    .unwrap() else {
         panic!("an unpinned home makes a root");
     };
-    let suggested = root
-        .rows()
-        .iter()
-        .find(|row| row.node == key(OWN))
-        .unwrap()
-        .label
-        .clone();
-    root.sign_standing(
-        key(LAPTOP),
-        suggested.clone(),
-        Duration::from_secs(90 * DAY),
-    )
-    .unwrap();
-    let label = |root: &Root, seed: u8| {
+    let own = |root: &Root| {
         root.rows()
             .iter()
-            .find(|row| row.node == key(seed))
+            .find(|row| row.node == key(OWN))
             .unwrap()
             .label
-            .to_string()
+            .clone()
     };
-    assert_eq!(
-        label(&root, LAPTOP),
-        suggested.to_string(),
-        "the invited device keeps its name"
-    );
-    assert_eq!(
-        label(&root, OWN),
-        format!("{suggested}-2"),
-        "this machine moves"
-    );
-
-    // Once the root has published, a name is taken for good.
-    let _committed = root.commit_to(&mut io::sink()).await.unwrap();
-    let own = name(&label(&root, OWN));
-    let refused = root
-        .sign_standing(key(PHONE), own, Duration::from_secs(90 * DAY))
-        .unwrap_err();
-    assert!(
-        matches!(refused, RootError::NameTaken { .. }),
-        "{refused:?}"
-    );
+    let named = own(&root);
+    for cut in [false, true] {
+        if cut {
+            root.sign_standing(key(PHONE), name("phone"), Duration::from_secs(90 * DAY))
+                .unwrap();
+            let _committed = root.commit_to(&mut io::sink()).await.unwrap();
+        }
+        let refused = root
+            .sign_standing(key(LAPTOP), named.clone(), Duration::from_secs(90 * DAY))
+            .unwrap_err();
+        assert!(
+            matches!(&refused, RootError::ThisMachinesName { name, new: NewDevice::Key(asked) }
+                if *name == named && *asked == key(LAPTOP)),
+            "{cut}: {refused:?}"
+        );
+        let refused = root
+            .sign_keyed(named.clone(), Duration::from_secs(90 * DAY))
+            .unwrap_err();
+        assert!(
+            matches!(
+                refused,
+                RootError::ThisMachinesName {
+                    new: NewDevice::NewKey,
+                    ..
+                }
+            ),
+            "{cut}: {refused:?}"
+        );
+        let refused = root
+            .rekey(&named, Duration::from_secs(90 * DAY))
+            .unwrap_err();
+        assert!(
+            matches!(
+                refused,
+                RootError::ThisMachinesName {
+                    new: NewDevice::NewKey,
+                    ..
+                }
+            ),
+            "{cut}: {refused:?}"
+        );
+        assert_eq!(own(&root), named, "{cut}: this machine keeps its name");
+    }
 }
 
 #[tokio::test]
@@ -2553,10 +2659,16 @@ async fn a_change_during_a_mints_or_finishs_prompt_stops_it() {
                 std::fs::remove_file(home.key()).unwrap();
             }
             let mut prompt = Then(|| lands.in_home(&home), Counting::new([PASS]));
-            let error = Root::mint_to(&home, &mut prompt, &mut io::sink())
-                .await
-                .map(|_| ())
-                .unwrap_err();
+            let error = Root::mint_to(
+                &home,
+                &mut prompt,
+                &Suggested::read(),
+                &mut None,
+                &mut io::sink(),
+            )
+            .await
+            .map(|_| ())
+            .unwrap_err();
             if half_made && matches!(lands, Lands::Join) {
                 // Its root beside another root's pin: the records disagree.
                 assert!(matches!(error, RootError::Standing(_)), "{error:?}");
@@ -2847,7 +2959,14 @@ async fn a_killed_restore_finished_by_the_next_act_serves_none_the_copy_revoked(
     STOP.set(None);
     assert!(killed.is_err(), "stopped at the seam");
 
-    let finished = Root::mint_to(&home, &mut Counting::new([PASS]), &mut io::sink()).await;
+    let finished = Root::mint_to(
+        &home,
+        &mut Counting::new([PASS]),
+        &Suggested::read(),
+        &mut None,
+        &mut io::sink(),
+    )
+    .await;
     assert!(matches!(finished, Ok(Minted::Made(_))), "{finished:?}");
     assert!(matches!(standing(&home).await, Standing::HoldsRoot { .. }));
     assert!(
@@ -2875,7 +2994,14 @@ async fn a_finish_brings_its_cuts_revocations_to_the_gate() {
         Standing::InterruptedMint { .. }
     ));
 
-    let finished = Root::mint_to(&home, &mut Counting::new([PASS]), &mut io::sink()).await;
+    let finished = Root::mint_to(
+        &home,
+        &mut Counting::new([PASS]),
+        &Suggested::read(),
+        &mut None,
+        &mut io::sink(),
+    )
+    .await;
     assert!(matches!(finished, Ok(Minted::Made(_))), "{finished:?}");
     assert!(
         serve_admits(&home, PHONE).await,
@@ -3042,7 +3168,14 @@ async fn a_retire_killed_at_each_seam_is_latched_and_finished_by_the_rerun() {
 async fn a_half_made_root_is_retired_as_a_made_one() {
     let minted = home("retire-half-minted");
     STOP.set(Some(Seam::Keyed));
-    let stopped = Root::mint_to(&minted, &mut Counting::new([PASS]), &mut io::sink()).await;
+    let stopped = Root::mint_to(
+        &minted,
+        &mut Counting::new([PASS]),
+        &Suggested::read(),
+        &mut None,
+        &mut io::sink(),
+    )
+    .await;
     STOP.set(None);
     assert!(stopped.is_err());
     assert!(!minted.devices().exists());
@@ -3205,7 +3338,7 @@ fn a_date_within_a_day_gives_the_time_left() {
 }
 
 /// A root act's own lines within a day of the act: a device skipped at its most renewals says its newest
-/// `ends in` the time left, and the first root's lines say `for` it; a second past a day, each its date.
+/// `ends in` the time left; a second past a day, its date.
 /// At a fixed clock. Red on any byte.
 #[test]
 fn a_root_act_within_a_day_says_the_time_left() {
@@ -3242,35 +3375,6 @@ fn a_root_act_within_a_day_says_the_time_left() {
         format!(
             "me/laptop: not renewed, it already has 4 renewals in force (the newest until {})\n",
             super::Date(AT + DAY + 1)
-        )
-    );
-    let made = |own, laptop| {
-        let rows = vec![
-            Member {
-                until: own,
-                ..own_row()
-            },
-            Member {
-                until: laptop,
-                ..row(LAPTOP, "laptop", Vec::new())
-            },
-        ];
-        let mut act = act(rows);
-        act.added.push(key(LAPTOP));
-        let mut out = Vec::new();
-        act.announce_made(&mut out);
-        let out = String::from_utf8(out).unwrap();
-        out.lines().nth(1).unwrap_or_default().to_owned()
-    };
-    assert_eq!(
-        made(AT + 5_400, AT + 30),
-        "This machine is me/desk for 1h 30m. me/laptop can join for under 1m."
-    );
-    assert_eq!(
-        made(AT + DAY + 1, AT + DAY + 1),
-        format!(
-            "This machine is me/desk until {date}. me/laptop can join until {date}.",
-            date = super::Date(AT + DAY + 1)
         )
     );
 }

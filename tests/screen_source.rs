@@ -301,26 +301,16 @@ fn a_landed_line_prints_only_from_its_read_back() {
 }
 
 /// A root's key prints bare, `root:<key>`, never after the word `root`: `root root:` read as a stutter, and
-/// named a `root:` line `status` no longer prints. Each site still owed is listed by its file and the unit
-/// that owes it, and a listed site that no longer holds the phrase fails, so the list only shrinks.
+/// named a `root:` line `status` no longer prints.
 #[test]
 fn no_line_says_root_root() {
-    // The first root's made line is SW6's.
-    const OWED: [&str; 1] = ["root.rs"];
-    let mut seen = [false; OWED.len()];
     for (file, text) in shipped() {
         for (line, literal) in scan(&text).literals {
-            if !literal.contains("root root:") {
-                continue;
-            }
-            match OWED.iter().position(|owed| *owed == file) {
-                Some(at) => seen[at] = true,
-                None => panic!("{file}:{line}: `root root:` in {literal:?}"),
-            }
+            assert!(
+                !literal.contains("root root:"),
+                "{file}:{line}: `root root:` in {literal:?}"
+            );
         }
-    }
-    for (owed, seen) in OWED.iter().zip(seen) {
-        assert!(seen, "{owed} no longer says `root root:`: drop its row");
     }
 }
 

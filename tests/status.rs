@@ -15,6 +15,7 @@ use std::time::SystemTime;
 use bifrost::NodeId;
 use swoosh::config;
 use swoosh::home::Home;
+use swoosh::names::Suggested;
 use swoosh::root::{Minted, Root};
 use swoosh::testkit::{Counting, STANDING_UNTIL, TestNode, TestRoot};
 
@@ -272,7 +273,13 @@ fn status_with_a_root_copy_never_prompts() {
         .build()
         .unwrap();
     let mut prompt = Counting::new(["a passphrase for the root"]);
-    let minted = runtime.block_on(Root::mint(&home, &mut prompt));
+    let minted = runtime.block_on(Root::mint_to(
+        &home,
+        &mut prompt,
+        &Suggested::read(),
+        &mut None,
+        &mut Vec::new(),
+    ));
     assert!(matches!(minted, Ok(Minted::Made(_))), "{minted:?}");
     drop(minted);
     let out = swoosh(&keeps.home(), &["status"]);

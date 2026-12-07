@@ -403,6 +403,8 @@ impl Write for Stream {
     }
 }
 
+impl crate::screen::Paint for Stream {}
+
 /// The scripted passphrase, marking the tape each time it is asked.
 pub(crate) struct Asked {
     pub(crate) inner: Counting,
@@ -595,6 +597,41 @@ async fn invite_live_label_other_key_refuses() {
         &home,
         &before,
     );
+
+    // This machine's own name, at the mint's list and after a cut, by key and with `--new-key`: refused
+    // before the passphrase, with no fix that revokes this machine.
+    for epoch in [1, 2] {
+        let home = scratch("own-name-other-key");
+        holds(&home, &[live(OWN, "desk")], Vec::new()).await;
+        held(&home, &records(epoch, &[live(OWN, "desk")], Vec::new()));
+        let before = snapshot(home.dir());
+        for (args, command) in [
+            (
+                vec!["desk".to_owned(), node(TV).to_string()],
+                format!("swoosh invite <other-name> {}", node(TV)),
+            ),
+            (
+                vec!["desk".to_owned(), "--new-key".to_owned()],
+                "swoosh invite <other-name> --new-key".to_owned(),
+            ),
+        ] {
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            let ran = invite(&home, &args).await;
+            let line = format!(
+                "desk is this machine's name\n  Pick another name for the new device:\n    {command}"
+            );
+            refused_before_writing(&ran, &line, &home, &before);
+            assert_eq!(ran.prompts, 0, "{epoch} {args:?}");
+            assert!(!ran.refusal().contains("revoke"), "{}", ran.refusal());
+        }
+    }
+    // The keeper's own row came with its key: `--new-key` would hand this machine's row a new key.
+    let home = scratch("own-name-seeded");
+    holds(&home, &[carrying(live(OWN, "desk"))], Vec::new()).await;
+    let before = snapshot(home.dir());
+    let ran = invite(&home, &["desk", "--new-key"]).await;
+    refused_before_writing(&ran, "desk is this machine's name\n", &home, &before);
+    assert_eq!(ran.prompts, 0);
 }
 
 #[tokio::test]
@@ -746,38 +783,92 @@ async fn invite_refuses_this_machines_key() {
 
 /// The check before a first root reads this machine's key with no mint: its own key is refused as
 /// [`invite_refuses_this_machines_key`] shows, and on a home with no key file another key passes with no
-/// key file made by the check.
+/// key file made by the check. A new device under the name the first root would give this machine is
+/// refused, whether the hostname gives it or gives none, on a home with no key and on a root whose making
+/// stopped before it listed this machine.
 #[test]
-fn an_own_key_add_reads_by_peek() {
+fn the_first_root_check_refuses_this_machines_key_and_name() {
+    use swoosh::names::Suggested;
     use swoosh::standing::Standing;
 
+    let desk = Suggested::of("desk.local");
     let own = node(OWN).verify_key().unwrap();
+    let tv = node(TV).verify_key().unwrap();
+    let prompt = Asked {
+        inner: Counting::new([PASS]),
+        terminal: true,
+        tape: Tape::default(),
+    };
+    let check = |home: &Home, standing: &Standing, label: &str, ask, named: &Suggested| {
+        super::refuse_before_the_first_root(
+            home,
+            standing,
+            &name(label),
+            ask,
+            named,
+            &prompt,
+            &mut io::sink(),
+        )
+    };
     let home = scratch("own-key-peek");
-    let refused = super::refuse_before_the_first_root(
+    let refused = check(
         &home,
         &Standing::Unpinned,
-        &name("tv"),
+        "tv",
         super::Ask::Add(own),
+        &desk,
     )
-    .expect_err("this machine's own key");
+    .expect_err("own key");
     assert_eq!(
         format!("{refused:#}"),
-        format!(
-            "that is this machine's key; it is already your device me/{}",
-            swoosh::names::suggest()
-        )
+        "that is this machine's key; it is already your device me/desk"
     );
     std::fs::remove_file(home.key()).unwrap();
-    let tv = node(TV).verify_key().unwrap();
-    super::refuse_before_the_first_root(
+    check(&home, &Standing::Unpinned, "tv", super::Ask::Add(tv), &desk).unwrap();
+    assert!(!home.key().exists(), "no key minted by the check");
+
+    // A hostname that leaves no name: the first root would name this machine `this`, and says why.
+    let refused = check(
         &home,
         &Standing::Unpinned,
-        &name("tv"),
-        super::Ask::Add(tv),
+        "this",
+        super::Ask::NewKey,
+        &Suggested::of("..."),
     )
-    .unwrap();
-    assert!(!home.key().exists(), "no key minted by the check");
+    .expect_err("the name the first root gives this machine");
+    assert_eq!(
+        format!("{refused:#}"),
+        "this is this machine's name\n  Its hostname leaves no name, so your first invite names this machine \"this\".\n  \
+         Pick another name for the new device:\n    swoosh invite <other-name> --new-key"
+    );
+    assert!(!home.key().exists(), "no key made by the refusal");
+
+    // The hostname's name, on a home with no key and on a half-made root that lists only another device.
+    let half = scratch("first-hostname-half");
+    root_key_at(&half.root_key());
+    held(&half, &records(0, &[live(LAPTOP, "laptop")], Vec::new()));
+    let interrupted = Standing::InterruptedMint {
+        root_key: TestRoot::seeded(ROOT).node_id(),
+    };
+    for (home, standing) in [(&home, Standing::Unpinned), (&half, interrupted)] {
+        for (ask, command) in [
+            (super::Ask::Add(tv), node(TV).to_string()),
+            (super::Ask::NewKey, "--new-key".to_owned()),
+        ] {
+            let refused =
+                check(home, &standing, "desk", ask, &desk).expect_err("the hostname's name");
+            assert_eq!(
+                format!("{refused:#}"),
+                format!(
+                    "desk is this machine's name\n  Your first invite names this machine from its hostname.\n  \
+                     Pick another name for the new device:\n    swoosh invite <other-name> {command}"
+                )
+            );
+        }
+    }
+    assert!(!home.key().exists(), "no key made by the refusal");
     let _ = std::fs::remove_dir_all(home.dir());
+    let _ = std::fs::remove_dir_all(half.dir());
 }
 
 #[tokio::test]
@@ -802,9 +893,14 @@ async fn invite_refuses_on_a_device_without_the_root() {
 async fn invite_refuses_on_a_half_made_root_before_the_prompt() {
     let home = scratch("half-made");
     root_key_at(&home.root_key());
+    // This machine's row came with its key, so a new key for it is refused only as this machine's name.
     held(
         &home,
-        &records(0, &[live(OWN, "desk"), live(LAPTOP, "laptop")], Vec::new()),
+        &records(
+            0,
+            &[carrying(live(OWN, "desk")), live(LAPTOP, "laptop")],
+            Vec::new(),
+        ),
     );
     let before = snapshot(home.dir());
     let ran = invite(&home, &["phone"]).await;
@@ -818,6 +914,11 @@ async fn invite_refuses_on_a_half_made_root_before_the_prompt() {
     );
     let ran = invite(&home, &["laptop", &node(PHONE).to_string()]).await;
     refused_before_writing(&ran, "me/laptop is ", &home, &before);
+    for asked in [node(PHONE).to_string(), "--new-key".to_owned()] {
+        let ran = invite(&home, &["desk", &asked]).await;
+        refused_before_writing(&ran, "desk is this machine's name\n", &home, &before);
+        assert_eq!(ran.prompts, 0, "{asked}");
+    }
 }
 
 #[tokio::test]
@@ -1130,6 +1231,21 @@ async fn renewing_a_lapsed_row_warns_before_the_prompt_and_says_it_had_ended_aft
     assert!(ran.tape.at("<prompt>") < ran.tape.at(&renewed));
     assert!(!ran.err.contains("stop here"), "{}", ran.err);
 
+    // A root whose making stopped before it listed this machine warns from its half-made records, and the
+    // finish that signs this machine's row says what it renewed, never that it invited.
+    let home = scratch("lapsed-line-half-made");
+    root_key_at(&home.root_key());
+    held(
+        &home,
+        &records(0, core::slice::from_ref(&laptop), Vec::new()),
+    );
+    let ran = invite(&home, &["laptop"]).await;
+    assert!(ran.result.is_ok(), "{:?}: {}", ran.result, ran.err);
+    assert!(ran.tape.at(&warning) < ran.tape.at("<prompt>"));
+    assert!(ran.tape.at("Finished your root.\n") < ran.tape.at(&renewed));
+    assert!(!ran.err.contains("invited"), "{}", ran.err);
+    assert!(!ran.err.contains("can join"), "{}", ran.err);
+
     // At no terminal, the act refuses before its prompt, and warns of nothing it will not do.
     let home = scratch("lapsed-line-no-terminal");
     holds(&home, &[live(OWN, "desk"), laptop], Vec::new()).await;
@@ -1270,7 +1386,8 @@ fn an_invite_ending_within_a_day_says_the_time_left() {
             unchanged: None,
         };
         let mut err = Vec::new();
-        issued.lines(&mut err, "me/tv", until, ended, AT).unwrap();
+        issued.runs(&mut err, "me/tv", until, ended, AT).unwrap();
+        issued.carries(&mut err, "me/tv", until, AT).unwrap();
         String::from_utf8(err).unwrap()
     };
     let soon = AT + 2 * HOUR;
@@ -1353,6 +1470,11 @@ async fn invite_own_name_prints_no_join_line() {
     let home = scratch("own-name");
     holds(&home, core::slice::from_ref(&own), Vec::new()).await;
     let ran = invite(&home, &["desk"]).await;
+    assert_eq!(ran.invite().standing.as_str(), own.standing.as_str());
+    assert_eq!(ran.prompts, 0);
+    assert_eq!(ran.err, alone);
+    // With its own key: the same renewal, never refused as this machine's name.
+    let ran = invite(&home, &["desk", &node(OWN).to_string()]).await;
     assert_eq!(ran.invite().standing.as_str(), own.standing.as_str());
     assert_eq!(ran.prompts, 0);
     assert_eq!(ran.err, alone);
@@ -1772,6 +1894,143 @@ async fn the_invite_prints_before_the_offer() {
     let ran = add_tv(&home).await;
     let printed = ran.out.trim_end().to_owned();
     assert!(ran.tape.at(&printed) < ran.tape.at("<offer>"));
+}
+
+/// The first invite on a home with no key: what it makes before the passphrase, the key it made once the
+/// passphrase is answered, then one screen read back from what the commit wrote, and the invite alone on
+/// stdout. The screen holds the law with names at their longest, and says a name came from the hostname only
+/// where it did. Red on any byte of the result.
+#[tokio::test]
+async fn the_first_invite_result_is_one_screen() {
+    use swoosh::identity::Locks;
+    use swoosh::names::Suggested;
+    use swoosh::root::Making;
+
+    let home = scratch("first-screen");
+    std::fs::remove_file(home.key()).unwrap();
+    let ran = invite(&home, &["tv", &node(TV).to_string()]).await;
+    let _ = ran.invite();
+    let tape = &ran.tape;
+    assert!(tape.at("<prompt>") < tape.at(crate::commands::key::MADE));
+    assert!(tape.at(crate::commands::key::MADE) < tape.at("Made your root and invited tv."));
+    let Ok(swoosh::standing::Standing::HoldsRoot { pin, .. }) =
+        swoosh::standing::Standing::read(&home).await
+    else {
+        panic!("the invite made a root");
+    };
+    let rows = kept(&home).await;
+    let own = rows.iter().find(|row| row.label.as_str() != "tv").unwrap();
+    let tv = row_of(&rows, "tv");
+    let source = match Suggested::of(&swoosh::names::hostname()) {
+        Suggested::Hostname(_) => "named from its hostname.",
+        Suggested::NoName => "because its hostname gives no name.",
+    };
+    let wide = format!("me/{}", own.label).len().max("me/tv".len());
+    let result = format!(
+        "Made your root and invited tv.\n\
+         This machine is me/{own_name}, {source}\n\
+         \n\
+         your root        on this machine\n\
+         \x20 key            root:{pin}\n\
+         \x20 lock           passphrase\n\
+         \n\
+         devices\n\
+         \x20 {own_row:wide$}   this machine, until {own_until}\n\
+         \x20 {tv_row:wide$}   can join until {tv_until}\n\
+         \n\
+         Back up your root now, to a drive off this disk:\n\
+         \x20 swoosh root backup <dir>\n",
+        own_name = own.label,
+        own_row = format!("me/{}", own.label),
+        tv_row = "me/tv",
+        own_until = Date(own.until),
+        tv_until = Date(tv.until),
+    );
+    assert!(ran.err.ends_with(&result), "{}", ran.err);
+    assert!(
+        !ran.err.contains(" runs "),
+        "the block gives the date: {}",
+        ran.err
+    );
+
+    // At a fixed clock, both names at their longest: the outcome and the name's source run on to a lowercase
+    // line, and a device row past 80 puts its value below its name.
+    let own_name = "a".repeat(63);
+    let tv_name = format!("tv{}", "b".repeat(61));
+    let rows = [
+        member(&signed(OWN, &own_name, NINETY, &[AT + 2 * HOUR])),
+        member(&signed(TV, &tv_name, NINETY, &[AT + DAY + 1])),
+    ];
+    let screen = |making, named: &Suggested, rows: &[Member]| {
+        let mut err = Vec::new();
+        super::FirstRoot {
+            making,
+            named,
+            invited: Some(&name(&tv_name)),
+            key: TestRoot::seeded(ROOT).node_id(),
+            rows,
+            own: Some(key(OWN)),
+            locks: Some(Locks::Passphrase),
+            now: AT,
+        }
+        .write(&mut err)
+        .unwrap();
+        String::from_utf8(err).unwrap()
+    };
+    let long = screen(Making::Finished, &Suggested::of(&own_name), &rows);
+    crate::screen::law::holds(&long).unwrap();
+    assert_eq!(
+        long,
+        format!(
+            "Finished your root and\n\
+             invited {tv_name}.\n\
+             This machine is\n\
+             me/{own_name}, named from\n\
+             its hostname.\n\
+             \n\
+             your root        on this machine\n\
+             \x20 key            root:{root}\n\
+             \x20 lock           passphrase\n\
+             \n\
+             devices\n\
+             \x20 me/{own_name}\n\
+             \x20   this machine, for 2h\n\
+             \x20 me/{tv_name}\n\
+             \x20   can join until {until}\n\
+             \n\
+             Back up your root now, to a drive off this disk:\n\
+             \x20 swoosh root backup <dir>\n",
+            root = TestRoot::seeded(ROOT).node_id(),
+            until = Date(AT + DAY + 1),
+        )
+    );
+
+    // The source line claims the hostname only for the name the hostname gave.
+    let named_as = |label: &str, named: &Suggested| {
+        let rows = [member(&signed(OWN, label, NINETY, &[AT + DAY + 1]))];
+        let screen = screen(Making::Made, named, &rows);
+        screen
+            .lines()
+            .find(|line| line.starts_with("This machine is"))
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(
+        named_as("this", &Suggested::of("")),
+        "This machine is me/this, because its hostname gives no name."
+    );
+    assert_eq!(
+        named_as("desk", &Suggested::of("desk.local")),
+        "This machine is me/desk, named from its hostname."
+    );
+    assert_eq!(
+        named_as("desk-2", &Suggested::of("desk.local")),
+        "This machine is me/desk-2."
+    );
+    assert_eq!(
+        named_as("this", &Suggested::of("desk.local")),
+        "This machine is me/this."
+    );
 }
 
 #[tokio::test]

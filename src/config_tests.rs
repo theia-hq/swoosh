@@ -346,7 +346,7 @@ const KEYS_MADE: &[(&str, usize)] = &[
     // `serve`'s identity, twice: `main.rs` says it.
     ("reaching.rs", 1),
     ("bin/swoosh/commands/serve.rs", 1),
-    // A mint and its finish, through one call: not said yet.
+    // A mint and its finish, through one call: handed to `invite`, which says it.
     ("root.rs", 1),
     // Handed to the command, which says it.
     ("root/restore.rs", 1),

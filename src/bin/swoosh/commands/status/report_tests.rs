@@ -1430,6 +1430,8 @@ async fn a_restored_root_keeper_is_told_only_verbs_that_run() {
     swoosh::root::Root::mint_to(
         &home,
         &mut swoosh::testkit::Counting::new(["a passphrase"]),
+        &swoosh::names::Suggested::read(),
+        &mut None,
         &mut Vec::new(),
     )
     .await

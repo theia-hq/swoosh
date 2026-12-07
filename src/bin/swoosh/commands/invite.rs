@@ -21,18 +21,29 @@ use bifrost::NodeId;
 use clap::Args;
 use nauthy::{Link, VerifyKey};
 use swoosh::contacts::{ContactsStore, DeviceLabel, ME};
+use swoosh::escape::LINE_WIDTH;
 use swoosh::home::Home;
+use swoosh::identity::Locks;
 use swoosh::invite::Invite;
+use swoosh::key_file::KeyFile;
+use swoosh::names::Suggested;
 use swoosh::passphrase::Prompt;
 use swoosh::peer::KeyTextError;
 use swoosh::reach_report::Reach;
-use swoosh::root::{self, Date, Minted, Records, Root, RootError, RootPlace, RootVerb};
+use swoosh::root::{
+    self, Date, Making, Minted, NewDevice, Records, Root, RootError, RootPlace, RootVerb,
+};
 use swoosh::roster::Member;
 use swoosh::standing::{Standing, StandingError};
 use swoosh::sync::Dial;
 use swoosh::transport::ReachArgs;
 use tightbeam::duration::Lifetime;
 use tightbeam::identity::AsVerifyKey as _;
+
+use crate::commands::key;
+use crate::commands::lock::root_locks;
+use crate::commands::status::report::COLUMN;
+use crate::screen::{Block, Cell, Paint, Screen};
 
 const DAY: u64 = 24 * 60 * 60;
 
@@ -118,6 +129,17 @@ enum Ask {
     Renew,
 }
 
+impl Ask {
+    /// The new device asked for, as a refusal spells it back; `None` for a renewal, which adds none.
+    fn new_device(self) -> Option<NewDevice> {
+        match self {
+            Self::Add(key) => Some(NewDevice::Key(key)),
+            Self::NewKey => Some(NewDevice::NewKey),
+            Self::Renew => None,
+        }
+    }
+}
+
 /// What the act does, once the records are read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Plan {
@@ -158,7 +180,7 @@ impl InviteCmd {
         prompt: &mut impl Prompt,
         dial: &impl Dial,
         out: &mut impl Write,
-        err: &mut impl Write,
+        err: &mut impl Paint,
     ) -> eyre::Result<()> {
         let place = self.place();
         let Some(name) = self.name else {
@@ -205,16 +227,26 @@ impl InviteCmd {
             }
         }
 
-        let (mut root, plan) = if mints {
-            refuse_before_the_first_root(home, &standing, &name, ask)?;
-            match Root::mint_to(home, prompt, err).await? {
+        // Read once, before the first root's checks: the name they check is the name the mint signs, and the
+        // result's line on where it came from is true of it.
+        let named = mints.then(Suggested::read);
+        let (mut root, plan) = if let Some(named) = &named {
+            refuse_before_the_first_root(home, &standing, &name, ask, named, &*prompt, err)?;
+            let mut made = None;
+            let minted = Root::mint_to(home, prompt, named, &mut made, err).await;
+            // Said as soon as the key is written, so a mint that then fails has said it.
+            key::made(made.as_ref(), key::lock_here(), err);
+            match minted? {
+                // The result names the device, so its line before the passphrase is not said here, after it.
                 Minted::Made(root) => {
-                    let plan = plan(&root.records(), &name, ask, err)?;
+                    let plan = plan(&root.records(), &name, ask, &mut io::sink())?;
                     (*root, plan)
                 }
                 Minted::Finished => present(home, place, prompt, dial, err, &name, ask).await?,
             }
         } else {
+            // This machine's own name, read with no lock, so asking for it costs no passphrase.
+            refuse_this_machines_name(home, place.clone(), &name, ask).await?;
             // Before the prompt, which is the stop: a lapsed device a renewal lets back in, read with no lock.
             if prompt.terminal() {
                 warn_lapsed(home, place.clone(), &name, ask, err).await?;
@@ -295,6 +327,32 @@ impl InviteCmd {
         let until = row.as_ref().map_or(0, |row| row.until);
         let now = root.records().now();
 
+        // A first root's result, read back from the records the commit wrote, before the invite it ends with.
+        // It claims an invite only for a new device: a finish can renew a listed one, which `runs` says below.
+        let invited = match plan {
+            Plan::Add(_) | Plan::Keyed => Some(&name),
+            Plan::Rekey | Plan::Renew => None,
+        };
+        let first = root.first().zip(named.as_ref());
+        if let Some((making, named)) = first {
+            let locks = match KeyFile::root(home).load() {
+                Ok(Some(stored)) => Some(Locks::of(&stored, &*prompt)),
+                _ => None,
+            };
+            // A stderr nobody reads must not stop the invite the commit already made.
+            let _ = FirstRoot {
+                making,
+                named,
+                invited,
+                key: root.key(),
+                rows: root.rows(),
+                own,
+                locks,
+                now: root.records().now(),
+            }
+            .write(err);
+        }
+
         // After the commit, and before the offer: the invite alone on stdout, then what it means.
         let invite = match issued.seed.clone() {
             Some(seed) => Invite::keyed(seed, from, name.clone(), issued.standing.clone()),
@@ -307,7 +365,11 @@ impl InviteCmd {
             let own_row = row.as_ref().is_some_and(|row| Some(row.node) == own);
             writeln!(err, "{}", needs_no_renewal(&name, until, now, own_row))?;
         } else {
-            issued.lines(err, &device, until, ended, now)?;
+            // A first root's result already gave a new device's date.
+            if first.is_none() || invited.is_none() {
+                issued.runs(err, &device, until, ended, now)?;
+            }
+            issued.carries(err, &device, until, now)?;
         }
 
         let reach = committed.offer(dial).await;
@@ -351,11 +413,10 @@ impl Issued {
         }
     }
 
-    /// The lines after a new invite: how long it runs, and, for one that carries a key, who it makes the
-    /// device and that it is not renewed on its own.
-    /// `ended` is the date a renewed device's standing had ended on, when it had. Within a day of `now`, a
-    /// date ahead gives way to the time left: the run line already says it, so it drops its date.
-    fn lines(
+    /// The line after a new invite that says how long it runs. `ended` is the date a renewed device's
+    /// standing had ended on, when it had. Within a day of `now`, a date ahead gives way to the time left: the
+    /// span already says it, so the line drops its date.
+    fn runs(
         &self,
         err: &mut impl Write,
         device: &str,
@@ -364,21 +425,29 @@ impl Issued {
         now: u64,
     ) -> io::Result<()> {
         let date = Date(until);
-        let left = date.left(now);
         let span = swoosh::grants::humanize(self.duration);
         let had_ended = ended.map_or_else(String::new, |ended| {
             format!("; it had ended on {}", Date(ended))
         });
-        let until_date = left.map_or_else(|| format!(", until {date}"), |_| String::new());
+        let until_date = date
+            .left(now)
+            .map_or_else(|| format!(", until {date}"), |_| String::new());
         if self.default {
             writeln!(
                 err,
                 "{device} runs {span} from now{until_date} (the default; --expires sets 1h to \
                  365d){had_ended}."
-            )?;
+            )
         } else {
-            writeln!(err, "{device} runs {span} from now{until_date}{had_ended}.")?;
+            writeln!(err, "{device} runs {span} from now{until_date}{had_ended}.")
         }
+    }
+
+    /// The lines after [`runs`](Self::runs): for an invite that carries a key, who it makes the device and
+    /// that it is not renewed on its own; for a short one, that a leaked copy dies with it.
+    fn carries(&self, err: &mut impl Write, device: &str, until: u64, now: u64) -> io::Result<()> {
+        let date = Date(until);
+        let left = date.left(now);
         match self.old_invite_until {
             Some(old) => writeln!(
                 err,
@@ -439,6 +508,9 @@ fn plan(
     ask: Ask,
     err: &mut impl Write,
 ) -> Result<Plan, RootError> {
+    if let Some(new) = ask.new_device() {
+        records.check_own_name(name, new)?;
+    }
     let device = records.device(name);
     let plan = match (ask, device) {
         (Ask::Add(key), Some(row)) if row.node == key => Plan::Renew,
@@ -476,10 +548,20 @@ async fn warn_lapsed(
     let Ok(inspected) = Root::inspect(home, place).await else {
         return Ok(());
     };
-    let now = unix_now();
-    let lapsed = inspected.rows().iter().find(|row| {
-        &row.label == name
-            && row.until <= now
+    lapsed_warning(&inspected.records(), name, ask, unix_now(), err)
+}
+
+/// [`warn_lapsed`]'s line, from `records` already read: the first invite reads a half-made root's records
+/// with no lock to refuse before its prompt, and warns from the same read.
+fn lapsed_warning(
+    records: &Records<'_>,
+    name: &DeviceLabel,
+    ask: Ask,
+    now: u64,
+    err: &mut impl Write,
+) -> io::Result<()> {
+    let lapsed = records.device(name).filter(|row| {
+        row.until <= now
             && match ask {
                 Ask::Add(key) => row.node == key,
                 Ask::Renew => true,
@@ -500,27 +582,196 @@ async fn warn_lapsed(
 
 /// Before a root is made or finished here, refuse what its records would once it is, so the refusal
 /// costs no prompt and writes nothing: this machine's own key, which becomes its first device, read with
-/// no mint, since a home with no key has no key to match; and for a root whose making or restore was
-/// interrupted, whatever its records refuse, or, for a new root, a renewal, since it has no device yet.
+/// no mint, since a home with no key has no key to match; for a root whose making or restore was
+/// interrupted, whatever its records refuse, or, for a new root, a renewal, since it has no device yet;
+/// and the name the root would give this machine from `named`, where no row names it yet. Past every
+/// refusal, at a terminal, an interrupted root warns of a lapsed device the act would renew, as any
+/// renewal does before its prompt.
 fn refuse_before_the_first_root(
     home: &Home,
     standing: &Standing,
     name: &DeviceLabel,
     ask: Ask,
+    named: &Suggested,
+    prompt: &impl Prompt,
+    err: &mut impl Write,
 ) -> eyre::Result<()> {
-    if let Standing::InterruptedMint { root_key } = standing {
-        let half = Root::half_made(home, *root_key)?;
+    let half = match standing {
+        Standing::InterruptedMint { root_key } => Some(Root::half_made(home, *root_key)?),
+        _ => None,
+    };
+    let names_this = if let Some(half) = &half {
         plan(&half.records(), name, ask, &mut io::sink())?;
+        half.names_this(named)
     } else if let Ask::Renew = ask {
         return Err(RootError::NoDeviceToRenew { name: name.clone() }.into());
-    }
+    } else {
+        Some(named.name().as_str().parse()?)
+    };
     if let Ask::Add(key) = ask
         && swoosh::identity::peek(home)?.and_then(|own| own.verify_key().ok()) == Some(key)
     {
-        let own = swoosh::names::suggest().as_str().parse()?;
+        let own = named.name().as_str().parse()?;
         return Err(RootError::OwnKey { name: own }.into());
     }
+    if let Some(new) = ask.new_device()
+        && names_this.as_ref() == Some(name)
+    {
+        return Err(RootError::FirstName {
+            name: name.clone(),
+            named: named.clone(),
+            new,
+        }
+        .into());
+    }
+    if let Some(half) = &half
+        && prompt.terminal()
+    {
+        let records = half.records();
+        lapsed_warning(&records, name, ask, records.now(), err)?;
+    }
     Ok(())
+}
+
+/// Refuse a new device under this machine's own name from the records read with no lock and no prompt, as
+/// the act will check them again after its unlock: the read costs no passphrase. A root that cannot be read
+/// refuses nothing here; the act refuses it before its prompt.
+async fn refuse_this_machines_name(
+    home: &Home,
+    place: RootPlace,
+    name: &DeviceLabel,
+    ask: Ask,
+) -> Result<(), RootError> {
+    let Some(new) = ask.new_device() else {
+        return Ok(());
+    };
+    let Ok(inspected) = Root::inspect(home, place).await else {
+        return Ok(());
+    };
+    inspected.records().check_own_name(name, new)
+}
+
+/// What the first invite says once its root is made, or finished by signing this machine's row: what it did,
+/// where this machine's name came from, the root's place, key and locks, this machine and any new device, and
+/// the one step, each read back from the records the commit wrote. The invite follows it on stdout.
+struct FirstRoot<'a> {
+    making: Making,
+    /// The name the mint named this machine from.
+    named: &'a Suggested,
+    /// The new device the invite is for; `None` where the act renewed or rekeyed a listed one, which this
+    /// screen does not claim as an invite.
+    invited: Option<&'a DeviceLabel>,
+    /// The root's key.
+    key: NodeId,
+    /// The live devices the commit wrote.
+    rows: &'a [Member],
+    /// This machine's key.
+    own: Option<VerifyKey>,
+    /// The root's locks, read from its key file's header; `None` where it could not be read, which claims none.
+    locks: Option<Locks>,
+    /// When the act ran, in unix seconds.
+    now: u64,
+}
+
+impl FirstRoot<'_> {
+    fn write(&self, err: &mut impl Paint) -> io::Result<()> {
+        let now = self.now;
+        let own = self.rows.iter().find(|row| Some(row.node) == self.own);
+        let invited = self
+            .invited
+            .and_then(|name| self.rows.iter().find(|row| &row.label == name));
+
+        let did = match self.making {
+            Making::Made => "Made your root",
+            Making::Finished => "Finished your root",
+        };
+        let mut said = match self.invited {
+            Some(name) => wrapped(words(did).chain(["and".to_owned(), format!("invited {name}.")])),
+            None => vec![format!("{did}.")],
+        };
+        if let Some(own) = own {
+            // Where the name came from, only where it did: a name the hostname did not give claims none.
+            let (name, why) = match self.named {
+                Suggested::Hostname(from) if from.as_str() == own.label.as_str() => {
+                    (format!("me/{},", own.label), "named from its hostname.")
+                }
+                Suggested::NoName if own.label.as_str() == "this" => (
+                    format!("me/{},", own.label),
+                    "because its hostname gives no name.",
+                ),
+                Suggested::Hostname(_) | Suggested::NoName => (format!("me/{}.", own.label), ""),
+            };
+            said.extend(wrapped(
+                words("This machine is").chain([name]).chain(words(why)),
+            ));
+        }
+        let outcome = said.into_iter().fold(Block::default(), Block::text);
+
+        let key = format!("root:{}", self.key);
+        let your_root = Block::titled("your root")
+            .column(COLUMN)
+            .value(Cell::Word("on this machine"))
+            .row([Cell::Word("key"), Cell::Token(&key)]);
+        let your_root = match self.locks {
+            Some(locks) => your_root.row([Cell::Word("lock"), Cell::Word(root_locks(locks))]),
+            None => your_root,
+        };
+
+        let devices: Vec<(String, String)> = own
+            .map(|row| (row, "this machine, "))
+            .into_iter()
+            .chain(invited.map(|row| (row, "can join ")))
+            .map(|(row, what)| {
+                let lasts = match Date(row.until).left(now) {
+                    Some(left) => format!("for {left}"),
+                    None => format!("until {}", Date(row.until)),
+                };
+                (format!("me/{}", row.label), format!("{what}{lasts}"))
+            })
+            .collect();
+        // One column three past the longest name that fits on its line; a longer one puts its value below it.
+        let fits = devices
+            .iter()
+            .filter(|(name, value)| 2 + name.len() + 3 + value.len() <= LINE_WIDTH)
+            .map(|(name, _)| name.len())
+            .max()
+            .unwrap_or(0);
+        let devices_block = devices.iter().fold(
+            Block::titled("devices").columns([fits + 5]),
+            |block, (name, value)| block.row([Cell::Token(name), Cell::Escaped(value)]),
+        );
+
+        let backup = Block::default()
+            .text("Back up your root now, to a drive off this disk:".to_owned())
+            .command("swoosh root backup <dir>".to_owned());
+        Screen::default()
+            .block(outcome)
+            .block(your_root)
+            .block(devices_block)
+            .block(backup)
+            .write(err)
+    }
+}
+
+/// `text`'s words, each its own span.
+fn words(text: &'static str) -> impl Iterator<Item = String> {
+    text.split_whitespace().map(str::to_owned)
+}
+
+/// One sentence of `spans`, a space apart, in lines of at most 80, a span never split: a sentence a long name
+/// pushes past 80 runs on to the next line, which starts with a lowercase span as the screen law reads one.
+fn wrapped(spans: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for span in spans {
+        match lines.last_mut() {
+            Some(line) if line.len() + 1 + span.len() <= LINE_WIDTH => {
+                line.push(' ');
+                line.push_str(&span);
+            }
+            _ => lines.push(span),
+        }
+    }
+    lines
 }
 
 /// Refuse a name that is a contact's: a person is shared with, never made one of your devices.

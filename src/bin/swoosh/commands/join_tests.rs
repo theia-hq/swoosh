@@ -1193,8 +1193,7 @@ async fn no_printed_line_names_a_retired_root_command() {
     assert!(made.result.is_ok(), "{:?}: {}", made.result, made.err);
     assert!(
         made.err.contains(
-            "Back up your root now, off this disk: swoosh root backup <dir>\n\
-             To keep it off this machine, back it up, then: swoosh root forget <dir>\n"
+            "Back up your root now, to a drive off this disk:\n  swoosh root backup <dir>\n"
         ),
         "{}",
         made.err

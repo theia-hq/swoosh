@@ -106,15 +106,19 @@ async fn root_lock_in_a_dir_changes_the_copy() {
     assert_eq!(std::fs::read(home.root_key()).unwrap(), kept);
 }
 
-/// No root on this machine, and no `<dir>`: the first invite makes one. Red when the generic refusal prints.
+/// No root on this machine, and no `<dir>`: the first invite makes one, in the words every root act refuses
+/// with where no root is kept. Red when the generic refusal prints.
 #[tokio::test]
 async fn root_lock_with_no_root_and_no_dir_names_invite() {
     let home = scratch("root-lock-none");
     let (result, _) = root_lock(&home, None, &mut Counting::refusing()).await;
+    let refused = format!("{:#}", result.unwrap_err());
     assert_eq!(
-        format!("{:#}", result.unwrap_err()),
-        "this machine holds no root; your first invite makes one: swoosh invite <name> <key>"
+        refused,
+        "this machine holds no root\n  Your first invite makes one:\n    swoosh invite <name> <key>"
     );
+    assert_eq!(refused, swoosh::root::RootError::NoRootHere.to_string());
+    crate::screen::law::holds(&format!("error: {refused}")).unwrap();
 }
 
 /// On a device of a root kept elsewhere, with no `<dir>`: the copy form. Red when the generic refusal
@@ -152,9 +156,15 @@ async fn a_root_passphrase_below_the_minimum_is_refused() {
     // At the mint.
     let home = scratch("root-short-mint");
     let before = content(&home);
-    let refused = swoosh::root::Root::mint_to(&home, &mut Counting::new(short), &mut Vec::new())
-        .await
-        .expect_err("a short root passphrase");
+    let refused = swoosh::root::Root::mint_to(
+        &home,
+        &mut Counting::new(short),
+        &swoosh::names::Suggested::read(),
+        &mut None,
+        &mut Vec::new(),
+    )
+    .await
+    .expect_err("a short root passphrase");
     assert_eq!(refused.to_string(), swoosh::passphrase::TOO_SHORT_LAST);
     assert!(content(&home) == before, "no root made");
 

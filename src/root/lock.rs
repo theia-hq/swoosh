@@ -25,7 +25,9 @@ use crate::touch::{self, Touch, TouchAct, TouchHere};
 #[derive(Debug, thiserror::Error)]
 pub enum RootLockError {
     /// No `<dir>`, and this machine keeps no root and is no root's device.
-    #[error("this machine holds no root; your first invite makes one: swoosh invite <name> <key>")]
+    #[error(
+        "this machine holds no root\n  Your first invite makes one:\n    swoosh invite <name> <key>"
+    )]
     NoRoot,
     /// No `<dir>`, on a device of a root kept elsewhere.
     #[error("your root is not on this machine; to change it in a copy: swoosh root lock <dir>")]
