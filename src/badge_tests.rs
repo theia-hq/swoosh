@@ -89,22 +89,13 @@ fn an_unreadable_expiry_is_its_own_state() {
 /// (`status`), so one badge reads the same on the device and on the signet machine.
 #[test]
 fn an_expiry_renders_as_a_span_in_the_ledger_vocabulary() {
-    assert_eq!(
-        Expiry::Live { left: 34 * DAY }.to_string(),
-        "expires in 34d"
-    );
+    assert_eq!(Expiry::Live { left: 34 * DAY }.to_string(), "ends in 34d");
     assert_eq!(
         Expiry::Expiring { left: 12 * DAY }.to_string(),
-        "expires in 12d"
+        "ends in 12d"
     );
-    assert_eq!(
-        Expiry::Expired { ago: 6 * DAY }.to_string(),
-        "expired 6d ago"
-    );
-    assert!(
-        Expiry::Unknown.to_string().contains("unknown"),
-        "the unreadable case must read as unknown, never as a span"
-    );
+    assert_eq!(Expiry::Expired { ago: 6 * DAY }.to_string(), "ended 6d ago");
+    assert_eq!(Expiry::Unknown.to_string(), "has no end it can read");
 }
 
 /// The end-to-end read over a REAL signed badge, not a hand-made `Option`: a badge minted for a 90-day

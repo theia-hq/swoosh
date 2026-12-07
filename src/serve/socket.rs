@@ -971,7 +971,7 @@ pub enum ControlError {
     #[error("a service list in a swoosh serve message is not valid")]
     Catalog(#[source] eyre::Report),
     /// The resident refused the request, in the wire refusal vocabulary.
-    #[error("the resident refused: {0}")]
+    #[error("swoosh serve refused: {0}")]
     Refused(String),
     /// An Open body that breaks its grammar. Fixed text naming the field, never its bytes, so it may
     /// answer the request on the wire.

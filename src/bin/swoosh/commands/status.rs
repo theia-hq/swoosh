@@ -588,7 +588,7 @@ mod tests {
         }
 
         async fn open_bi(&self) -> Result<(Self::Write, Self::Read), bifrost::Error> {
-            Err(bifrost::Error::Stream("peer went away".into()))
+            Err(bifrost::Error::Stream("machine went away".into()))
         }
 
         async fn accept_bi(&self) -> Result<(Self::Write, Self::Read), bifrost::Error> {
@@ -1101,7 +1101,7 @@ mod tests {
                     log,
                     [
                         "stderr: error: me/nas: reached, but the probe failed",
-                        "stderr:   reason   stream: peer went away",
+                        "stderr:   reason   stream: machine went away",
                         "Finish"
                     ]
                 );

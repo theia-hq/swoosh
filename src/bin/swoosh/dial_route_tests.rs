@@ -949,7 +949,7 @@ fn the_warning_prints_before_the_first_open() {
     use crate::commands::invite::invite_tests::{OWN, ROOT};
 
     on_a_big_stack(async || {
-        let warning = "warning: this device's standing expires in";
+        let warning = "warning: this machine stops being one of your devices in";
         let file = a_file("warn-order");
         for argv in the_four("me/nas", &file, &[]) {
             for (key, warns) in [(node(OWN), true), (node(NAS), false)] {

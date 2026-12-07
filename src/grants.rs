@@ -131,8 +131,8 @@ impl Grants {
             }
             match GrantRecord::from_line(line) {
                 Ok(record) => records.push(record),
-                Err(error) => eprintln!(
-                    "warning: skipping malformed grant ledger line {} in {}: {error}",
+                Err(_) => eprintln!(
+                    "warning: skipping line {} of {}, which is not a link record",
                     index + 1,
                     EscapedPath(&self.path)
                 ),
@@ -340,7 +340,7 @@ impl IssuedLedger {
                     tracing::error!(
                         path = %EscapedPath(&self.path),
                         %error,
-                        "the grants ledger cannot be read; no link this machine signed is admitted until it can"
+                        "the list of links this machine made cannot be read, so no link it made is admitted until it can"
                     );
                 }
                 false
@@ -767,7 +767,7 @@ pub enum LedgerError {
     #[error("a saved access entry has an invalid expiry")]
     Expiry(#[source] ParseIntError),
     /// A line's root-id field was not valid hex.
-    #[error("grants ledger has an invalid root id")]
+    #[error("the links file has an invalid root id")]
     RootId,
 }
 

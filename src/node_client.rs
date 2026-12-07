@@ -687,9 +687,9 @@ impl NodeClient for ControlClient {
 /// protocol failures separately; its state, resource and peer failures are not version skew.
 pub fn control_error_report(error: ControlError) -> eyre::Report {
     match error {
-        ControlError::Protocol(reason) => eyre::eyre!(
-            "the resident is a different swoosh version ({reason}); restart it with this binary"
-        ),
+        // The protocol's reason is library text, so it rides the chain, never the line.
+        protocol @ ControlError::Protocol(_) => eyre::Report::new(protocol)
+            .wrap_err("swoosh serve here is a different version\n  Restart it with this swoosh."),
         other => eyre::Report::new(other),
     }
 }

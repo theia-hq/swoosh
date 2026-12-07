@@ -127,10 +127,10 @@ impl fmt::Debug for Hints {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum HintsError {
     /// More than [`Hints::MAX`] addresses.
-    #[error("at most {} dial hints per open", Hints::MAX)]
+    #[error("at most {} addresses per connection", Hints::MAX)]
     TooMany,
     /// An address that is never a peer's endpoint.
-    #[error("a dial hint is not an address a machine can be reached at")]
+    #[error("an address is not one a machine can be reached at")]
     Unusable,
 }
 

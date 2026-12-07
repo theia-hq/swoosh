@@ -1,7 +1,7 @@
-//! The screen law's two mechanical predicates, case-and-period and width, applied by a line's shape so no
-//! line is an exception. [`Screen::write`](super::Screen::write) holds every block a test writes to them;
-//! [`read`] holds a screen given as plain text, its shapes recognised from the text, and [`holds`] a run's
-//! captured output the same way.
+//! The screen law's three mechanical predicates, case-and-period, width and retired words, applied by a
+//! line's shape so no line is an exception. [`Screen::write`](super::Screen::write) holds every block a
+//! test writes to them; [`read`] holds a screen given as plain text, its shapes recognised from the text,
+//! and [`holds`] a run's captured output the same way.
 
 use core::fmt;
 
@@ -15,7 +15,8 @@ const NAMES: &[&str] = &["Touch ID"];
 /// is one word, spaces and all.
 const UNBREAKABLE: usize = 40;
 
-/// Which rule a line broke: every rule but [`Rule::Width`] is the case-and-period predicate's.
+/// Which rule a line broke: every rule but [`Rule::Width`] and [`Rule::Retired`] is the case-and-period
+/// predicate's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Rule {
     /// Two sentences never share a line.
@@ -30,6 +31,8 @@ pub(crate) enum Rule {
     SentenceEnd,
     /// No line past 80 scalars, unless it is an unbreakable token alone.
     Width,
+    /// No line prints a word the glossary retired; the entry of [`RETIRED`] it holds.
+    Retired(&'static str),
 }
 
 /// A line that broke the law, and the rule it broke.
@@ -46,11 +49,21 @@ impl fmt::Display for Breach {
     }
 }
 
-/// Hold one block's lines, case and period first.
+/// Hold one block's lines, case and period first, retired words last.
 pub(super) fn hold<'l>(lines: impl IntoIterator<Item = (Shape, &'l str)>) -> Result<(), Breach> {
     let lines: Vec<_> = lines.into_iter().collect();
     case_and_period(&lines)?;
-    width(&lines)
+    width(&lines)?;
+    for &(shape, line) in &lines {
+        // A token alone (a key, a link, an invite) is the reader's to paste, never a word of ours.
+        if shape == Shape::Token {
+            continue;
+        }
+        if let Some(word) = retired_in(line) {
+            return breach(Rule::Retired(word), line);
+        }
+    }
+    Ok(())
 }
 
 /// Hold what a test captured a run printing, its stdout or its stderr, as [`read`] holds a screen: the
@@ -163,6 +176,187 @@ fn width(lines: &[(Shape, &str)]) -> Result<(), Breach> {
         }
     }
     Ok(())
+}
+
+/// The words the glossary retired, the one list printed lines and help are both held to, by how each is
+/// found; each list but [`within`](Self::within) is its entries a comma and a space apart. A line is read
+/// as words, its runs of letters and digits in any case, so `origin` is not found in `original`, and `peer`
+/// is found in `--peer` unless [`ALLOWED`] allows it.
+struct Retired {
+    /// Whole words and phrases, the last word in any plain inflection ([`inflects`]); the engines among
+    /// them, since a path is `direct` or `relayed through <host>`.
+    words: &'static str,
+    /// Nouns, singular or plural only: their verb forms are ordinary words.
+    nouns: &'static str,
+    /// Words cut only in a context: each after the lead its line's text starts with.
+    within: &'static [(&'static str, &'static str)],
+    /// Words cut only before a number: `update 3`, never the verb.
+    counted: &'static str,
+    /// Text as written, in any case, no letter, digit, `_` or `-` touching its start, nor its end when it
+    /// ends in one; one that ends in `.` is a dotted name's head, so a letter or digit follows it.
+    literals: &'static str,
+    /// Commands the product no longer has, their words right after `swoosh` as a shell splits them. Listed
+    /// here alone, never as a literal holding `swoosh`, which the source scan would read as a command named.
+    verbs: &'static str,
+}
+
+/// See [`Retired`].
+const RETIRED: Retired = Retired {
+    words: "statement, fleet, sheer, delegable, sealed, identity, protect, fetch, signet, family, household, \
+            badge, membership, member, capability, bearer, bound, delegate, attenuate, petname, node, node id, \
+            NodeId, peer, host, overlay, gate, family-gated, posture, pin, pinned, standing, roster, \
+            coordination node, hub, resident, control socket, denylist, issuer, mint, origin, metered, \
+            self-rooted, adopt, enroll, root act, device list, dial, menu, keyless shell, sshh, iperf, narrow, \
+            iroh, quic, quirk, noise",
+    nouns: "grant, revocation",
+    within: &[
+        ("lock", "plain"),
+        ("label", "label"),
+        ("trust", "trust"),
+        ("error:", "admitted"),
+        ("passphrase:", "passphrase"),
+    ],
+    counted: "update",
+    literals: "lock.probe, the lock, revocations:, control., lookup., roster:, fleet:, sheer:, sshd:, @file, \
+               --until, --for, revoke-root prepare, revoke-root apply",
+    verbs: "adopt, fleet, invite rm, grant revoke, grant attenuate, contact signet, identity, fetch, reach, \
+            grant, revoke-root, passphrase",
+};
+
+/// What a line may print though a word of it is retired: the flags and variables the product has, and the
+/// prompt for the root's passphrase.
+const ALLOWED: [&str; 5] = [
+    "--home",
+    "--peer",
+    "SWOOSH_HOME",
+    "SWOOSH_PEER",
+    "root passphrase:",
+];
+
+/// The words before a relay's host, which the transport names and may spell an engine's.
+const RELAYED: &str = "relayed through ";
+
+/// The first entry of [`RETIRED`] that `line` prints, past what [`ALLOWED`] allows and the host after
+/// [`RELAYED`].
+pub(crate) fn retired_in(line: &str) -> Option<&'static str> {
+    let mut line = ALLOWED.iter().fold(line.to_owned(), |line, allowed| {
+        line.replace(allowed, &" ".repeat(allowed.len()))
+    });
+    let mut from = 0;
+    while let Some(at) = line[from..].find(RELAYED) {
+        let start = from + at + RELAYED.len();
+        let end = line[start..]
+            .find(char::is_whitespace)
+            .map_or(line.len(), |len| start + len);
+        line.replace_range(start..end, &" ".repeat(end - start));
+        from = end;
+    }
+    let words = tokens(&line);
+    let has = |word: &str| words.iter().any(|found| found == word);
+    fn first(entries: &'static str, found: impl Fn(&str) -> bool) -> Option<&'static str> {
+        entries.split(", ").find(|&entry| found(entry))
+    }
+    first(RETIRED.words, |entry: &str| {
+        let phrase = tokens(entry);
+        let Some((last, head)) = phrase.split_last() else {
+            return false;
+        };
+        words
+            .windows(phrase.len())
+            .any(|run| run[..head.len()] == *head && inflects(&run[head.len()], last))
+    })
+    .or_else(|| {
+        first(RETIRED.nouns, |noun: &str| {
+            has(noun) || has(&format!("{noun}s"))
+        })
+    })
+    .or_else(|| {
+        let text = line.trim_start();
+        RETIRED
+            .within
+            .iter()
+            .find(|(lead, word)| {
+                text.strip_prefix(lead)
+                    .is_some_and(|rest| !rest.starts_with(char::is_alphanumeric))
+                    && has(*word)
+            })
+            .map(|(_, word)| *word)
+    })
+    .or_else(|| {
+        first(RETIRED.counted, |word: &str| {
+            words.windows(2).any(|pair| {
+                pair[0] == word && pair[1].starts_with(|scalar: char| scalar.is_ascii_digit())
+            })
+        })
+    })
+    .or_else(|| first(RETIRED.literals, |text: &str| literal(&line, text)))
+    .or_else(|| {
+        let typed: Vec<&str> = line
+            .split_whitespace()
+            .map(|word| {
+                word.trim_matches(|scalar: char| !scalar.is_alphanumeric() && scalar != '-')
+            })
+            .collect();
+        first(RETIRED.verbs, |verb: &str| {
+            let verb: Vec<&str> = verb.split(' ').collect();
+            typed
+                .windows(verb.len() + 1)
+                .any(|run| run[0] == "swoosh" && run[1..] == *verb)
+        })
+    })
+}
+
+/// `text`'s words: its runs of letters and digits, lowercase.
+fn tokens(text: &str) -> Vec<String> {
+    text.split(|scalar: char| !scalar.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+        .collect()
+}
+
+/// Whether `word` is `stem` or a plain inflection of it: `-s`, `-ed`, `-ing`, `-es` after a sibilant, a
+/// final `e` dropped before `-ed` or `-ing`, a final `y` as `-ies` or `-ied`, and a final consonant
+/// doubled before `-ed` or `-ing` (`pinned`).
+fn inflects(word: &str, stem: &str) -> bool {
+    if word == stem {
+        return true;
+    }
+    if let Some(rest) = word.strip_prefix(stem) {
+        let doubled = stem
+            .chars()
+            .next_back()
+            .filter(|last| !"aeiouy".contains(*last))
+            .and_then(|last| rest.strip_prefix(last));
+        if ["s", "ed", "ing"].contains(&rest)
+            || (rest == "es" && stem.ends_with(['s', 'x', 'z', 'h']))
+            || doubled.is_some_and(|end| end == "ed" || end == "ing")
+        {
+            return true;
+        }
+    }
+    let swapped = |last: char, ends: [&str; 2]| {
+        stem.strip_suffix(last)
+            .and_then(|base| word.strip_prefix(base))
+            .is_some_and(|end| ends.contains(&end))
+    };
+    swapped('e', ["ed", "ing"]) || swapped('y', ["ies", "ied"])
+}
+
+/// Whether `line` holds `text` as [`Retired::literals`] finds it.
+fn literal(line: &str, text: &str) -> bool {
+    let joined = |scalar: char| scalar.is_alphanumeric() || scalar == '_' || scalar == '-';
+    // ASCII case only, so every index into the lowered line is one into the line.
+    let (line, text) = (line.to_ascii_lowercase(), text.to_ascii_lowercase());
+    line.match_indices(&text).any(|(at, _)| {
+        let before = line[..at].chars().next_back();
+        let after = line[at + text.len()..].chars().next();
+        let ends = if text.ends_with('.') {
+            after.is_some_and(char::is_alphanumeric)
+        } else {
+            !(text.ends_with(joined) && after.is_some_and(joined))
+        };
+        !before.is_some_and(joined) && ends
+    })
 }
 
 /// A command's words as a shell splits them, each as written: at whitespace outside quotes, where a `\`

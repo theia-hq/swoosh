@@ -107,7 +107,7 @@ pub enum MalformedOpen {
     #[error("open request is truncated")]
     Truncated,
     /// The peer bytes are not a key bifrost can dial.
-    #[error("open request peer is not a valid key")]
+    #[error("open request machine is not a valid key")]
     Peer,
     /// More than 16 hints.
     #[error("open request has too many hints")]
@@ -140,7 +140,7 @@ pub enum MalformedOpen {
     #[error("open request slip is not a link")]
     Slip,
     /// The slip addresses a node other than the peer, or none bifrost can dial.
-    #[error("open request slip does not address its peer")]
+    #[error("open request link does not address its machine")]
     SlipPeer,
     /// The observation byte is neither 0 nor 1.
     #[error("open request observation mode is unsupported")]

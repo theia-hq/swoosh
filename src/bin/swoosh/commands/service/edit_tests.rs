@@ -478,7 +478,7 @@ async fn add_cli_never_echoes_credentials_or_writes_a_valid_prefix() {
     assert!(error.downcast_ref::<Usage>().is_some());
     assert_eq!(
         error.to_string(),
-        "invalid service definition at index 3: invalid proxy origin"
+        "invalid service definition at index 3: invalid proxy URL"
     );
     for cause in error.chain() {
         let text = format!("{cause:?} {cause}");

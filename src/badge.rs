@@ -79,16 +79,16 @@ impl Expiry {
     }
 }
 
-/// The fragment every expiry surface prints about the badge itself: `expires in 34d`, `expired 6d ago`,
-/// or the unreadable case. The span is [`grants::humanize`]d, the same rendering `status` gives
+/// The fragment an expiry surface prints about the badge itself: `ends in 34d`, `ended 6d ago`, or
+/// `has no end it can read`. The span is [`grants::humanize`]d, the same rendering `status` gives
 /// the issuer side, so one badge reads the same on both machines.
 impl fmt::Display for Expiry {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Unknown => write!(formatter, "expiry unknown (this badge does not carry one)"),
-            Self::Expired { ago } => write!(formatter, "expired {} ago", grants::humanize(*ago)),
+            Self::Unknown => write!(formatter, "has no end it can read"),
+            Self::Expired { ago } => write!(formatter, "ended {} ago", grants::humanize(*ago)),
             Self::Expiring { left } | Self::Live { left } => {
-                write!(formatter, "expires in {}", grants::humanize(*left))
+                write!(formatter, "ends in {}", grants::humanize(*left))
             }
         }
     }

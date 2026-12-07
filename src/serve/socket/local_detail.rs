@@ -34,13 +34,13 @@ impl fmt::Display for LocalDetailLimit {
 #[derive(Debug, thiserror::Error)]
 pub enum LocalDetailError {
     /// The answering resident has no installed startup service state.
-    #[error("the resident has no startup service snapshot")]
+    #[error("swoosh serve has no startup record")]
     MissingStartup,
     /// The complete snapshot exceeds an optional detail limit; no partial snapshot is returned.
     #[error("local service detail exceeds the limit of {0}")]
     LimitExceeded(LocalDetailLimit),
     /// The answering resident cannot represent its state as a valid snapshot.
-    #[error("the resident's local service state is inconsistent")]
+    #[error("swoosh serve's service list is inconsistent")]
     InconsistentState,
     /// Memory allocation failed or reserved capacity exceeded a local service-detail storage limit.
     #[error("local service detail resources are unavailable")]
@@ -48,7 +48,7 @@ pub enum LocalDetailError {
     /// The peer returned a bounded Error reason.
     ///
     /// The reason is retained as data, not parsed into another error kind or included in Display.
-    #[error("the resident could not provide local service detail")]
+    #[error("swoosh serve could not list its services")]
     PeerError(String),
 }
 
@@ -56,13 +56,13 @@ pub enum LocalDetailError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum LocalDetailCaptureError {
     /// No startup service state is installed.
-    #[error("the resident has no startup service snapshot")]
+    #[error("swoosh serve has no startup record")]
     MissingStartup,
     /// The complete snapshot exceeds an optional detail limit.
     #[error("local service detail exceeds the limit of {0}")]
     LimitExceeded(LocalDetailLimit),
     /// Resident state cannot produce a valid snapshot.
-    #[error("the resident's local service state is inconsistent")]
+    #[error("swoosh serve's service list is inconsistent")]
     InconsistentState,
 }
 

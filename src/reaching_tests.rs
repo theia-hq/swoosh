@@ -27,8 +27,9 @@ fn a_stored_badge_covers_its_effective_second_without_extending_advisory_warning
         assert_eq!(presented.as_str(), badge.as_str());
         let advisory = badge::Expiry::read(&badge, now).expect("advisory expiry");
         let expected = match advisory {
-            badge::Expiry::Expiring { .. } => format!(
-                "warning: this device's standing {advisory}\n{}\n",
+            badge::Expiry::Expiring { left } => format!(
+                "warning: this machine stops being one of your devices in {}\n{}\n",
+                crate::grants::humanize(left),
                 badge::remedy()
             ),
             badge::Expiry::Expired { .. } => String::new(),
@@ -41,12 +42,15 @@ fn a_stored_badge_covers_its_effective_second_without_extending_advisory_warning
     let Err(error) = into_slot_at(badge, node, &mut warned, next) else {
         panic!("the next second must refuse the badge");
     };
-    let expiry = badge::Expiry::at(Some(until), next);
+    let badge::Expiry::Expired { ago } = badge::Expiry::at(Some(until), next) else {
+        panic!("the next second is past the bound");
+    };
     assert_eq!(
         error.to_string(),
         format!(
-            "this device's standing {expiry}, so a machine that admits only your devices will refuse \
-             this dial\n{}",
+            "this machine stopped being one of your devices {} ago\n  A machine that admits only your \
+             devices will refuse this connection.\n{}",
+            crate::grants::humanize(ago),
             badge::remedy()
         )
     );
@@ -82,12 +86,15 @@ fn badge_refusal_reads_attenuation_and_propagates_unreadable_bounds() {
     let Err(error) = into_slot_at(badge, node, &mut warned, next) else {
         panic!("the earlier effective bound must refuse");
     };
-    let expiry = badge::Expiry::at(Some(until), next);
+    let badge::Expiry::Expired { ago } = badge::Expiry::at(Some(until), next) else {
+        panic!("the next second is past the bound");
+    };
     assert_eq!(
         error.to_string(),
         format!(
-            "this device's standing {expiry}, so a machine that admits only your devices will refuse \
-             this dial\n{}",
+            "this machine stopped being one of your devices {} ago\n  A machine that admits only your \
+             devices will refuse this connection.\n{}",
+            crate::grants::humanize(ago),
             badge::remedy()
         )
     );

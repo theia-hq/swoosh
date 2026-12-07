@@ -3659,7 +3659,7 @@ fn serve_proxy_without_a_target_is_a_usage_error() {
         let error = swoosh::serve::Mistyped::check(&[entry.to_owned()]).unwrap_err();
         assert_eq!(
             error.to_string(),
-            "invalid service definition at index 1: invalid proxy origin"
+            "invalid service definition at index 1: invalid proxy URL"
         );
     }
 }
@@ -3703,7 +3703,7 @@ fn a_proxy_url_with_a_path_or_query_is_a_usage_error() {
         let error = swoosh::serve::Mistyped::check(&[entry.to_owned()]).unwrap_err();
         assert_eq!(
             error.to_string(),
-            "invalid service definition at index 1: invalid proxy origin"
+            "invalid service definition at index 1: invalid proxy URL"
         );
     }
 
@@ -3734,7 +3734,7 @@ fn a_proxy_url_that_is_not_http_or_https_is_a_usage_error() {
         let error = swoosh::serve::Mistyped::check(&[entry.to_owned()]).unwrap_err();
         assert_eq!(
             error.to_string(),
-            "invalid service definition at index 1: invalid proxy origin"
+            "invalid service definition at index 1: invalid proxy URL"
         );
     }
 }
@@ -3750,7 +3750,7 @@ fn a_proxy_origin_with_userinfo_never_names_the_engine() {
     let line = format!("{error:#}");
     assert_eq!(
         line,
-        "invalid service definition at index 1: invalid proxy origin"
+        "invalid service definition at index 1: invalid proxy URL"
     );
     assert!(!line.contains("fetch"), "{line}");
 }
@@ -3798,7 +3798,7 @@ fn bare_proxy_is_refused_with_the_name_addr_teaching_error() {
     };
     assert_eq!(
         error.to_string(),
-        "invalid service definition at index 1: invalid proxy origin"
+        "invalid service definition at index 1: invalid proxy URL"
     );
 }
 
@@ -3850,7 +3850,7 @@ fn a_proxy_entry_with_no_origin_is_refused_at_the_de_merge() {
         assert!(
             error
                 .to_string()
-                .starts_with("invalid service definition at index 1: invalid proxy origin"),
+                .starts_with("invalid service definition at index 1: invalid proxy URL"),
             "`{entry}`: {error}"
         );
     }

@@ -825,9 +825,9 @@ const TIMED_OUT: &str = "timed out";
 /// The detail a Broken refusal carries.
 const BROKEN: &str = "the connection to the machine failed while opening the stream";
 
-/// The Error an Open gets when this machine's home or badge cannot be read. It names no path and no
+/// The Error an Open gets when this machine's home or key cannot be read. It names no path and no
 /// cause; those stay in the run's log.
-const UNREADABLE_HOME: &str = "this machine's home or badge could not be read";
+const UNREADABLE_HOME: &str = "this machine's home or key could not be read";
 
 /// The Error an observed Open gets once the run has handed out every reference it can.
 const UNOBSERVABLE: &str = "swoosh serve can read no more paths until it restarts";

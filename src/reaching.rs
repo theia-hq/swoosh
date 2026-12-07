@@ -190,15 +190,17 @@ pub async fn warn_expiring(
 /// first says anything about this machine's standing.
 #[derive(Debug, thiserror::Error)]
 pub enum ResolveError {
-    /// The stored badge is past its date, so every gate refuses it.
+    /// The stored badge is past its date, so every gate refuses it. It carries the span alone, since only
+    /// an ended badge refuses: a live or undated one never reaches here.
     #[error(
-        "this device's standing {expiry}, so a machine that admits only your devices will refuse this \
-         dial\n{}",
+        "this machine stopped being one of your devices {} ago\n  A machine that admits only your devices \
+         will refuse this connection.\n{}",
+        crate::grants::humanize(*.ago),
         badge::remedy()
     )]
     Ended {
         /// How long ago it ended.
-        expiry: badge::Expiry,
+        ago: core::time::Duration,
         /// This machine, whose standing ended.
         node: NodeId,
     },
@@ -336,7 +338,7 @@ fn into_slot_at<W: std::io::Write>(
         .valid_until()
         .map_err(|error| ResolveError::Unreadable(error.into()))?;
     match badge::Expiry::at(until, now) {
-        expiry @ badge::Expiry::Expired { .. } => return Err(ResolveError::Ended { expiry, node }),
+        badge::Expiry::Expired { ago } => return Err(ResolveError::Ended { ago, node }),
         badge::Expiry::Expiring { .. } | badge::Expiry::Live { .. } | badge::Expiry::Unknown => {}
     }
     // Exhaustive on purpose: a new reading is a compile error HERE, at the one site that decides whether
@@ -344,12 +346,13 @@ fn into_slot_at<W: std::io::Write>(
     match badge::Expiry::read(&badge, now)? {
         // Alive but inside the window: the dial goes ahead, and the operator is told once, on stderr, so
         // the line never pollutes a piped result.
-        expiry @ badge::Expiry::Expiring { .. } => {
+        badge::Expiry::Expiring { left } => {
             // The write is discarded on failure, like every other warning in the tree: a closed stderr
             // must not fail the dial this line only annotates.
             let _ = writeln!(
                 warn,
-                "warning: this device's standing {expiry}\n{}",
+                "warning: this machine stops being one of your devices in {}\n{}",
+                crate::grants::humanize(left),
                 badge::remedy()
             );
             Ok(badge)
@@ -1082,7 +1085,8 @@ mod tests {
         );
         assert_eq!(warned.matches("warning: ").count(), 1, "{warned}");
         assert!(
-            warned.contains("expires in") && warned.contains("swoosh invite <name>"),
+            warned.contains("stops being one of your devices in")
+                && warned.contains("swoosh invite <name>"),
             "the warning names the remaining life and the remedy, got: {warned}"
         );
     }

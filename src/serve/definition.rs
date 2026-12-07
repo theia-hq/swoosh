@@ -101,7 +101,7 @@ pub enum DefinitionCause {
     #[error("path is not valid UTF-8")]
     Encoding,
     /// Invalid proxy origin.
-    #[error("invalid proxy origin")]
+    #[error("invalid proxy URL")]
     Origin,
     /// Service name already used.
     #[error("service name already used")]

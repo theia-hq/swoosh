@@ -2209,7 +2209,7 @@ async fn revoke_a_root_on_a_device_whose_latch_fails_keeps_its_membership() {
     let ran = revoke_root(&home, ROOT, &prefix(ROOT)).await;
     let refusal = ran.refusal();
     assert!(
-        refusal.contains("is larger than a list of revocations can be"),
+        refusal.contains("is larger than a list of revoked keys can be"),
         "{refusal}"
     );
     assert!(!latched(&home, ROOT));
