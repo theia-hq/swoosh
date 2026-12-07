@@ -704,7 +704,7 @@ async fn a_landed_join_beside_an_unreachable_serve_prints_its_error_once() {
     let (status, stderr) = swoosh(&home, &["join", &invite.to_string()]).await;
     drop(lock);
     assert_eq!(status, Some(1), "{stderr}");
-    let landed = "The change is made and saved here. Your devices have not been told yet.\n";
+    let landed = "The change is made and saved here.\nYour devices have not been told yet.\n";
     assert!(
         stderr.ends_with(&format!("{landed}{}", unreached(&home))),
         "{stderr}"

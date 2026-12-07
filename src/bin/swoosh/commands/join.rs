@@ -156,16 +156,16 @@ impl JoinCmd {
             eyre::bail!("{ONLY_ITS_ROOT}");
         }
         if own == root {
-            eyre::bail!("a machine cannot be its own root's device.");
+            eyre::bail!("a machine cannot be its own root's device");
         }
         if !bound {
             match invite.seed {
                 Some(_) => eyre::bail!("this is not a swoosh invite"),
                 None if from.is_some() => eyre::bail!("{ONLY_ITS_ROOT}"),
                 None => eyre::bail!(
-                    "this invite is for another machine's key; this machine is {own}. Invite this machine: \
-                     swoosh invite {} {own}",
-                    invite.name
+                    "this invite is for another machine's key\n  This machine is {own}.\n  To invite this \
+                     machine:\n    swoosh invite {name} {own}",
+                    name = invite.name
                 ),
             }
         }
@@ -197,9 +197,10 @@ impl JoinCmd {
             Standing::Device { pin, until: held } => {
                 if pin == root && until < held {
                     eyre::bail!(
-                        "this invite ends {}, before this machine's current date {}, so it changes nothing \
-                         here. To end this device sooner: with your root, swoosh revoke me/{name}; then here, \
-                         swoosh leave --new-key, and invite the new key.",
+                        "this invite ends sooner than this machine's current one\n  This invite ends {}.\n  \
+                         This machine's current one ends {}.\n  It changes nothing here.\n  To end this \
+                         device sooner, run this with your root:\n    swoosh revoke me/{name}\n  Then run this \
+                         here:\n    swoosh leave --new-key\n  Then invite the new key.",
                         Date(unix(until)),
                         Date(unix(held)),
                         name = invite.name
@@ -207,8 +208,9 @@ impl JoinCmd {
                 }
                 if pin != root && !self.switch {
                     eyre::bail!(
-                        "this machine trusts root:{pin}; this invite is from root:{root}. To move this \
-                         machine to it: swoosh join --switch."
+                        "this invite is from a different root\n  This machine trusts:\n    root:{pin}\n  \
+                         This invite is from:\n    root:{root}\n  To move this machine to the invite's \
+                         root:\n    swoosh join --switch"
                     );
                 }
                 Some(pin)

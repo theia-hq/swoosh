@@ -211,10 +211,10 @@ impl Toggled {
     fn line(self, name: &str, way: Way) -> String {
         match (self, way) {
             (Self::Turned, _) => format!("Turned {name} {} here.", way.verb()),
-            (Self::Unsaved, Way::Off) => format!("Turned {name} off here. It is not saved here."),
+            (Self::Unsaved, Way::Off) => format!("Turned {name} off here.\nIt is not saved here."),
             // Never "on": a mark cleared for a name not saved opens nothing, and only a `serve` that binds
             // the name, which is not asked, would answer it.
-            (Self::Unsaved, Way::On) => format!("{name} is no longer off. It is not saved here."),
+            (Self::Unsaved, Way::On) => format!("{name} is no longer off.\nIt is not saved here."),
             (Self::Already, _) => format!("{name} is already {}.", way.verb()),
         }
     }

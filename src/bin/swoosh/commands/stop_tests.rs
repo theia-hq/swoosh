@@ -911,7 +911,7 @@ async fn stop_in_the_first_round_prints_not_yet() {
 
 /// The lines a `NotYet` ends `stop me/pi` with.
 const NOT_YET: &str = "me/pi has just started; it cannot be stopped from here yet\n  pi is still syncing \
-                       with your devices. Try again in a minute.";
+                       with your devices.\n  Try again in a minute.";
 
 /// Whether pi's first sync round has ended, so it takes a remote stop.
 enum Round {

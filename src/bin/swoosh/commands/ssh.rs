@@ -105,14 +105,20 @@ pub struct SshCmd {
 impl SshCmd {
     /// Replace this process with the system `ssh` reaching `machine`, the one machine the peer resolved
     /// to, over the overlay. On success swoosh's PID *becomes* ssh (unix); a PATH failure returns before
-    /// any exec, so a caller prints its clean message and exits non-zero.
-    pub fn run(self, machine: &Machine, home: &Home) -> eyre::Result<()> {
-        exec_ssh(self.argv(machine, home)?)
+    /// any exec, so a caller prints its clean message and exits non-zero. A first connection says so on
+    /// `err`.
+    pub fn run(self, machine: &Machine, home: &Home, err: &mut impl io::Write) -> eyre::Result<()> {
+        exec_ssh(self.argv(machine, home, err)?)
     }
 
-    /// Everything [`run`](Self::run) does before the exec: prepare the private host-key book, and
-    /// assemble ssh's argv.
-    fn argv(&self, machine: &Machine, home: &Home) -> eyre::Result<Vec<String>> {
+    /// Everything [`run`](Self::run) does before the exec: prepare the private host-key book, say a first
+    /// connection on `err`, and assemble ssh's argv.
+    fn argv(
+        &self,
+        machine: &Machine,
+        home: &Home,
+        err: &mut impl io::Write,
+    ) -> eyre::Result<Vec<String>> {
         let key = machine.key().to_string();
         // A petname is the host as typed; any other peer's host is its key. known_hosts keys on the key
         // via HostKeyAlias, so the host only names the machine in ssh's own lines (and `%h`, and a user's
@@ -159,14 +165,19 @@ impl SshCmd {
             .collect::<eyre::Result<Vec<_>>>()?;
 
         // swoosh keeps its own host-key book under the RESOLVED home (see module docs): prepare the private
-        // file, and on the first sight of this node id print the id being pinned, so a human can eyeball it
-        // against an out-of-band value. First sight is over the already-authenticated overlay, so this is a
-        // record, not blind TOFU. Same home seam as the identity (`--home`/`SWOOSH_HOME`), so an isolated
-        // run pins into its own book instead of appending to the live one.
+        // file, and on the first sight of this key print it whole, alone on its line. The key is the one
+        // resolved from the user's own book and the connection proves the far end holds it, so the line is a
+        // record of the key, never a claim that anyone checked it and never a question to the person. Same
+        // home seam as the identity (`--home`/`SWOOSH_HOME`), so an isolated run pins into its own book
+        // instead of appending to the live one.
         let known_hosts = known_hosts_path(&home.known_hosts())?;
         prepare_known_hosts(&known_hosts)?;
         if !already_pinned(&known_hosts, &key) {
-            eprintln!("swoosh: pinning {key} on first connection (over the authenticated overlay)");
+            let name = match &self.peer {
+                Peer::Named(reference) => reference.to_string(),
+                Peer::Raw(_) | Peer::Capability { .. } | Peer::Root(_) => "that machine".to_owned(),
+            };
+            writeln!(err, "First connection to {name}; its key:\n  {key}")?;
         }
         Ok(ssh_argv(
             &proxy,
@@ -478,7 +489,7 @@ mod tests {
     /// resolves it.
     fn argv_of(cmd: &SshCmd, home: &Home) -> eyre::Result<Vec<String>> {
         let machine = cmd.peer.machine(&swoosh::contacts::Contacts::default())?;
-        cmd.argv(&machine, home)
+        cmd.argv(&machine, home, &mut io::sink())
     }
 
     /// A real `swoosh:` link (work issues a signet-bound slip for a foreign fleet), so a link-as-peer test
@@ -1129,7 +1140,9 @@ mod tests {
 
     /// The host ssh is given, for every way a peer is typed: a petname as typed, anything else the full
     /// key of the machine dialed. Every byte is printable ASCII, so ssh's host check passes in any locale
-    /// (a short key's `…` failed it under UTF-8), and a link or its file path never becomes the host.
+    /// (a short key's `…` failed it under UTF-8), and a link or its file path never becomes the host. On an
+    /// empty book each is a first connection, which names the machine as typed (`that machine` when it has
+    /// no name) and prints its whole key alone on the next line, never in prose.
     #[test]
     fn the_host_is_ascii_for_every_kind_of_peer() {
         let dir = scratch("host");
@@ -1147,16 +1160,31 @@ mod tests {
         let file = dir.join("nas \u{e9}.link");
         std::fs::write(&file, format!("{link}\n")).expect("write the link file");
         let cases = [
-            ("alice", "alice"),
-            ("alice/desk", "alice/desk"),
-            (KEY, KEY),
-            (link.as_str(), root.as_str()),
-            (file.to_str().expect("a UTF-8 path"), root.as_str()),
+            ("alice", "alice", "alice"),
+            ("alice/desk", "alice/desk", "alice/desk"),
+            (KEY, KEY, "that machine"),
+            (link.as_str(), root.as_str(), "that machine"),
+            (
+                file.to_str().expect("a UTF-8 path"),
+                root.as_str(),
+                "that machine",
+            ),
         ];
-        for (peer, expected) in cases {
+        for (peer, expected, name) in cases {
             let cmd = parse_ssh(&["swoosh", peer]);
             let machine = cmd.peer.machine(&contacts).expect("the peer resolves");
-            let argv = cmd.argv(&machine, &home).expect("the launch assembles");
+            let mut err = Vec::new();
+            let argv = cmd
+                .argv(&machine, &home, &mut err)
+                .expect("the launch assembles");
+            let err = String::from_utf8(err).expect("UTF-8");
+            let key = machine.key().to_string();
+            assert_eq!(
+                err,
+                format!("First connection to {name}; its key:\n  {key}\n"),
+                "the first connection to {peer}"
+            );
+            crate::screen::law::holds(&err).expect("the first connection holds the law");
             let alias = argv
                 .iter()
                 .position(|arg| arg.starts_with("HostKeyAlias="))

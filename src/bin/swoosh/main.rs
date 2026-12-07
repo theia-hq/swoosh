@@ -963,7 +963,7 @@ async fn run() -> eyre::Result<()> {
         Verb::Ssh(cmd) => {
             let store = ContactsStore::open(&home).await?;
             let machine = resolve_machine(&cmd.peer, store.contacts(), "ssh", &argv)?;
-            return cmd.run(&machine, &home);
+            return cmd.run(&machine, &home, &mut std::io::stderr());
         }
         Verb::Outward(outward) => {
             // Before anything is opened or minted: a flag the selected bind would never read is refused

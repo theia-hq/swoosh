@@ -615,7 +615,7 @@ fn control_errors_render_through_their_taxonomy() {
     );
     assert_eq!(
         timeout,
-        "swoosh serve did not answer here\n  Run this command again. If swoosh serve still does not \
+        "swoosh serve did not answer here\n  Run this command again.\n  If swoosh serve still does not \
          answer, restart it."
     );
 

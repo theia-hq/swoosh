@@ -7,7 +7,8 @@ use measure::{MethodRefusal, Refusal};
 use swoosh::serve::control_codec::{OpenLane, PathReply};
 
 use super::{
-    Measured, failed_line, interval_row, observed, path_line, refusal_line, report_over_time, title,
+    Course, Measured, failed_line, interval_row, observed, path_line, refusal_line,
+    report_over_time, title,
 };
 
 /// A method refusal carrying `detail`.
@@ -211,16 +212,31 @@ fn default_output_names_no_transport() {
     ] {
         assert_eq!(title("me/nas", mode), title_line);
     }
-    for (info, row) in [
-        (direct(), "path       direct"),
-        (relayed(), "path       relayed through relay.example"),
-        (bifrost::ConnInfo::default(), "path       unknown"),
+    for (info, course, row) in [
+        (direct(), Course::Held, "path       direct"),
+        (
+            relayed(),
+            Course::Held,
+            "path       relayed through relay.example",
+        ),
+        (
+            bifrost::ConnInfo::default(),
+            Course::Held,
+            "path       unknown",
+        ),
+        // A run whose path moved names the path it ended on as the one it is on now.
+        (direct(), Course::Moved, "path       now direct"),
+        (
+            relayed(),
+            Course::Moved,
+            "path       now relayed through relay.example",
+        ),
     ] {
-        assert_eq!(path_line(&info, 11), row);
+        assert_eq!(path_line(&info, course, 11), row);
     }
     let lines = [
         title("me/nas", measure::Mode::Down),
-        path_line(&direct(), 11),
+        path_line(&direct(), Course::Held, 11),
     ];
     for line in lines {
         assert!(!line.contains("via"), "{line}");
@@ -239,7 +255,9 @@ fn download() -> Measured {
 /// What a measured run prints of `measured` and `observed`: its stdout and its stderr.
 fn printed_of(measured: &Measured, observed: swoosh::observation::Observed) -> (String, String) {
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    measured.print(observed, &mut out, &mut err).unwrap();
+    measured
+        .print(observed, Course::Held, &mut out, &mut err)
+        .unwrap();
     (
         String::from_utf8(out).unwrap(),
         String::from_utf8(err).unwrap(),
@@ -252,10 +270,44 @@ fn printed(observed: swoosh::observation::Observed) -> (String, String) {
 }
 
 /// Through `serve` the path row comes from the Finish after the run. When the Finish fails there is no
-/// row and stderr warns once; a sample that failed earlier is never printed.
-#[test]
-fn the_path_row_through_serve_is_the_finishs_or_a_warning() {
+/// row and stderr warns once; a sample that failed earlier is never printed. A run says `now` only when a
+/// known path moved to another: never for a path that stayed, nor one unknown at the open.
+#[tokio::test(start_paused = true)]
+async fn the_path_row_through_serve_is_the_finishs_or_a_warning() {
     use swoosh::observation::{ObservationError, Observed};
+
+    use crate::commands::through_serve::tests::Events;
+
+    // Through `observed`, from the path read at the open to the one the Finish reads.
+    for (attached, finish, row) in [
+        (
+            direct(),
+            relayed(),
+            "path       now relayed through relay.example",
+        ),
+        (direct(), direct(), "path       direct"),
+        (bifrost::ConnInfo::default(), direct(), "path       direct"),
+    ] {
+        let events =
+            Events::answering([PathReply::Sample(finish.clone()), PathReply::Sample(finish)]);
+        let mut out = Vec::new();
+        // Boxed: a speed run's transfer buffers overflow a test thread's stack.
+        Box::pin(observed(
+            measure::Mode::Down,
+            measure::Limit::ByBytes(1024),
+            &Sources::default(),
+            events.observer(attached).await,
+            "me/nas",
+            async |own| own,
+            &mut out,
+            &mut events.clone(),
+        ))
+        .await
+        .expect("a measured run exits green");
+        let out = String::from_utf8(out).unwrap();
+        assert!(out.contains(&format!("\n{row}\n")), "{out}");
+        crate::screen::law::holds(&out).unwrap();
+    }
 
     let result = "download   18.7 MiB/s   93.6 MiB in 5.0 s\n";
     assert_eq!(
@@ -284,7 +336,9 @@ fn the_path_row_through_serve_is_the_finishs_or_a_warning() {
         last: Err(ObservationError::Unavailable),
         earlier: None,
     };
-    download().print(failed, &mut Vec::new(), &mut err).unwrap();
+    download()
+        .print(failed, Course::Held, &mut Vec::new(), &mut err)
+        .unwrap();
     assert_eq!(
         String::from_utf8(err.into_inner()).unwrap(),
         format!("{warning}warning:{warning:#} could not read the path of this run\n")
@@ -409,6 +463,50 @@ impl bifrost::Session for Failing {
 
     async fn open_bi(&self) -> Result<(Self::Write, Self::Read), bifrost::Error> {
         Err(self.0.borrow_mut().take().unwrap_or(bifrost::Error::Closed))
+    }
+
+    async fn accept_bi(&self) -> Result<(Self::Write, Self::Read), bifrost::Error> {
+        Err(bifrost::Error::Closed)
+    }
+
+    async fn wait_closed(&self) {
+        core::future::pending().await
+    }
+
+    fn close(&self) {}
+
+    fn path_changes(&self) -> bifrost::PathChanges {
+        bifrost::PathChanges::fixed(bifrost::Path::Unknown)
+    }
+}
+
+/// A session whose one stream sources a 1024-byte download, as a machine answering `speed` does. It keeps
+/// the far end of what is written, so the request is taken and never refused.
+#[derive(Default)]
+struct Sources(core::cell::RefCell<Vec<tokio::io::DuplexStream>>);
+
+impl bifrost::Session for Sources {
+    type Write = swoosh::testkit::TestWrite<tokio::io::DuplexStream>;
+    type Read = tokio::io::DuplexStream;
+
+    fn peer(&self) -> bifrost::NodeId {
+        bifrost::NodeId::from_ed25519_secret(&[0x69; 32])
+    }
+
+    async fn open_bi(&self) -> Result<(Self::Write, Self::Read), bifrost::Error> {
+        use tokio::io::AsyncWriteExt as _;
+
+        let mut sourced = Vec::new();
+        measure::protocol::Response::Sourcing
+            .write(&mut sourced)
+            .await
+            .expect("written");
+        sourced.extend_from_slice(&[0; 1024]);
+        let (write, taken) = tokio::io::duplex(1 << 16);
+        let (read, mut source) = tokio::io::duplex(1 << 16);
+        source.write_all(&sourced).await.expect("the bytes fit");
+        self.0.borrow_mut().push(taken);
+        Ok((write.into(), read))
     }
 
     async fn accept_bi(&self) -> Result<(Self::Write, Self::Read), bifrost::Error> {
@@ -552,7 +650,7 @@ async fn speed_own_bind_is_isolated_through_the_source() {
         elapsed: core::time::Duration::ZERO,
     };
     measured
-        .print(follow.finish().await, &mut out, &mut err)
+        .print(follow.finish().await, Course::Held, &mut out, &mut err)
         .expect("written");
     assert_eq!(String::from_utf8(out).expect("text"), "\npath   direct\n");
     assert!(err.is_empty());

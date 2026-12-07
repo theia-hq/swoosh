@@ -398,8 +398,8 @@ fn a_bind_that_uses_neither_reach_flag_refuses_both_by_name() {
     .expect_err("--relay on a bind that never reads it is refused");
     assert_eq!(
         relay.to_string(),
-        "--relay or SWOOSH_RELAY has no effect with --local or SWOOSH_LOCAL\n  swoosh uses no relay when \
-         it runs on this network only."
+        "--relay or SWOOSH_RELAY has no effect with --local or SWOOSH_LOCAL\n  swoosh uses no relay with \
+         --local."
     );
 
     let resolver = bind(
@@ -415,7 +415,7 @@ fn a_bind_that_uses_neither_reach_flag_refuses_both_by_name() {
     assert_eq!(
         resolver.to_string(),
         "--resolver or SWOOSH_RESOLVER has no effect with --local or SWOOSH_LOCAL\n  swoosh publishes no \
-         record when it runs on this network only."
+         record with --local."
     );
 
     // A bind without `--local` is the one that reads both, so it refuses neither.

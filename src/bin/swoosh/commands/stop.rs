@@ -543,7 +543,7 @@ fn confirmed(answer: io::Result<u8>, device: &OwnDevice) -> eyre::Result<()> {
     match answer.map(Answer::decode) {
         Ok(Some(Answer::Done)) => Ok(()),
         Ok(Some(Answer::NotYet)) => eyre::bail!(
-            "{device} has just started; it cannot be stopped from here yet\n  {} is still syncing with your devices. Try again in a minute.",
+            "{device} has just started; it cannot be stopped from here yet\n  {} is still syncing with your devices.\n  Try again in a minute.",
             device.label()
         ),
         Ok(Some(Answer::BadRequest) | None) => {

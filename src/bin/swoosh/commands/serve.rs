@@ -34,6 +34,7 @@ use core::time::Duration;
 use std::ffi::OsString;
 use std::io::{IsTerminal as _, Write as _};
 
+use anstream::AutoStream;
 use bifrost::{Discovery, Node, NodeId, Session, Transport};
 use bifrost_mdns::{Dialable, Missing};
 use clap::Args;
@@ -303,8 +304,8 @@ pub(crate) async fn admitting(
             .is_some_and(|binding| binding.node == root)
     }) {
         eyre::bail!(
-            "root:{root} is {person}'s root: admitting it would admit every one of {person}'s devices. To let \
-             {person} use a service: swoosh share <service> {person}"
+            "that root is {person}'s\n  Admitting it would admit every one of {person}'s devices.\n  To let \
+             {person} use a service:\n    swoosh share <service> {person}"
         );
     }
     let home_lock = HomeWrite::take(home).await?;
@@ -788,7 +789,7 @@ impl ServeCmd {
             let serving = Serving::of(&started, enabled.saved_services().as_ref(), &manifest);
             banner(
                 if self.reach.local {
-                    "swoosh is serving, on this network only"
+                    "swoosh is serving, with relays off"
                 } else {
                     "swoosh is serving"
                 },
@@ -1052,36 +1053,35 @@ fn warn(fact: &impl core::fmt::Display) {
     let _ = warning(fact).write(&mut std::io::stderr());
 }
 
-/// The screen [`warn`] writes: one `warning:` head and its fact's first line, then each later line of the
-/// fact as its own line, so the law reads every one.
+/// The screen [`warn`] writes: one fact under its `warning:` head.
 fn warning(fact: &impl core::fmt::Display) -> Screen<'static> {
+    Screen::default().block(warned(Block::default(), fact))
+}
+
+/// `block` with one `warning:` head added and its fact's first line beside it, then each later line of the
+/// fact as its own line, so the law reads every one.
+fn warned(block: Block<'static>, fact: &impl core::fmt::Display) -> Block<'static> {
     let fact = fact.to_string();
     let mut lines = fact.lines().map(str::to_owned);
     let first = lines.next().unwrap_or_default();
-    let head = Block::default().head(Style::WARNING, "warning:", first);
-    Screen::default().block(lines.fold(head, Block::text))
+    lines.fold(block.head(Style::WARNING, "warning:", first), Block::text)
 }
 
-/// Account for the diagnostic prefix here, not in the library's unprefixed description. Each `warning:`
-/// is styled where `on` shows style; the width counts only its letters.
+/// Every fact a changed `serve.toml` names, each under its own `warning:` head as [`warning`] draws one,
+/// in one block so no blank line parts them; the heads styled where `on` shows style.
 fn waiting_warnings(waiting: &swoosh::serve_toml::Waiting, on: &impl Paint) -> String {
-    let mut out = String::new();
-    for fact in waiting.to_string().lines() {
-        out.push_str(&Style::WARNING.paint("warning:", on).to_string());
-        let mut column = "warning:".len();
-        for word in fact.split_ascii_whitespace() {
-            // Validated service names contain no whitespace, so each name remains one whole token.
-            if column + 1 + word.len() > 80 {
-                out.push_str("\n ");
-                column = 1;
-            }
-            out.push(' ');
-            out.push_str(word);
-            column += 1 + word.len();
-        }
-        out.push('\n');
-    }
-    out
+    let block = waiting
+        .facts()
+        .fold(Block::default(), |block, fact| warned(block, &fact));
+    // Drawn into memory, styled as `on` is, so the caller sends every warning in one write.
+    let mut out = if on.styled() {
+        AutoStream::always(Vec::new())
+    } else {
+        AutoStream::never(Vec::new())
+    };
+    // A screen of heads and lines as written cannot fail to draw, and a `Vec` takes every byte.
+    let _ = Screen::default().block(block).write(&mut out);
+    String::from_utf8_lossy(&out.into_inner()).into_owned()
 }
 
 /// Keep off notices, including under quiet: temporary selection does not imply enabled service.
@@ -1216,7 +1216,7 @@ impl core::fmt::Display for Until {
 /// Which of the `reach` rows a screen shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Scope {
-    /// The banner's: `internet`, the address on this network, and the loopback address when this
+    /// The banner's: `relays`, the address on this network, and the loopback address when this
     /// machine has no network address. A banner is pasted into logs and issues, so it
     /// never shows the public or tunnel address unless `--local` made an address the whole of its reach.
     Banner,
@@ -1241,18 +1241,20 @@ enum Value {
 }
 
 impl ReachRows {
-    /// The rows `scope` shows of `reach`, in class order: internet, public, this network, tunnel, this
+    /// The rows `scope` shows of `reach`, in class order: relays, public, this network, tunnel, this
     /// computer.
     pub(crate) fn of(reach: &Reachable, scope: Scope) -> Self {
-        // With no internet channel an address is the whole of how a peer reaches this machine, so a
+        // With relays and lookup off an address is the whole of how a peer reaches this machine, so a
         // `--local` banner shows every class, one row each.
         let every = scope == Scope::All || reach.internet == Internet::Off;
         let at = &reach.at;
-        let internet = match reach.internet {
+        // The setting, never a reading: `on` says relays and lookup are enabled, not that a relay is
+        // connected.
+        let relays = match reach.internet {
             Internet::On => "on",
             Internet::Off => "off (--local)",
         };
-        let mut rows = vec![("internet", Value::Word(internet))];
+        let mut rows = vec![("relays", Value::Word(relays))];
         if every && let Some(public) = at.public() {
             rows.push(("public", Value::Address(public.to_string())));
         }

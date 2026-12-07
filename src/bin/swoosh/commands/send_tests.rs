@@ -79,12 +79,28 @@ fn sent_names(err: &str) -> Vec<&str> {
         .collect()
 }
 
-/// The file each of `err`'s `skip` lines names, and the rest of its first line.
+/// The file each of `err`'s `warning: did not send` lines names, and its reason: the rest of the line, or
+/// the `reason` row under a head that ends at the name.
 fn skips(err: &str) -> Vec<(&str, &str)> {
-    err.lines()
-        .filter_map(|line| line.strip_prefix("skip "))
-        .filter_map(|line| line.split_once(": "))
-        .collect()
+    let mut lines = err.lines().peekable();
+    let mut skips = Vec::new();
+    while let Some(line) = lines.next() {
+        let Some(rest) = line.strip_prefix("warning: did not send ") else {
+            continue;
+        };
+        let row = lines
+            .peek()
+            .copied()
+            .and_then(|next| next.strip_prefix("  reason   "));
+        match (rest.strip_suffix(':'), row) {
+            (Some(name), Some(reason)) => {
+                skips.push((name, reason));
+                lines.next();
+            }
+            _ => skips.extend(rest.split_once(": ")),
+        }
+    }
+    skips
 }
 
 /// A home whose standing is a device badge for the machine `this`, so a stream presents a real one:
@@ -441,7 +457,7 @@ async fn send_ends_on_a_refusal_every_file_would_repeat() {
             tag == "nh",
             "{tag}: exit 2 only for this machine"
         );
-        assert!(!ran.err.contains("skip "), "{tag}: {}", ran.err);
+        assert!(!ran.err.contains("did not send "), "{tag}: {}", ran.err);
         let heard = tokio::time::timeout(ROW_BOUND, resident)
             .await
             .unwrap()
@@ -468,7 +484,7 @@ async fn send_ends_on_a_refusal_every_file_would_repeat() {
     rig.stop.cancel();
     let report = ran.ended.expect_err("the run ended non-zero");
     assert_eq!(format!("{report:#}"), STOPPED_AFTER_SENT);
-    assert!(!ran.err.contains("skip "), "{}", ran.err);
+    assert!(!ran.err.contains("did not send "), "{}", ran.err);
     let heard = tokio::time::timeout(ROW_BOUND, resident)
         .await
         .unwrap()
@@ -483,7 +499,7 @@ async fn send_ends_on_a_refusal_every_file_would_repeat() {
     let ran = through_socket(&cmd, Rc::new(socket), &peer, None, &contacts).await;
     let report = ran.ended.expect_err("the run ended non-zero");
     assert_eq!(format!("{report:#}"), SERVE_STOPPED);
-    assert!(!ran.err.contains("skip "), "{}", ran.err);
+    assert!(!ran.err.contains("did not send "), "{}", ran.err);
 
     // A slip for another machine: no Open is sent, and the run ends on the malformed request's line.
     let mut served = Served::new("send-ends-malformed").await;
@@ -945,7 +961,7 @@ async fn a_hostile_file_name_prints_escaped_once_in_a_skip() {
     assert!(ran.ended.is_err(), "a refused stream is a skip");
     assert_eq!(
         ran.err,
-        "skip a\\rb\\u{1b}[2Kc\\u{202e}.txt: stream refused: unavailable: no\n"
+        "warning: did not send a\\rb\\u{1b}[2Kc\\u{202e}.txt:\n  reason   stream refused: unavailable: no\n"
     );
 }
 
@@ -1064,8 +1080,8 @@ async fn send_skips_a_file_whose_open_fails_alone() {
     assert_eq!(
         unsent,
         format!(
-            "skip {skipped}: too many connections open through swoosh serve on this machine\n  Close \
-             one, or wait for one to end, then try again.\n"
+            "warning: did not send {skipped}:\n  reason   too many connections open through swoosh serve on \
+             this machine\n  Close one, or wait for one to end, then try again.\n"
         )
     );
     let heard = tokio::time::timeout(ROW_BOUND, resident)
@@ -1412,7 +1428,7 @@ async fn a_hostile_refusal_prints_escaped() {
         // Too long beside the name, the reason takes a detail line of its own, labelled as a row, and is cut
         // to the room the label leaves, the last escape cut whole.
         format!(
-            "skip swoosh-send-{}-refused.txt:\n  reason   stream refused: unavailable: \
+            "warning: did not send swoosh-send-{}-refused.txt:\n  reason   stream refused: unavailable: \
              no\\r\\u{{1b}}[2Ksent a.txt (1 bytes)\u{2026}\n",
             std::process::id()
         )
@@ -1482,7 +1498,7 @@ async fn a_refused_send_to_your_device_ends_with_one_refusal() {
         ),
         "me/nas does not serve recv\n  Only nas can add it; on nas, run:\n    swoosh service add recv:<dir>"
     );
-    assert!(!ran.err.contains("skip "), "{}", ran.err);
+    assert!(!ran.err.contains("did not send "), "{}", ran.err);
     let asked: Vec<String> = scripted_peer
         .requests()
         .into_iter()
@@ -1621,7 +1637,7 @@ fn a_wide_skip_line_cannot_forge_a_line() {
     // A short reason stays beside its name.
     assert_eq!(
         super::skip_line("f0.txt", "connection lost"),
-        "skip f0.txt: connection lost"
+        "warning: did not send f0.txt: connection lost"
     );
 }
 
@@ -1632,7 +1648,12 @@ fn a_wide_skip_line_cannot_forge_a_line() {
 fn a_skip_reason_on_its_own_line_is_a_labelled_row() {
     let name = "n".repeat(70);
     let line = super::skip_line(&name, r"peer said: no\r");
-    assert_eq!(line, format!("skip {name}:\n  reason   peer said: no\\r"));
+    // The name is cut to the room the head leaves it, `warning: ` counted.
+    let cut = format!("{}\u{2026}", "n".repeat(52));
+    assert_eq!(
+        line,
+        format!("warning: did not send {cut}:\n  reason   peer said: no\\r")
+    );
     let line = super::skip_line(&name, &"x".repeat(200));
     let (_, detail) = line
         .split_once('\n')

@@ -18,7 +18,7 @@ use core::convert::Infallible;
 use core::time::Duration;
 use std::io::{self, Write};
 
-use bifrost::{ConnInfo, Session};
+use bifrost::{ConnInfo, Path, Session};
 use clap::{ArgGroup, Args};
 use measure::{
     Limit, MethodRefusal, Mode, Progress, ProtocolError, Refusal, SpeedReport, Speedtest,
@@ -194,9 +194,54 @@ fn title(label: &str, mode: Mode) -> String {
     }
 }
 
-/// The path row, from a reading of the run's own connection, on both paths, its value at `column`.
-fn path_line(info: &ConnInfo, column: usize) -> String {
-    format!("{:<column$}{}", "path", reach::conn_path(info))
+/// The path row, from a reading of the run's own connection, on both paths, its value at `column`: after
+/// `now` when the run's path moved, so a figure carried partly on another path never reads as the last
+/// path's alone.
+fn path_line(info: &ConnInfo, course: Course, column: usize) -> String {
+    let now = match course {
+        Course::Held => "",
+        Course::Moved => "now ",
+    };
+    format!("{:<column$}{now}{}", "path", reach::conn_path(info))
+}
+
+/// Whether a run's path stayed the one its transfer was first read on, at every reading and the final one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Course {
+    /// Every known reading named the first known path.
+    Held,
+    /// A known reading named another known path: the path moved during the run.
+    Moved,
+}
+
+/// What a run's readings said of its path, in order: the first known path, and whether a later known one
+/// named another. An unknown reading names no path, so a path read only after an unknown start never moved.
+#[derive(Debug, Default)]
+struct Readings {
+    first: Option<Path>,
+    moved: bool,
+}
+
+impl Readings {
+    /// Take one reading's `path`.
+    fn read(&mut self, path: &Path) {
+        if matches!(path, Path::Unknown) {
+            return;
+        }
+        match &self.first {
+            None => self.first = Some(path.clone()),
+            Some(first) => self.moved |= first != path,
+        }
+    }
+
+    /// The course the readings so far say the run took.
+    fn course(&self) -> Course {
+        if self.moved {
+            Course::Moved
+        } else {
+            Course::Held
+        }
+    }
 }
 
 /// The transfer over `session`, one stream, beside `observer`, printing on `out` and `err`. A measured
@@ -218,7 +263,11 @@ async fn observed<S: Session>(
     out: &mut impl Write,
     err: &mut impl Paint,
 ) -> eyre::Result<()> {
-    let report = match transfer(mode, limit, session, observer.moves(|_| {}), out).await {
+    // Every reading of the path, from the one in force as the transfer starts to the final one.
+    let mut readings = Readings::default();
+    readings.read(&observer.latest().path);
+    let moves = observer.moves(|info| readings.read(&info.path));
+    let report = match transfer(mode, limit, session, moves, out).await {
         Ok(report) => report,
         Err(ProtocolError::Refused(refusal)) => {
             let line = eyre::eyre!("{}", refusal_line(label, &refusal));
@@ -230,7 +279,11 @@ async fn observed<S: Session>(
         }
     };
     let measured = Measured::of(&report);
-    measured.print(observer.finish().await, out, err)?;
+    let observed = observer.finish().await;
+    if let Ok(info) = &observed.last {
+        readings.read(&info.path);
+    }
+    measured.print(observed, readings.course(), out, err)?;
     Ok(())
 }
 
@@ -254,17 +307,18 @@ impl Measured {
     }
 
     /// Print the result block on `out`, a blank above it, its path from the run's final reading in
-    /// `observed`. A path that cannot be read leaves the measured run as it is: no row, a warning on
-    /// `err` where the row would have been, and the exit stays the run's.
+    /// `observed`, as `course` found it. A path that cannot be read leaves the measured run as it is: no
+    /// row, a warning on `err` where the row would have been, and the exit stays the run's.
     fn print(
         &self,
         observed: Observed,
+        course: Course,
         out: &mut impl Write,
         err: &mut impl Paint,
     ) -> io::Result<()> {
         writeln!(out)?;
         let path = through_serve::final_path(observed, err)?;
-        for row in self.rows(path.as_ref()) {
+        for row in self.rows(path.as_ref(), course) {
             writeln!(out, "{row}")?;
         }
         Ok(())
@@ -273,10 +327,10 @@ impl Measured {
     /// The result block's rows: the path when it was read, then one per direction, each leading with
     /// its rate, then the bytes and the time it took: `download   18.7 MiB/s   93.6 MiB in 5.0 s`. The
     /// values line up a column past the longest label, so a `--bidir` run stacks cleanly.
-    fn rows(&self, path: Option<&ConnInfo>) -> Vec<String> {
+    fn rows(&self, path: Option<&ConnInfo>, course: Course) -> Vec<String> {
         let widest = self.legs.iter().map(|(label, _)| label.len()).max();
         let column = widest.unwrap_or(0).max("path".len()) + GAP;
-        let path = path.map(|info| path_line(info, column));
+        let path = path.map(|info| path_line(info, course, column));
         let legs = self.legs.iter().map(|(label, bytes)| {
             format!(
                 "{label:<column$}{}   {} in {:.1} s",

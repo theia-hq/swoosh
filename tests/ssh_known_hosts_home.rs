@@ -145,7 +145,9 @@ fn pins_into_the_selected_home_and_leaves_home_alone() {
     let first_err = String::from_utf8_lossy(&first.stderr).into_owned();
     assert!(first.status.success(), "ssh exits 0: {first_err}");
     assert!(
-        first_err.contains(&format!("pinning {key} on first connection")),
+        first_err.contains(&format!(
+            "First connection to that machine; its key:\n  {key}\n"
+        )),
         "the first-pin notice reads the selected home's book, not the seeded decoy: {first_err}"
     );
 
@@ -187,7 +189,7 @@ fn pins_into_the_selected_home_and_leaves_home_alone() {
         "the second ssh exits 0: {second_err}"
     );
     assert!(
-        !second_err.contains("pinning"),
+        !second_err.contains("First connection"),
         "the pin written into the selected book is read back on the next run: {second_err}"
     );
 }

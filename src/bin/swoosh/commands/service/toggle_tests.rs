@@ -163,7 +163,7 @@ async fn service_off_marks_an_unsaved_name_with_no_serve_running() {
     assert_eq!(toggled, Toggled::Unsaved);
     assert_eq!(
         toggled.line("db", Way::Off),
-        "Turned db off here. It is not saved here."
+        "Turned db off here.\nIt is not saved here."
     );
     let _ = std::fs::remove_dir_all(home.dir());
 }
@@ -191,7 +191,7 @@ async fn service_on_clears_an_off_only_mark() {
     assert_eq!(toggled, Toggled::Unsaved);
     assert_eq!(
         toggled.line("web", Way::On),
-        "web is no longer off. It is not saved here."
+        "web is no longer off.\nIt is not saved here."
     );
     let _ = std::fs::remove_dir_all(home.dir());
 }

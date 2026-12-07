@@ -155,7 +155,7 @@ fn a_reserved_name_in_serve_toml_is_refused_at_load() {
             let err = String::from_utf8(out.stderr).unwrap();
             assert_eq!(out.status.code(), Some(2), "{text}: {err}");
             let head = format!(
-                "{}  It is in {}. Remove it there.\n",
+                "{}  It is in:\n    {}\n  Remove it there.\n",
                 line(word),
                 home.serve_toml().display()
             );

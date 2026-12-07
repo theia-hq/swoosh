@@ -159,7 +159,7 @@ fn a_bare_person_with_one_machine_dials_it_and_says_so() {
     );
     assert_eq!(text(&out.stdout), "");
     assert!(
-        stderr.contains("\nerror: could not reach alice/laptop on this network\n"),
+        stderr.contains("\nerror: could not reach alice/laptop\n"),
         "it dialed the one machine: {stderr}"
     );
 }
@@ -409,7 +409,7 @@ fn hidden_reach_flags_are_read_from_their_variables() {
     assert!(
         text(&out.stderr).starts_with(
             "error: --relay or SWOOSH_RELAY has no effect with --local or SWOOSH_LOCAL\n  swoosh uses \
-             no relay when it runs on this network only.\n"
+             no relay with --local.\n"
         ),
         "{}",
         text(&out.stderr)
@@ -426,7 +426,7 @@ fn hidden_reach_flags_are_read_from_their_variables() {
     assert!(
         text(&out.stderr).starts_with(
             "error: --resolver or SWOOSH_RESOLVER has no effect with --local or SWOOSH_LOCAL\n  swoosh \
-             publishes no record when it runs on this network only.\n"
+             publishes no record with --local.\n"
         ),
         "{}",
         text(&out.stderr)
@@ -543,7 +543,7 @@ fn every_machine_argument_refuses_a_root_key() {
         ),
         (
             vec!["invite", "laptop", root.as_str()],
-            "error: that is a root key, not a machine's key\n  An invite is for one machine. On that \
+            "error: that is a root key, not a machine's key\n  An invite is for one machine.\n  On that \
              machine, this prints its key:\n    swoosh key\n",
         ),
     ] {

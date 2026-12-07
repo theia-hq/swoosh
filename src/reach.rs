@@ -281,7 +281,7 @@ fn local_miss(machine: &Machine) -> eyre::Report {
         .map_or_else(|| "that machine".to_owned(), ToString::to_string);
     // The second sentence wraps at its comma: whole, it runs past the screen's 80 columns.
     eyre::eyre!(
-        "could not reach {label} on this network\n  \
+        "could not reach {label}\n  \
          With --local or SWOOSH_LOCAL, swoosh looks for it on this network,\n  \
          or at an address you give.\n  \
          On {on}, swoosh status lists its addresses under reach.\n  \

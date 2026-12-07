@@ -2296,7 +2296,7 @@ async fn status_lists_internal_routes_while_serving() {
     assert_eq!(serving_row(&out), "ssh", "{out}");
     assert!(
         out.contains(&format!(
-            "\n\nreach\n  internet       on\n  this computer  127.0.0.1:51006\n\n{BLOCK}\nTwo copies"
+            "\n\nreach\n  relays         on\n  this computer  127.0.0.1:51006\n\n{BLOCK}\nTwo copies"
         )),
         "{out}"
     );
@@ -2397,7 +2397,7 @@ async fn status_prints_reach_while_serving() {
     assert!(
         out.contains(
             "\n\nreach\n\
-             \x20 internet       off (--local)\n\
+             \x20 relays         off (--local)\n\
              \x20 public         [2001:db8:85a3::8a2e:370:7334]:51006\n\
              \x20 this network   192.168.1.20:51006\n\
              \x20 tunnel         100.101.102.103:51006\n\
@@ -2419,7 +2419,7 @@ async fn status_prints_reach_while_serving() {
     assert!(
         out.contains(
             "\n\nreach\n\
-             \x20 internet       on\n\
+             \x20 relays         on\n\
              \x20 public         [2001:db8:85a3::8a2e:370:7334]:51006\n\
              \x20 this network   192.168.1.20:51006, by address only\n\
              \x20 tunnel         100.101.102.103:51006\n\

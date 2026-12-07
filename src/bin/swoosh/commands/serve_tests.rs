@@ -316,17 +316,17 @@ pub(crate) fn reach_fixtures() -> Vec<(&'static str, Reachable)> {
 #[test]
 fn the_reach_block_reads_as_ruled() {
     let want = [
-        "reach\n  internet       on\n  this network   192.168.1.20:51006\n",
-        "reach\n  internet       on\n  this network   192.168.1.20:51006, by address only\n",
-        "reach\n  internet       on\n  this computer  127.0.0.1:51006\n",
-        "reach\n  internet       on\n  this network   unknown\n",
-        "reach\n  internet       on\n  this computer  127.0.0.1:51006\n",
-        "reach\n  internet       off (--local)\n  public         [2001:db8:85a3::8a2e:370:7334]:51006\n  this network   192.168.1.20:51006\n  tunnel         100.101.102.103:51006\n  this computer  127.0.0.1:51006\n",
-        "reach\n  internet       off (--local)\n  this computer  127.0.0.1:51006\n",
-        "reach\n  internet       off (--local)\n  public         [2001:db8:85a3::8a2e:370:7334]:51006\n  this network   unknown\n",
-        "reach\n  internet       off (--local)\n  public         [2001:db8:85a3::8a2e:370:7334]:51006\n",
+        "reach\n  relays         on\n  this network   192.168.1.20:51006\n",
+        "reach\n  relays         on\n  this network   192.168.1.20:51006, by address only\n",
+        "reach\n  relays         on\n  this computer  127.0.0.1:51006\n",
+        "reach\n  relays         on\n  this network   unknown\n",
+        "reach\n  relays         on\n  this computer  127.0.0.1:51006\n",
+        "reach\n  relays         off (--local)\n  public         [2001:db8:85a3::8a2e:370:7334]:51006\n  this network   192.168.1.20:51006\n  tunnel         100.101.102.103:51006\n  this computer  127.0.0.1:51006\n",
+        "reach\n  relays         off (--local)\n  this computer  127.0.0.1:51006\n",
+        "reach\n  relays         off (--local)\n  public         [2001:db8:85a3::8a2e:370:7334]:51006\n  this network   unknown\n",
+        "reach\n  relays         off (--local)\n  public         [2001:db8:85a3::8a2e:370:7334]:51006\n",
         // One column past 80 on one line, so the row stacks: the address and its gloss stay whole.
-        "reach\n  internet       off (--local)\n  this network\n    [2605:59c1:18c2:df08:1cc1:8f16:193c:5912]:65535, by address only\n  this computer  127.0.0.1:51006\n",
+        "reach\n  relays         off (--local)\n  this network\n    [2605:59c1:18c2:df08:1cc1:8f16:193c:5912]:65535, by address only\n  this computer  127.0.0.1:51006\n",
     ];
     let fixtures = reach_fixtures();
     assert_eq!(fixtures.len(), want.len());
@@ -572,7 +572,7 @@ fn the_banner_frames_selection_actual_targets_and_how_to_stop() {
     // own, a blank line under `serving`.
     assert_eq!(
         render_banner(&serving, None, at_a_terminal()),
-        "swoosh is serving\n\n  key            ed01exampleid\n\nreach\n  internet       on\n  this network   192.168.1.20:51006\n\nserving\n  selection  default services\n  ping       your devices  ping:\n  speed      your devices  speed:\n\nPress ctrl-c to stop.\n"
+        "swoosh is serving\n\n  key            ed01exampleid\n\nreach\n  relays         on\n  this network   192.168.1.20:51006\n\nserving\n  selection  default services\n  ping       your devices  ping:\n  speed      your devices  speed:\n\nPress ctrl-c to stop.\n"
     );
     // An `--expires` run says when it stops, directly above how to stop it; in a log, that line alone.
     let until = || Some("Serving until 15:04 (1h 30m).".to_owned());
@@ -2696,7 +2696,7 @@ fn serve_local_keeps_the_persisted_key_across_two_runs() {
         // With no internet channel the row says so, and every class this host has shows: a wildcard
         // bind always answers on loopback, so that row is always there.
         assert!(
-            stdout.contains("\nreach\n  internet       off (--local)\n"),
+            stdout.contains("\nreach\n  relays         off (--local)\n"),
             "serve --local run {run} reads its internet channel off: {stdout}"
         );
         assert!(
@@ -4449,8 +4449,9 @@ async fn serve_admit_refuses_what_it_must_not_admit() {
         .set_signet("alice".parse().unwrap(), root);
     store.save(&swoosh::testkit::lock()).unwrap();
     assert!(
-        refusal(super::admitting(&held, &home, own, root).await)
-            .contains("is alice's root: admitting it would admit every one of alice's devices"),
+        refusal(super::admitting(&held, &home, own, root).await).contains(
+            "that root is alice's\n  Admitting it would admit every one of alice's devices.\n"
+        ),
     );
 
     let home = scratch("pinned");
@@ -5013,46 +5014,32 @@ async fn fold_into(home: &Home, update: &[u8]) {
     .expect("the list folds");
 }
 
+/// Each fact a changed `serve.toml` names gets its own `warning:` head and the line below it, drawn
+/// through the screen with no blank between them, and nothing when nothing waits. A service name is never
+/// split: at 41 characters its head is exactly 80 columns, whole on one line. Every output holds the law.
 #[test]
-fn waiting_warnings_include_the_prefix_in_the_width_and_never_split_names() {
+fn waiting_warnings_give_each_fact_its_own_head_and_line() {
     use swoosh::serve_toml::Waiting;
 
+    const APPLIES: &str = "  It applies to the next bare start, or one with --with or --without.\n";
     assert!(waiting_warnings(&Waiting::default(), &Vec::new()).is_empty());
-    let prefix = "warning: saved service ";
-    let suffix = " applies to the next bare or --with/--without serve";
-    let boundary = 80 - prefix.len() - suffix.len();
-    for size in [
-        boundary - 1,
-        boundary,
-        boundary + 1,
-        swoosh::names::Name::MAX_LEN - 1,
-        swoosh::names::Name::MAX_LEN,
+    let name = "a".repeat(41);
+    swoosh::names::service(&name).unwrap();
+    let head = format!("warning: service {name} changed in serve.toml\n");
+    assert_eq!(head.trim_end().len(), 80, "{head}");
+    for waiting in [
+        Waiting {
+            added: vec![name.clone()],
+            ..Waiting::default()
+        },
+        Waiting {
+            changed: vec![name.clone()],
+            ..Waiting::default()
+        },
     ] {
-        let name = "a".repeat(size);
-        swoosh::names::service(&name).unwrap();
-        for waiting in [
-            Waiting {
-                added: vec![name.clone()],
-                ..Waiting::default()
-            },
-            Waiting {
-                changed: vec![name.clone()],
-                ..Waiting::default()
-            },
-        ] {
-            let out = waiting_warnings(&waiting, &Vec::new());
-            assert_eq!(
-                out.split_whitespace().collect::<Vec<_>>().join(" "),
-                format!("{prefix}{name}{suffix}")
-            );
-            assert!(out.lines().any(|line| line.contains(&name)), "{out}");
-            assert!(out.lines().all(|line| line.len() <= 80), "{out}");
-            if size <= boundary {
-                assert_eq!(out, format!("{prefix}{name}{suffix}\n"));
-            } else {
-                assert!(out.lines().count() > 1, "{out}");
-            }
-        }
+        let out = waiting_warnings(&waiting, &Vec::new());
+        assert_eq!(out, format!("{head}{APPLIES}"));
+        crate::screen::law::holds(&out).unwrap();
     }
     let waiting = Waiting {
         relay: true,
@@ -5060,15 +5047,17 @@ fn waiting_warnings_include_the_prefix_in_the_width_and_never_split_names() {
         added: vec!["one".to_owned()],
         changed: vec!["two".to_owned()],
     };
+    let out = waiting_warnings(&waiting, &Vec::new());
     assert_eq!(
-        waiting_warnings(&waiting, &Vec::new()),
-        concat!(
-            "warning: the changed relay in serve.toml takes effect at the next start\n",
-            "warning: the changed resolver in serve.toml takes effect at the next start\n",
-            "warning: saved service one applies to the next bare or --with/--without serve\n",
-            "warning: saved service two applies to the next bare or --with/--without serve\n",
+        out,
+        format!(
+            "warning: the relay in serve.toml changed\n  It takes effect at the next start.\n\
+             warning: the resolver in serve.toml changed\n  It takes effect at the next start.\n\
+             warning: service one changed in serve.toml\n{APPLIES}\
+             warning: service two changed in serve.toml\n{APPLIES}"
         )
     );
+    crate::screen::law::holds(&out).unwrap();
 }
 
 #[test]
