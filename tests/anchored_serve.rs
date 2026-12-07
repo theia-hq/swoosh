@@ -421,7 +421,7 @@ async fn a_node_signed_ssh_grant_opens_a_shell() {
 #[tokio::test]
 async fn a_running_serve_admits_a_link_only_to_the_target_it_bound() {
     let scratch = Scratch::new("bound-target");
-    swoosh(&scratch.0, &["leave", "--new-key"]);
+    swoosh(&scratch.0, &["key"]);
     swoosh::serve_toml::ServeToml::update(&swoosh::testkit::lock(), &scratch.home(), |file| {
         file.services = Some(vec!["demo=tcp:localhost:1".to_owned()]);
     })
@@ -682,7 +682,7 @@ async fn control_services_is_not_bound() {
 #[test]
 fn a_grant_is_on_disk_before_its_link_prints() {
     let scratch = Scratch::new("print");
-    swoosh(&scratch.0, &["leave", "--new-key"]);
+    swoosh(&scratch.0, &["key"]);
     swoosh::serve_toml::ServeToml::update(&swoosh::testkit::lock(), &scratch.home(), |file| {
         file.services = Some(vec!["demo=echo:".to_owned()]);
     })
@@ -790,7 +790,7 @@ fn serve_warns_of_sshd_under_a_name_with_links_for_another_target() {
 #[tokio::test]
 async fn serve_warns_of_a_shell_over_an_anyone_link_and_its_gate_refuses_it() {
     let scratch = Scratch::new("shell-over-anyone");
-    swoosh(&scratch.0, &["leave", "--new-key"]);
+    swoosh(&scratch.0, &["key"]);
     swoosh::serve_toml::ServeToml::update(&swoosh::testkit::lock(), &scratch.home(), |file| {
         file.services = Some(vec!["ssh=tcp:localhost:22".to_owned()]);
     })
@@ -883,7 +883,7 @@ fn a_serve_with_nothing_never_public_starts_over_an_unreadable_ledger() {
 #[tokio::test]
 async fn a_serve_of_a_never_public_engine_starts_over_an_unreadable_ledger_and_admits_no_link() {
     let scratch = Scratch::new("ledger-unreadable");
-    swoosh(&scratch.0, &["leave", "--new-key"]);
+    swoosh(&scratch.0, &["key"]);
     swoosh::serve_toml::ServeToml::update(&swoosh::testkit::lock(), &scratch.home(), |file| {
         file.services = Some(vec!["demo=echo:".to_owned()]);
     })

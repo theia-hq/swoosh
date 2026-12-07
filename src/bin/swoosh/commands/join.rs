@@ -1,8 +1,8 @@
 //! `swoosh join [<invite> | -] [--switch]`: make this machine one of your devices, from an invite.
 //!
 //! The invite comes from `swoosh invite` where your root is kept. With no argument, or `-`, it is read from
-//! stdin; at a terminal with nothing piped, `join` first prints this machine's key and the `invite` line to
-//! type where your root is kept, then waits for the paste. An invite that carries a key is a secret, so
+//! stdin; at a terminal with nothing piped, `join` first makes this machine's key if it has none, prints the
+//! `invite` line to run where your root is kept, then waits for the paste. An invite that carries a key is a secret, so
 //! given as an argument it is refused before anything in it is decoded.
 //!
 //! The order is fixed: check the invite, then this machine's standing, then write, under one `home.lock`: an
@@ -19,7 +19,7 @@ use bifrost::NodeId;
 use clap::Args;
 use keystore::Stored;
 use swoosh::home::{Home, HomeWrite, ServeLock};
-use swoosh::identity::{HalfMadeRoot, InviteMark};
+use swoosh::identity::{HalfMadeRoot, InviteMark, Made};
 use swoosh::invite::{Invite, PREFIX};
 use swoosh::joining::Join;
 use swoosh::passphrase::{Prompt, Terminal};
@@ -31,6 +31,7 @@ use tightbeam::identity::{AsNodeId as _, AsVerifyKey as _};
 use zeroize::Zeroizing;
 
 use crate::commands::lock::Enclave;
+use crate::commands::{key, lock};
 use crate::screen::{Block, Cell, Paint, Screen};
 
 /// The most bytes of stdin read as an invite: far above any invite, far below anything that costs a read
@@ -375,14 +376,8 @@ impl JoinCmd {
                 writeln!(io.err, "  swoosh leave")?;
                 write!(io.err, "Invite: ")?;
             } else {
-                let name = swoosh::names::suggested_from(io.hostname)
-                    .map_or_else(|| "<name>".to_owned(), |name| name.as_str().to_owned());
-                writeln!(io.err, "This machine's key: {key}")?;
-                writeln!(
-                    io.err,
-                    "On the machine where your root is kept:  swoosh invite {name} {key}"
-                )?;
-                writeln!(io.err, "Then paste the invite here:")?;
+                invite_for(read.made(), key, io.hostname).write(&mut io.err)?;
+                write!(io.err, "Invite: ")?;
             }
             io.err.flush()?;
         }
@@ -390,6 +385,40 @@ impl JoinCmd {
         (&mut io.input).take(READ_CAP).read_line(&mut text)?;
         Ok((text, made))
     }
+}
+
+/// What bare `join` prints at a terminal before it waits for the invite: that it made `own`, where it did, with
+/// no lock step since the result names one; then the `invite` command for `own`, alone on its line and whole. It
+/// says where to run it, not that it makes this machine a device: a joined machine prints it too, to renew or
+/// switch. Where the hostname leaves no name, the command holds `<name>` and the next line says to replace it.
+fn invite_for<'a>(made: Option<&'a Made>, own: NodeId, hostname: &str) -> Screen<'a> {
+    let suggested = swoosh::names::suggested_from(hostname);
+    let (name, named) = match &suggested {
+        Some(name) => (
+            name.as_str(),
+            "The name comes from this machine's hostname.",
+        ),
+        None => (
+            "<name>",
+            "Choose a name for this machine in place of <name>.",
+        ),
+    };
+    Screen::default()
+        .block(made.map_or_else(Block::default, |_| {
+            Block::default().text(key::MADE.to_owned())
+        }))
+        .block(lock::failure(made.and_then(|made| made.failed.as_deref())))
+        .block(
+            Block::default()
+                .text(
+                    "To get an invite for this machine, run this where your root is kept,"
+                        .to_owned(),
+                )
+                .text("or on your first machine if you have no root yet:".to_owned()),
+        )
+        .block(Block::default().command(format!("swoosh invite {name} {own}")))
+        .block(Block::default().text(named.to_owned()))
+        .block(Block::default().text("Then paste the invite it prints.".to_owned()))
 }
 
 /// How many `.`-separated fields an invite's text has after its prefix, read without decoding any.

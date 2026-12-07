@@ -30,7 +30,7 @@ const BROKEN: &[(&str, &str, law::Rule, usize)] = &[
         "swoosh revoke",
         "To replace your root",
         law::Rule::Width,
-        136,
+        124,
     ),
 ];
 

@@ -67,6 +67,9 @@ pub(crate) fn lock_here() -> TouchHere {
     )
 }
 
+/// The line that says this run made this machine's key, before anything locks it.
+pub(crate) const MADE: &str = "Made this machine's key, with no lock.";
+
 /// Say on `err` that this run made this machine's key, how to lock it `here`, and a blank line, so the verb's own
 /// screen stands apart; nothing where it made none. Said as soon as the key is made, so a verb that then fails has
 /// said it, and by `serve --quiet` too: it happens once in a home's life. A failed write is dropped: the key is
@@ -75,7 +78,7 @@ pub(crate) fn made(key: Option<&Made>, here: TouchHere, err: &mut impl Paint) {
     let Some(Made { failed, .. }) = key else {
         return;
     };
-    let block = Block::default().text("Made this machine's key, with no lock.".to_owned());
+    let block = Block::default().text(MADE.to_owned());
     let block = match here {
         TouchHere::Here => block
             .text("To lock it with Touch ID:".to_owned())

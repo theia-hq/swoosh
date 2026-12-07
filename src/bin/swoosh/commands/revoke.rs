@@ -95,7 +95,7 @@ pub enum Target {
 /// root never listed and so a thief holding it cannot revoke first.
 const RECIPE: &str = concat!(
     "To replace your root:\n",
-    "  desk$   (umask 077; swoosh ssh me/nas -- swoosh share ssh $(swoosh --home ~/.swoosh-rescue leave --new-key) --expires 7d > ~/nas.link)\n",
+    "  desk$   (umask 077; swoosh ssh me/nas -- swoosh share ssh $(swoosh --home ~/.swoosh-rescue key) --expires 7d > ~/nas.link)\n",
     "  desk$   swoosh --home ~/.swoosh-rescue ssh ~/nas.link -- -t swoosh revoke root:ed01OLD…\n",
     "  desk$   swoosh revoke root:ed01OLD…\n",
     "  desk$   swoosh invite laptop ed01L…\n",

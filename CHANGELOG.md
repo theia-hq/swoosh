@@ -42,6 +42,11 @@ All notable changes to swoosh, newest first.
   and `serve --quiet` does too. A home restored from a backup without its key refuses all three, with the
   steps to start over. `serve` and `share` on a home they cannot write now stop with
   `could not lock <home>/home.lock: <reason>`.
+- **`leave --new-key` refuses on a machine with no key.** It replaces a key and never makes one: where nothing
+  is joined and there is no key, it says `swoosh key` makes one. A locked key's replacement gets a passphrase,
+  whatever locked the old one; an unlocked key's replacement stays unlocked.
+- **Bare `swoosh join` says when it made this machine's key.** The `swoosh invite` command now sits alone on its
+  line, with a line saying where the name comes from.
 - **`contact`, `share` and `revoke` put each command on its own line.** Their results
   start with a capital and end with a period.
 - **`ping` prints a row per probe, and `speed` leads with the rate.**
