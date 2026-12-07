@@ -6,6 +6,10 @@ use core::fmt;
 use core::str::FromStr;
 use std::collections::HashMap;
 
+use tightbeam::tunnel::Handler;
+
+use super::engine;
+
 /// Declare [`Scheme`] from one list of variants and their texts, so the enum, [`Scheme::ALL`],
 /// [`Scheme::as_str`] and [`Scheme::parse`] cannot list different schemes: a variant added here is in all
 /// four, and every exhaustive `match` on the enum must then answer it.
@@ -95,16 +99,65 @@ impl Scheme {
     }
 
     /// Whether the engine a gated `serve` binds for this scheme, given `argument` (what follows the `:`),
-    /// declares it must never face an open gate (`type Exposure = Never`): it runs code, has no limits of
-    /// its own, or writes this machine's disk. Such an engine is opened to anyone neither by `--public` nor
-    /// by a link to anyone. The shell, the owner-tier `ping` and `speed` (an open one binds the metered
-    /// engine instead), receiving files, and a `proxy:` scoped to no origin (an open relay). A forward and
-    /// the reflector may face anyone; so may a raw stream, which opens only through `--public-unsafe`.
+    /// must never face an open gate: it runs code, has no limits of its own, or writes this machine's disk.
+    /// Such an engine is opened to anyone neither by `--public` nor by a link to anyone. The answer is its
+    /// [`Ceiling`], so it comes from the engine's own type wherever there is one.
     pub fn never_public(self, argument: &str) -> bool {
+        self.ceiling(argument).never_public()
+    }
+
+    /// Why this scheme's engine, given `argument`, may face an open gate or not. One exhaustive match, and
+    /// every arm names an engine type or one of the two reasons with none, so a scheme added later answers
+    /// by naming the engine its binder binds.
+    pub const fn ceiling(self, argument: &str) -> Ceiling {
         match self {
-            Self::Sshd | Self::Ping | Self::Speed | Self::Recv => true,
-            Self::Proxy => argument.is_empty(),
-            Self::Tcp | Self::Unix | Self::Echo | Self::File | Self::Fifo | Self::Stdin => false,
+            Self::Ping => Ceiling::engine::<engine::OwnerPing>(),
+            Self::Speed => Ceiling::engine::<engine::OwnerSpeed>(),
+            #[cfg(feature = "ssh")]
+            Self::Sshd => Ceiling::engine::<engine::Shell>(),
+            #[cfg(not(feature = "ssh"))]
+            Self::Sshd => Ceiling::NotInThisBuild,
+            Self::Recv => Ceiling::engine::<engine::Receive>(),
+            Self::Proxy if argument.is_empty() => Ceiling::engine::<engine::OpenProxy>(),
+            Self::Proxy => Ceiling::engine::<engine::ScopedProxy>(),
+            Self::Tcp | Self::Unix => Ceiling::engine::<engine::Forward>(),
+            Self::Echo => Ceiling::engine::<engine::Echo>(),
+            Self::File | Self::Fifo | Self::Stdin => Ceiling::RawStream,
+        }
+    }
+}
+
+/// Why a scheme's engine may face an open gate or not: the closed set of answers
+/// [`Scheme::never_public`] gives. An engine's answer is [`Declared`](engine::Declared), which only its
+/// type can make, so "may face anyone" is reached by reading a type or by naming a raw stream, never by a
+/// bare `false`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ceiling {
+    /// The engine's own type declares it (`type Exposure`).
+    Engine(engine::Declared),
+    /// A raw stream (`file:`, `fifo:`, `stdin:`): tightbeam splices its bytes with no handler, so there is
+    /// no type to read. It may face anyone: it opens only to `--public-unsafe`, which names that one stream,
+    /// and a link to anyone names it the same way. Nothing runs and nothing else is reached.
+    RawStream,
+    /// `sshd:` in a build without the `ssh` feature: no shell is compiled in to read, but a `serve` built
+    /// with one may share this home, so it answers as the shell does.
+    #[cfg(not(feature = "ssh"))]
+    NotInThisBuild,
+}
+
+impl Ceiling {
+    /// The answer `H`'s own type declares.
+    const fn engine<H: Handler>() -> Self {
+        Self::Engine(engine::Declared::of::<H>())
+    }
+
+    /// Whether the engine must never face an open gate.
+    pub const fn never_public(self) -> bool {
+        match self {
+            Self::Engine(declared) => !declared.open_safe(),
+            Self::RawStream => false,
+            #[cfg(not(feature = "ssh"))]
+            Self::NotInThisBuild => true,
         }
     }
 }

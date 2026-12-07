@@ -381,12 +381,11 @@ impl Issue {
                 writeln!(err, "Making this link does not enable it.")?;
             }
         }
+        // A link to anyone never reaches an engine swoosh knows runs code: each is never-public, so it was
+        // refused above (`serve`'s ceiling test holds the one to the other). A forward to a local service
+        // that runs code is not caught here (see `Scheme::runs_code`).
         match (bound.bind, runs_code) {
-            (Bind::Anyone, true) => writeln!(
-                err,
-                "that shell can reach your other devices: send the link privately."
-            )?,
-            (Bind::Anyone, false) => writeln!(
+            (Bind::Anyone, _) => writeln!(
                 err,
                 "anyone holding this link can use it: send it privately."
             )?,
