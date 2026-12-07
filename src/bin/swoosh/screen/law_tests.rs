@@ -547,8 +547,11 @@ const WIDE: &str =
 fn each_breach_is_caught_by_its_predicate() {
     assert_eq!(WIDE.chars().count(), 81);
     for (breach, rule) in [
-        // `root.rs:97`: two sentences on one line.
-        (swoosh::root::OWN_KEY_REVOKED, Rule::TwoSentences),
+        // Two sentences on one line, as a warning once had them.
+        (
+            "warning: this machine's key was revoked. Your root still works here",
+            Rule::TwoSentences,
+        ),
         ("error: This …", Rule::HeadCase),
         ("error: could not reach me/laptop.", Rule::HeadPeriod),
         (

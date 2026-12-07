@@ -37,11 +37,12 @@ fn sync_prints_its_lines() {
             .map(|(name, row)| ((*name).to_owned(), *row))
             .collect()
     };
-    // Each report holds the screen law, but a fork's line, two sentences and two commands, whose new words
-    // are owed.
+    // Each report holds the screen law.
     let report = |rows: &[(String, Row)]| -> String {
         let printed = report(rows);
-        crate::screen::owed::hold_but_owed(&printed);
+        if let Err(breach) = crate::screen::law::holds(&printed) {
+            panic!("{breach}\n{printed}");
+        }
         printed
     };
     assert_eq!(
@@ -70,14 +71,21 @@ fn sync_prints_its_lines() {
     );
     assert_eq!(
         report(&rows(&[("me/nas", Row::Fork)])),
-        "me/nas holds a different list of your devices. Kept every revoked key from both; your next \
-         swoosh invite or swoosh revoke settles it.\n"
+        "This device holds a different list of your devices:\n  me/nas\nKept every revoked key from both.\n\
+         Your next invite or revoke settles it.\n"
     );
+    // Forks share one block, a name a line, so a name of the longest length still holds the law.
+    let long = format!("me/{}", "a".repeat(63));
     assert_eq!(
-        report(&rows(&[("me/nas", Row::Fork), ("me/phone", Row::NoAnswer)])),
-        "me/nas holds a different list of your devices. Kept every revoked key from both; your next \
-         swoosh invite or swoosh revoke settles it.\n\
-         me/phone did not answer.\n",
+        report(&rows(&[
+            ("me/nas", Row::Fork),
+            (&long, Row::Fork),
+            ("me/phone", Row::NoAnswer),
+        ])),
+        format!(
+            "These devices hold a different list of your devices:\n  me/nas\n  {long}\nKept every revoked \
+             key from both.\nYour next invite or revoke settles it.\nme/phone did not answer.\n"
+        ),
         "a device that did not answer is named beside a fork"
     );
 }

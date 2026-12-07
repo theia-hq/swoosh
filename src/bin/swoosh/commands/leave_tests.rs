@@ -225,8 +225,10 @@ async fn leave_asking(home: &Home, args: &[&str], prompt: &mut (impl Prompt + Ev
         )
         .await;
     let err = String::from_utf8(err).unwrap();
-    // Every screen a leave prints holds the law, but the lines still owed theirs.
-    crate::screen::owed::hold_but_owed(&err);
+    // Every screen a leave prints holds the law.
+    if let Err(breach) = crate::screen::law::holds(&err) {
+        panic!("{breach}\n{err}");
+    }
     Ran {
         result,
         out: String::from_utf8(out).unwrap(),

@@ -83,10 +83,10 @@ impl RestoreSync {
                  learn of this machine the next time you use your root."
             )?,
         }
-        // A rename rides whichever line printed.
-        match &synced.renamed {
-            Some(renamed) => writeln!(err, " {renamed}")?,
-            None => writeln!(err)?,
+        // A rename follows whichever line printed, on lines of its own.
+        writeln!(err)?;
+        if let Some(renamed) = &synced.renamed {
+            writeln!(err, "{renamed}")?;
         }
         if !was_device {
             writeln!(

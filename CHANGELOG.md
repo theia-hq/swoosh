@@ -35,6 +35,10 @@ All notable changes to swoosh, newest first.
 ### Changed
 - **`ping`, `speed`, `status <machine>` and `send` show `Reaching me/nas…` while a connection takes over a second.**
   It prints on stderr at a terminal only and clears when the connection opens or fails. A pipe sees nothing.
+- **`invite` puts each sentence of its result on its own line.** When the span is the default, `Change it with
+  --expires, from 1h to 365d.` follows the `runs` line. When it replaces an invite that carried a key, it gives
+  `gh secret set SWOOSH_INVITE` alone on its line. A renewal lists the devices it covers by name, one a line,
+  with no key. `sync` lists the devices that hold a different list, one a line.
 - **`ping` and `status <machine>` put a failed probe's words in the `error:` line.** A machine that does not
   answer, refuses or breaks mid-probe used to print a line about it on stdout as well. That line is gone, and
   the `error:` line says what it said, such as `error: me/nas: reached, but refused (unavailable: busy)`. The

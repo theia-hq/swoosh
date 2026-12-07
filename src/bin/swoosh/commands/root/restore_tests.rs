@@ -1050,10 +1050,10 @@ async fn a_restore_with_a_fork_naming_this_machines_name_says_the_new_name() {
     let renamed = row_for(&home, key(OWN)).expect("this machine's row").label;
     assert_ne!(renamed.as_str(), "desk");
     assert_eq!(
-        err.lines().next().unwrap(),
+        err.lines().take(3).collect::<Vec<_>>().join("\n"),
         format!(
             "restored root:{}, your root, on this machine. No device answered: your other devices learn of \
-             this machine the next time you use your root. Another device took the name me/desk; this \
+             this machine the next time you use your root.\nAnother device took the name me/desk.\nThis \
              machine is me/{renamed} now.",
             swoosh::credential::short(&root())
         )

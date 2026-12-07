@@ -964,7 +964,7 @@ async fn bring_forward_revokes_a_fifth_live_id_it_cannot_keep() {
     let (home, place) = fifth_id("fifth-revoked").await;
     let (root, out) = present(&home, place, RootVerb::Invite, &mut Counting::new([PASS])).await;
     assert!(
-        out.contains("+1 older renewals of me/laptop revoked"),
+        out.contains("1 older renewal of me/laptop was revoked"),
         "{out}"
     );
     let (_, update) = commit(root.unwrap()).await;
@@ -1034,7 +1034,7 @@ async fn a_current_copy_prints_no_bring_forward() {
         &mut Counting::new([PASS]),
     )
     .await;
-    assert!(!out.contains("brought forward"), "{out}");
+    assert!(!out.contains("was behind your devices"), "{out}");
 
     held(
         &home,
@@ -1042,8 +1042,51 @@ async fn a_current_copy_prints_no_bring_forward() {
     );
     let (_, out) = present(&home, place, RootVerb::Invite, &mut Counting::new([PASS])).await;
     assert!(
-        out.contains("brought forward"),
+        out.contains("was behind your devices"),
         "a copy behind its devices says so: {out}"
+    );
+
+    // Each count on its own row: a zero drops its row, and the heading with every count zero; one is singular.
+    let print = |brought: super::Brought| {
+        let mut out = Vec::new();
+        brought.print(&mut out);
+        String::from_utf8(out).unwrap()
+    };
+    let behind = "This copy of your root was behind your devices.\n";
+    assert_eq!(print(super::Brought::default()), behind);
+    let one = super::Brought {
+        devices: 1,
+        ids: 1,
+        marked: 1,
+        ..super::Brought::default()
+    };
+    assert_eq!(
+        print(one),
+        format!(
+            "{behind}Brought forward:\n  1 device added\n  1 renewal revoked\n  1 device marked revoked\n"
+        )
+    );
+    let many = super::Brought {
+        devices: 2,
+        ids: 3,
+        keys: 2,
+        marked: 2,
+        ..super::Brought::default()
+    };
+    assert_eq!(
+        print(many),
+        format!(
+            "{behind}Brought forward:\n  2 devices added\n  3 renewals revoked\n  2 device keys revoked\n  2 \
+             devices marked revoked\n"
+        )
+    );
+    let key = super::Brought {
+        keys: 1,
+        ..super::Brought::default()
+    };
+    assert_eq!(
+        print(key),
+        format!("{behind}Brought forward:\n  1 device key revoked\n")
     );
 }
 
@@ -1063,10 +1106,7 @@ async fn bring_forward_never_takes_devices_from_the_copy_over_the_update() {
     )
     .await;
     let (root, out) = present(&home, place, RootVerb::Invite, &mut Counting::new([PASS])).await;
-    assert!(
-        out.contains("was also added on another copy of your root"),
-        "{out}"
-    );
+    assert!(out.contains("was also added on another copy."), "{out}");
     let (_, update) = commit(root.unwrap()).await;
     let laptop = update
         .members()
@@ -1102,7 +1142,7 @@ async fn a_rolled_back_copy_renews_no_revoked_device() {
     )
     .await;
     let (_, out) = present(&home, place, RootVerb::Invite, &mut Counting::refusing()).await;
-    assert!(!out.contains("renewing"), "{out}");
+    assert!(!out.contains("Renewing"), "{out}");
 }
 
 /// A revoked device's name rides with its key: a device folds the update another copy of the root cut
@@ -1663,7 +1703,7 @@ async fn a_fork_that_adds_nothing_prints_nothing() {
         &mut Counting::refusing(),
     )
     .await;
-    assert!(!out.contains("brought forward"), "{out}");
+    assert!(!out.contains("was behind your devices"), "{out}");
 }
 
 /// A copy at 3 whose `runner` is the nas takes a fork at 2 passed on in an exchange: cut when `runner`
@@ -1716,7 +1756,7 @@ async fn a_fork_below_the_held_update_brings_forward_only_its_revocations() {
         let (_, update) = commit(root).await;
 
         assert!(
-            !out.contains("was also added on another copy of your root"),
+            !out.contains("was also added on another copy."),
             "reused {reused}: {out}"
         );
         assert!(
@@ -1805,7 +1845,7 @@ async fn a_held_update_below_the_records_brings_forward_only_its_revocations() {
 
         assert_eq!(committed.number, Epoch(6), "reused {reused}");
         assert!(
-            !out.contains("was also added on another copy of your root"),
+            !out.contains("was also added on another copy."),
             "reused {reused}: {out}"
         );
         assert!(
@@ -3368,12 +3408,12 @@ fn a_root_act_within_a_day_says_the_time_left() {
     };
     assert_eq!(
         skipped(AT + 5_400),
-        "me/laptop: not renewed, it already has 4 renewals in force (the newest ends in 1h 30m)\n"
+        "me/laptop was not renewed.\nIt already has 4 renewals in force, the newest ends in 1h 30m.\n"
     );
     assert_eq!(
         skipped(AT + DAY + 1),
         format!(
-            "me/laptop: not renewed, it already has 4 renewals in force (the newest until {})\n",
+            "me/laptop was not renewed.\nIt already has 4 renewals in force, the newest until {}.\n",
             super::Date(AT + DAY + 1)
         )
     );

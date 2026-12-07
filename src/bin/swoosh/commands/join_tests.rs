@@ -299,10 +299,12 @@ async fn run(home: &Home, setup: Setup<'_>) -> Ran {
         )
         .await;
     let err = String::from_utf8(err).unwrap();
-    // Every screen a join prints holds the law, but the lines still owed theirs. A person's paste ends the
-    // prompt's line at a terminal; the capture has no echo, so the prompt and what follows are held apart.
+    // Every screen a join prints holds the law. A person's paste ends the prompt's line at a terminal;
+    // the capture has no echo, so the prompt and what follows are held apart.
     for part in err.split_inclusive("Invite: ") {
-        crate::screen::owed::hold_but_owed(part);
+        if let Err(breach) = crate::screen::law::holds(part) {
+            panic!("{breach}\n{part}");
+        }
     }
     Ran { result, err }
 }

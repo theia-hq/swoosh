@@ -536,7 +536,9 @@ async fn invite_answering(
         cmd.due(home, &mut out).await
     };
     let err = String::from_utf8(err.bytes).unwrap();
-    crate::screen::owed::hold_but_owed(&err);
+    if let Err(breach) = crate::screen::law::holds(&err) {
+        panic!("{breach}\n{err}");
+    }
     Ran {
         result,
         out: String::from_utf8(out.bytes).unwrap(),
@@ -807,7 +809,7 @@ fn the_first_root_check_refuses_this_machines_key_and_name() {
             ask,
             named,
             &prompt,
-            &mut io::sink(),
+            &mut Vec::new(),
         )
     };
     let home = scratch("own-key-peek");
@@ -1200,11 +1202,8 @@ async fn renewal_prints_its_list_after_the_prompt() {
     )
     .await;
     let ran = add_tv(&home).await;
-    let listed = format!(
-        "renewing 1 device: me/laptop ({})",
-        swoosh::credential::short(&key(LAPTOP))
-    );
-    assert!(ran.tape.at("<prompt>") < ran.tape.at(&listed));
+    let listed = "Renewing 1 device:\n  me/laptop\n";
+    assert!(ran.tape.at("<prompt>") < ran.tape.at(listed));
 }
 
 // --- renewing by name ---
@@ -1213,12 +1212,12 @@ async fn renewal_prints_its_list_after_the_prompt() {
 async fn renewing_a_lapsed_row_warns_before_the_prompt_and_says_it_had_ended_after() {
     let laptop = lapsed(LAPTOP, "laptop");
     let warning = format!(
-        "warning: me/laptop ({}) ended on {}; renewing it lets whatever machine holds that key back in. If \
-         that is not a machine you still have, do not type the passphrase: swoosh revoke me/laptop",
-        swoosh::credential::short(&key(LAPTOP)),
+        "warning: me/laptop ended on {}\n  Renewing it lets whatever machine holds that key back in.\n  If you \
+         no longer have that machine, do not type the passphrase.\n  Revoke it instead:\n    swoosh revoke \
+         me/laptop\n",
         Date(laptop.until),
     );
-    let renewed = format!("; it had ended on {}.", Date(laptop.until));
+    let renewed = format!("It had ended on {}.", Date(laptop.until));
 
     let home = scratch("lapsed-line");
     holds(&home, &[live(OWN, "desk"), laptop.clone()], Vec::new()).await;
@@ -1253,7 +1252,7 @@ async fn renewing_a_lapsed_row_warns_before_the_prompt_and_says_it_had_ended_aft
     let ran = invite_at(&home, &["laptop"], false).await;
     assert!(ran.result.is_err());
     assert!(!ran.err.contains("warning:"), "{}", ran.err);
-    assert!(!ran.err.contains("it had ended on"), "{}", ran.err);
+    assert!(!ran.err.contains("It had ended on"), "{}", ran.err);
     assert!(snapshot(home.dir()) == before, "nothing signed");
 }
 
@@ -1401,7 +1400,7 @@ fn an_invite_ending_within_a_day_says_the_time_left() {
     assert_eq!(
         lines(soon, None, false, true, Some(AT - DAY)),
         format!(
-            "me/tv runs 2h from now (the default; --expires sets 1h to 365d); it had ended on {}.\n{short}",
+            "me/tv runs 2h from now.\nChange it with --expires, from 1h to 365d.\nIt had ended on {}.\n{short}",
             Date(AT - DAY)
         )
     );
@@ -1424,9 +1423,9 @@ fn an_invite_ending_within_a_day_says_the_time_left() {
     );
     let rekey = |old| {
         format!(
-            "me/tv runs 2h from now.\nme/tv's new key is inside this invite: send it privately. If me/tv starts \
-             from its invite each time, give it this one the way it got the last (a runner: gh secret set \
-             SWOOSH_INVITE). The old invite {old}.\nit ends in 2h and is not renewed on its own\n"
+            "me/tv runs 2h from now.\nme/tv's new key is inside this invite.\nSend it privately.\nIf it \
+             starts from an invite each time, give it this one.\nFor a runner, set it as the secret:\n  gh \
+             secret set SWOOSH_INVITE\nThe old invite {old}.\nit ends in 2h and is not renewed on its own\n"
         )
     };
     assert_eq!(
@@ -1437,7 +1436,7 @@ fn an_invite_ending_within_a_day_says_the_time_left() {
         lines(soon, Some(far), true, false, None),
         rekey(&format!("works until {}", Date(far)))
     );
-    // Each line the law holds today still holds; the run line past 80 and the rekey line are owed theirs.
+    // Each screen holds the law.
     for screen in [
         lines(soon, None, false, false, None),
         lines(soon, None, true, false, None),
@@ -1689,8 +1688,8 @@ async fn a_key_carrying_invite_says_who_holding_it_becomes() {
     assert_eq!(
         ran.err,
         format!(
-            "me/tv will be one of your own devices: it reaches everything your devices serve.\n\
-             me/tv runs 90d from now, until {date} (the default; --expires sets 1h to 365d).\n\
+            "me/tv will be one of your own devices.\nIt reaches everything your devices serve.\n\
+             me/tv runs 90d from now, until {date}.\nChange it with --expires, from 1h to 365d.\n\
              anyone holding this invite becomes me/tv until {date}: send it privately.\n\
              it ends on {date} and is not renewed on its own\n"
         )
@@ -2047,7 +2046,7 @@ async fn invite_stdout_is_only_the_invite() {
     assert_eq!(ran.out, format!("{printed}\n"));
     assert!(
         ran.err.contains(
-            "me/tv will be one of your own devices: it reaches everything your devices serve."
+            "me/tv will be one of your own devices.\nIt reaches everything your devices serve.\n"
         ),
         "{}",
         ran.err
@@ -2472,7 +2471,7 @@ async fn a_cutting_act_with_this_machines_key_revoked_signs_no_own_row_and_warns
     )
     .await;
     let ran = add_tv(&home).await;
-    let warning = "warning: this machine's key was revoked, so your devices no longer admit it. Your root \
+    let warning = "warning: this machine's key was revoked, so your devices no longer admit it\n  Your root \
                    still works here.";
     assert!(
         ran.tape.at(warning) < ran.tape.at("<prompt>"),
