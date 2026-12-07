@@ -934,69 +934,72 @@ fn invalid_targets_have_finite_safe_errors() {
     }
 }
 
-/// [`ServedTarget::never_public`] is each engine's own ceiling, read off the engine a gated `serve` binds: the answer is
-/// `true` exactly where the engine declares `Exposure = Never`, so the public proof refuses to open it, and
-/// `false` where it assembles open. A raw stream opens only through `--public-unsafe`, so it answers
-/// `false` and is never put to this proof. Every scheme has a case, so a new one cannot skip it.
+/// [`Scheme::never_public`] is the bound engine's own ceiling: every scheme is bound the way a gated `serve`
+/// binds it, and its answer is checked against what tightbeam's public proof does with that engine. An
+/// engine's answer is `true` exactly where `--public` refuses it. A raw stream answers `false`, and that is
+/// held too: `--public` refuses it and `--public-unsafe`, which names that one stream, opens it. `tcp:`,
+/// `unix:` and `echo:` are bound by tightbeam from the text, so this is the only check that the type
+/// `never_public` reads is the one bound. Every scheme has a case, and an engine that runs code is never
+/// public, which `share` relies on when it words a link to anyone.
 #[test]
-fn never_public_is_each_engines_own_ceiling() {
-    use swoosh::serve::{Scheme, ServedTarget, bind_recv};
+fn never_public_is_the_bound_engines_own_ceiling() {
+    use std::io::IsTerminal as _;
 
-    let never_public = |target: &str| {
-        target
-            .parse::<ServedTarget>()
-            .unwrap_or_else(|error| panic!("{target}: {error}"))
-            .never_public()
-    };
+    use swoosh::serve::{Ceiling, Scheme, bind_recv, engine};
 
-    let name: nauthy::Service = "x".parse().expect("a name");
-    let opened = |router: Router| router.public([name.clone()]).expose().is_ok();
+    /// Binds one scheme's engine under `x` on a fresh router, as `serve` does; `None` where this build has
+    /// no engine to bind.
+    type Binds = Option<Box<dyn Fn() -> Router>>;
+
+    let name = svc("x");
     let by_entry = |target: &str| {
-        bind_entry(Router::new(gated()), &format!("x={target}"), [0u8; 32], &[])
-            .unwrap_or_else(|error| panic!("x={target} binds: {error:#}"))
+        let entry = format!("x={target}");
+        move || {
+            bind_entry(Router::new(gated()), &entry, [0u8; 32], &[])
+                .unwrap_or_else(|error| panic!("{entry} binds: {error:#}"))
+        }
     };
-    let mut cases: Vec<(&str, Option<Router>)> = vec![
-        ("ping:", Some(by_entry("ping:"))),
-        ("speed:", Some(by_entry("speed:"))),
-        ("tcp:localhost:1", Some(by_entry("tcp:localhost:1"))),
+    let recv = || bind_recv(Router::new(gated()), svc("x"), "/tmp".into(), None).expect("recv");
+    let open_proxy = || {
+        let open: engine::OpenProxy = ::fetch::Fetch;
+        Router::new(gated()).service(svc("x"), open).expect("proxy")
+    };
+    let scoped_proxy = || {
+        let allow = ::fetch::OriginAllowlist::parse(["https://news.example"]).expect("an origin");
+        Router::new(gated())
+            .service(
+                svc("x"),
+                engine::ScopedProxy::new(allow).expect("a scoped proxy"),
+            )
+            .expect("scoped proxy")
+    };
+    let mut cases: Vec<(&str, Binds)> = vec![
+        ("ping:", Some(Box::new(by_entry("ping:")))),
+        ("speed:", Some(Box::new(by_entry("speed:")))),
+        (
+            "tcp:localhost:1",
+            Some(Box::new(by_entry("tcp:localhost:1"))),
+        ),
         (
             "unix:/tmp/swoosh-x.sock",
-            Some(by_entry("unix:/tmp/swoosh-x.sock")),
+            Some(Box::new(by_entry("unix:/tmp/swoosh-x.sock"))),
         ),
-        ("echo:", Some(by_entry("echo:"))),
+        ("echo:", Some(Box::new(by_entry("echo:")))),
+        ("recv:/tmp", Some(Box::new(recv))),
+        ("proxy:", Some(Box::new(open_proxy))),
+        ("proxy:https://news.example", Some(Box::new(scoped_proxy))),
         (
-            "recv:/tmp",
-            Some(bind_recv(Router::new(gated()), name.clone(), "/tmp".into(), None).expect("recv")),
-        ),
-        (
-            "proxy:",
-            Some(
-                Router::new(gated())
-                    .service(name.clone(), ::fetch::Fetch)
-                    .expect("proxy"),
-            ),
+            "file:/tmp/swoosh-x",
+            Some(Box::new(by_entry("file:/tmp/swoosh-x"))),
         ),
         (
-            "proxy:https://news.example",
-            Some(
-                Router::new(gated())
-                    .service(
-                        name.clone(),
-                        ::fetch::ScopedFetch::new(
-                            ::fetch::OriginAllowlist::parse(["https://news.example"])
-                                .expect("an origin"),
-                        )
-                        .expect("a scoped proxy"),
-                    )
-                    .expect("scoped proxy"),
-            ),
+            "fifo:/tmp/swoosh-x",
+            Some(Box::new(by_entry("fifo:/tmp/swoosh-x"))),
         ),
-        ("file:/tmp/x", None),
-        ("fifo:/tmp/x", None),
-        ("stdin:", None),
+        ("stdin:", Some(Box::new(by_entry("stdin:")))),
     ];
     #[cfg(feature = "ssh")]
-    cases.push(("sshd:", Some(by_entry("sshd:"))));
+    cases.push(("sshd:", Some(Box::new(by_entry("sshd:")))));
     #[cfg(not(feature = "ssh"))]
     cases.push(("sshd:", None));
     let covered: BTreeSet<&str> = cases
@@ -1005,15 +1008,44 @@ fn never_public_is_each_engines_own_ceiling() {
         .collect();
     let every: BTreeSet<&str> = Scheme::ALL.iter().map(|scheme| scheme.as_str()).collect();
     assert_eq!(covered, every, "every scheme has a case");
-    for (target, bound) in cases {
-        match bound {
-            Some(router) => assert_eq!(
-                never_public(target),
-                !opened(router),
-                "{target}: never_public is the engine's own ceiling"
+    for (target, bind) in cases {
+        let (scheme, argument) = Scheme::parse(target).expect("a known scheme");
+        let never_public = scheme.never_public(argument);
+        assert!(
+            !scheme.runs_code() || never_public,
+            "{target}: an engine that runs code is never public"
+        );
+        match (scheme.ceiling(argument), bind) {
+            (Ceiling::Engine(_), Some(bind)) => assert_eq!(
+                never_public,
+                bind().public([name.clone()]).expose().is_err(),
+                "{target}: never_public is the bound engine's own ceiling"
             ),
-            None if target == "sshd:" => assert!(never_public(target), "a shell is never open"),
-            None => assert!(!never_public(target), "{target}: a raw stream"),
+            (Ceiling::RawStream, Some(bind)) => {
+                assert!(
+                    matches!(scheme, Scheme::File | Scheme::Fifo | Scheme::Stdin),
+                    "{target}: only a raw stream answers as one"
+                );
+                // tightbeam will not bind `stdin:` over a terminal, as under an interactive `cargo test`;
+                // the answer is still held to the scheme above.
+                if scheme == Scheme::Stdin && io::stdin().is_terminal() {
+                    continue;
+                }
+                assert!(
+                    bind().public([name.clone()]).expose().is_err(),
+                    "{target}: --public refuses a raw stream"
+                );
+                assert!(
+                    bind().public_unsafe([name.clone()]).expose().is_ok(),
+                    "{target}: --public-unsafe opens a raw stream"
+                );
+            }
+            #[cfg(not(feature = "ssh"))]
+            (Ceiling::NotInThisBuild, None) => {
+                assert_eq!(scheme, Scheme::Sshd, "{target}: only the shell is missing");
+                assert!(never_public, "a shell is never open");
+            }
+            (ceiling, _) => panic!("{target}: {ceiling:?} is not checked against a bound engine"),
         }
     }
 }
