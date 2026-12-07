@@ -36,6 +36,7 @@ use nauthy::{Link, Revocation, RevocationId, VerifyKey};
 use swoosh::contacts::{ContactRef, ContactsStore, DeviceLabel, ME, Petname, ResolveError};
 use swoosh::grants::{GrantKind, GrantRecord, Grants};
 use swoosh::home::{Home, HomeWrite};
+use swoosh::identity::Carried;
 use swoosh::passphrase::Prompt;
 use swoosh::reach_report::Reach;
 use swoosh::root::{Root, RootError, RootPlace, RootVerb};
@@ -335,7 +336,18 @@ impl RevokeCmd {
                 }
             }
         }
-        for line in kind.after(&root) {
+        // A key that came in an invite joins no new root and makes none until `leave` sets it aside. Read only
+        // where the next step is a root's, and never as an error: the act has committed, so a key that does not
+        // read now says the steps for a key no invite carried.
+        let own = match kind {
+            Kind::Holder(_) | Kind::Device { .. } => swoosh::identity::peek(home).ok().flatten(),
+            Kind::Contact(_) | Kind::Unknown => None,
+        };
+        let from_invite = match own {
+            Some(own) => swoosh::identity::InviteMark::carried(home, own).await,
+            None => None,
+        };
+        for line in kind.after(&root, from_invite) {
             writeln!(err, "{line}")?;
         }
         if kind.admitted() && swoosh::home::serve_running(home).await {
@@ -698,20 +710,29 @@ impl Kind {
         }
     }
 
-    /// The lines once the act has committed, where nothing reads them back.
-    fn after(&self, root: &str) -> Vec<String> {
-        match self {
-            Self::Holder(_) => vec![
-                format!("retired {root}, your root, on this machine."),
-                "to make a new root:".to_owned(),
-                "  swoosh invite <name> <key>".to_owned(),
-                "tell your contacts; each of them runs:".to_owned(),
-                "  swoosh contact add <you> <new root key>".to_owned(),
+    /// The lines once the act has committed, where nothing reads them back. `from_invite` is there where an invite
+    /// carried this machine's key: that key stands under no other root, so `leave` sets it aside first.
+    fn after(&self, root: &str, from_invite: Option<Carried>) -> Vec<String> {
+        let next = |then: &str, run: &str| match from_invite {
+            Some(_) => vec![
+                format!("{then}, first set this machine's key aside:"),
+                "  swoosh leave".to_owned(),
+                "then:".to_owned(),
+                format!("  {run}"),
             ],
+            None => vec![format!("{then}:"), format!("  {run}")],
+        };
+        match self {
+            Self::Holder(_) => [format!("retired {root}, your root, on this machine.")]
+                .into_iter()
+                .chain(next("to make a new root", "swoosh invite <name> <key>"))
+                .chain([
+                    "tell your contacts; each of them runs:".to_owned(),
+                    "  swoosh contact add <you> <new root key>".to_owned(),
+                ])
+                .collect(),
             // `left <root> for good.` is said from the latch read back ([`Blocked::left`]), before this.
-            Self::Device { .. } => {
-                vec!["to join a new root:".to_owned(), "  swoosh join".to_owned()]
-            }
+            Self::Device { .. } => next("to join a new root", "swoosh join"),
             // Said from the latch read back ([`Blocked::for_good`]), never from here.
             Self::Contact(_) | Self::Unknown => Vec::new(),
         }

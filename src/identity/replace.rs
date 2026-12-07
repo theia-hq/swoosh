@@ -1,9 +1,10 @@
-//! Replacing this machine's key with a fresh random one, keeping the old key and its links aside.
+//! Replacing this machine's key with a fresh random one, keeping the old key and its links aside, and setting a
+//! key aside with none in its place.
 //!
-//! The caller holds `serve.lock` ([`ServeLock`](crate::home::ServeLock)), so no node serves as the key
-//! being replaced, and `home.lock` when it puts the new key in place. The new key is written whole beside the old one first; the old one
-//! is then linked to its kept name and the new one renamed over it, so a crash at any step leaves either
-//! the old key or the new one at `<home>/machine/key`, never neither.
+//! The caller holds `serve.lock` ([`ServeLock`]), so no node serves as the key being replaced, and `home.lock`
+//! when it puts the new key in place. The new key is written whole beside the old one first; the old one is then
+//! linked to its kept name and the new one renamed over it, so a crash at any step leaves either the old key or
+//! the new one at `<home>/machine/key`, never neither.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -11,7 +12,8 @@ use std::path::{Path, PathBuf};
 use bifrost::NodeId;
 use keystore::{Protection, Stored};
 
-use crate::home::Home;
+use crate::escape::EscapedPath;
+use crate::home::{Home, HomeWrite, ServeLock};
 use crate::key_file::KeyFile;
 use crate::passphrase::Prompt;
 
@@ -41,8 +43,6 @@ pub const CHOOSE_NEEDS_TERMINAL: &str = "the new key is locked like the old one,
 pub struct NewKey {
     /// The new key.
     key: NodeId,
-    /// Whether the home had a key to keep aside.
-    had_old: bool,
     /// `<home>/machine/key.new`.
     staged: PathBuf,
     /// Whether it was put, so the drop leaves it.
@@ -76,7 +76,6 @@ impl NewKey {
         remove(staged.path())?;
         let new = Self {
             key: secret.with_bytes(NodeId::from_ed25519_secret),
-            had_old: old.is_some(),
             staged: staged.path().to_path_buf(),
             put: false,
         };
@@ -87,15 +86,13 @@ impl NewKey {
     /// Put the staged key in place, keeping the old key as `machine/key.replaced-<day>[-n]` and `links` as
     /// `links.replaced-<day>[-n]` with the first `n` free for both. `day` is today, as `YYYY-MM-DD`. The
     /// old key stays in `machine/`, which system backups leave out, as a key's every copy here does.
-    pub fn put(
-        mut self,
-        _home_lock: &crate::home::HomeWrite,
-        home: &Home,
-        day: &str,
-    ) -> eyre::Result<Replaced> {
+    ///
+    /// Whether there is an old key is read here, under `home.lock`, never when the key was staged: a key a
+    /// `share` or `serve` made since then is kept aside like any other, never renamed over.
+    pub fn put(mut self, _home_lock: &HomeWrite, home: &Home, day: &str) -> eyre::Result<Replaced> {
         let path = home.key();
         let (kept, links_kept) = free_names(home, day);
-        let kept = if self.had_old {
+        let kept = if std::fs::exists(&path)? {
             std::fs::hard_link(&path, &kept)?;
             Some(kept)
         } else {
@@ -125,6 +122,37 @@ impl Drop for NewKey {
             let _ = remove(&self.staged);
         }
     }
+}
+
+/// Set this machine's key aside as `machine/key.replaced-<day>[-n]`, with no key put in its place, and say where
+/// it is kept. `day` is today, as `YYYY-MM-DD`. One rename, so a stop leaves the key at one name or the other,
+/// never neither and never both. `links` stays where it is: a link made with the key works again only under that
+/// same key, so the same invite joined again finds them, and under any other key they are inert. The caller
+/// holds `serve.lock` (`_serve_lock`), so no node serves as the key, and `home.lock` (`_home_lock`).
+///
+/// # Errors
+///
+/// The key could not be renamed, or `machine/` synced after it; either names the key.
+pub fn set_aside(
+    _serve_lock: &ServeLock,
+    _home_lock: &HomeWrite,
+    home: &Home,
+    day: &str,
+) -> io::Result<PathBuf> {
+    let key = home.key();
+    let (kept, _) = free_names(home, day);
+    // `leave` has dropped the pin by now, so the line says which file it stopped at.
+    let named = |error: io::Error| {
+        io::Error::new(
+            error.kind(),
+            format!("could not set {} aside: {error}", EscapedPath(&key)),
+        )
+    };
+    std::fs::rename(&key, &kept).map_err(named)?;
+    std::fs::File::open(home.machine())
+        .and_then(|dir| dir.sync_all())
+        .map_err(named)?;
+    Ok(kept)
 }
 
 /// The first `key.replaced-<day>[-n]` and `links.replaced-<day>[-n]` pair with neither name taken.

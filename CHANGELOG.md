@@ -14,6 +14,10 @@ All notable changes to swoosh, newest first.
   lock opens here.
 - **The Touch ID dialog says which command asked.** It reads `use this machine's key for swoosh serve`.
 - **Bare `swoosh lock` shows the key's locks and how to add one.**
+- **A key that came in an invite works only with that invite's root.** `join` will not take it to another
+  root; where that other root lists the key, it says how to revoke it. `leave` sets the key aside, and `status`
+  and `key` say it came in an invite, since whoever made the invite may hold it too. The expiry message now
+  says `swoosh invite <name>`, which renews a device without naming its key.
 - **`join`, `leave` and `revoke` print where they landed.** `join` prints the root it now trusts once, whole, for you to compare, and `swoosh leave` if it differs. `revoke` says which of your devices took it, or why it could not tell them, and the command to finish.
 - **`revoke root:<key>` ends a root for good on the machine it runs on.** It needs a terminal and the
   8 characters after the key's `ed01` typed back. Where the root is kept, it asks for the root's passphrase

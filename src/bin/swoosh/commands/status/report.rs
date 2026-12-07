@@ -20,7 +20,7 @@ use swoosh::credential::short;
 use swoosh::escape::{Escaped, EscapedPath};
 use swoosh::grants::{ANYONE, GrantKind, GrantRecord, Grants};
 use swoosh::home::Home;
-use swoosh::identity::Locks;
+use swoosh::identity::{InviteMark, Locks};
 use swoosh::key_file::KeyFile;
 use swoosh::passphrase::{Asked, Prompt, Terminal};
 use swoosh::root::{Date, Inspected, Root, RootPlace};
@@ -196,6 +196,9 @@ impl Report {
         let contacts = store.contacts();
         // An act that did not finish, or a home whose records disagree, says so on the last line.
         let mut last = None;
+        // A key that came in an invite says so beside it, on a home that stands: whoever made the invite may
+        // hold it too.
+        let mut invited = None;
         match key {
             None => match Standing::read(home).await {
                 // A `leave` from a restored home where the root is kept leaves the root half made, and the
@@ -229,16 +232,39 @@ impl Report {
                 _ => report.not_a_device(),
             },
             Some(_) => match Standing::read(home).await {
+                // The pair first, then its one step: `leave` sets the key aside.
+                Err(StandingError::Damaged(standing::Disagreement::KeyFromInvite { root })) => {
+                    last = Some(Nag::said([
+                        Said::line(match root {
+                            Some(_) => {
+                                "This machine's key came in an invite from a root it does not trust."
+                            }
+                            None => {
+                                "This machine's key came in an invite, and the invite's root cannot be read."
+                            }
+                        }),
+                        Said::line(standing::FROM_AN_INVITE[1]),
+                        Said::line("To set the key aside:"),
+                        Said::command("swoosh leave"),
+                    ]));
+                }
                 Err(StandingError::Damaged(what)) => {
                     last = Some(Nag::Given(standing::damaged_line(&what)));
                 }
                 Err(other) => return Err(other.into()),
-                Ok(Standing::InterruptedMint { .. }) => {
-                    last = Some(Nag::Given(standing::UNFINISHED_MINT.to_owned()));
-                }
-                Ok(Standing::Unpinned) => report.not_a_device(),
-                Ok(standing) => {
-                    report.standing(home, standing, now).await?;
+                Ok(read) => {
+                    if let Some((own, _)) = report.key
+                        && InviteMark::carried(home, own).await.is_some()
+                    {
+                        invited = Some(Nag::said(standing::FROM_AN_INVITE.map(Said::line)));
+                    }
+                    match read {
+                        Standing::InterruptedMint { .. } => {
+                            last = Some(Nag::Given(standing::UNFINISHED_MINT.to_owned()));
+                        }
+                        Standing::Unpinned => report.not_a_device(),
+                        standing => report.standing(home, standing, now).await?,
+                    }
                 }
             },
         }
@@ -301,6 +327,7 @@ impl Report {
                 Said::command("swoosh revoke --help"),
             ]));
         }
+        report.nags.extend(invited);
         report.nags.extend(last);
         Ok(report)
     }

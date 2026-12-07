@@ -97,6 +97,25 @@ fn scratch(tag: &str) -> Home {
     scratch_with(tag, false)
 }
 
+/// Mark this machine's key in `home` as one `ROOT`'s invite carried.
+fn from_invite(home: &Home) {
+    swoosh::identity::InviteMark {
+        key: node(OWN),
+        root: root(ROOT),
+    }
+    .write(&swoosh::testkit::lock(), home)
+    .unwrap();
+}
+
+/// What `leave` says last once it set aside a key that came in an invite, kept at `kept`.
+fn set_aside(kept: &Path) -> String {
+    format!(
+        "This machine's key came in an invite, so it was set aside.\nThe key is kept at:\n  {}\n\n\
+         Links made with that key stop working.\nContacts that saved it need this machine's new key.\n",
+        kept.display()
+    )
+}
+
 /// Make `home` a device of `ROOT` named `laptop`, holding an update, a revoked key and `me`.
 async fn device(home: &Home, until: u64) {
     let root = TestRoot::seeded(ROOT);
@@ -662,6 +681,37 @@ async fn leave_under_a_running_serve_says_its_sessions_end() {
         "{}",
         ran.err
     );
+
+    // A key that came in an invite: the root is left at once, and the key, which the `serve` runs as, stays
+    // until it stops and a second `leave` sets it aside.
+    let home = scratch("serving-invite-key");
+    device(&home, now() + 90 * DAY).await;
+    from_invite(&home);
+    let serving = swoosh::testkit::serving(&home, None);
+    let ran = leave(&home, &[]).await;
+    assert_eq!(
+        ran.refusal(),
+        "this machine's key is still in use by swoosh serve\n  This machine's key came in an invite.\n  \
+         To set it aside:\n    swoosh stop\n  Then:\n    swoosh leave"
+    );
+    assert!(
+        ran.err
+            .starts_with(&format!("{}\n{}\n\n", left(ROOT), SESSIONS)),
+        "{}",
+        ran.err
+    );
+    assert!(!home.root_pub().exists(), "the root is left");
+    assert_eq!(
+        stored_key(&home),
+        node(OWN),
+        "the key stays beside its serve"
+    );
+    drop(serving);
+    let ran = leave(&home, &[]).await;
+    ran.left();
+    let kept = home.machine().join("key.replaced-2026-09-25");
+    assert_eq!(ran.err, set_aside(&kept));
+    assert!(!home.key().exists());
 }
 
 /// `leave --new-key` on a home with no key makes one, and says nothing of an old key's links: there was
@@ -783,4 +833,72 @@ async fn leave_new_key_replaces_a_damaged_key() {
     let ran = leave(&home, &["--new-key"]).await;
     assert_eq!(ran.refusal(), swoosh::root::KEPT_HERE);
     assert_eq!(std::fs::read(home.key()).unwrap(), before);
+}
+
+/// Plain `leave` sets a key that came in an invite aside, locked or not, asking nothing: the root goes, then the
+/// key, kept whole under a dated name, and the home has no key. A leave stopped between the two, the root gone
+/// and the key still here, is finished by the next. Red when the key is still at `machine/key`.
+#[tokio::test]
+async fn leave_sets_a_key_from_an_invite_aside() {
+    for locked in [false, true] {
+        let home = scratch_with("invite-key-aside", locked);
+        device(&home, now() + 90 * DAY).await;
+        from_invite(&home);
+        let key = std::fs::read(home.key()).unwrap();
+        let ran = leave_asking(&home, &[], &mut NoTerminal).await;
+        ran.left();
+        assert_eq!(ran.prompts, 0, "nothing is asked");
+        let kept = home.machine().join("key.replaced-2026-09-25");
+        assert!(ran.err.ends_with(&set_aside(&kept)), "{}", ran.err);
+        assert!(ran.out.is_empty());
+        assert!(!home.key().exists(), "the key was set aside");
+        assert_eq!(std::fs::read(&kept).unwrap(), key, "kept whole");
+        assert_eq!(read(&home).await, Standing::Unpinned);
+    }
+
+    let stopped = scratch("invite-key-stopped");
+    from_invite(&stopped);
+    let ran = leave(&stopped, &[]).await;
+    ran.left();
+    let kept = stopped.machine().join("key.replaced-2026-09-25");
+    assert_eq!(ran.err, set_aside(&kept));
+    assert_eq!(read(&stopped).await, Standing::Unpinned);
+
+    // A mark that is not two keys marks the key here: plain `leave` sets both aside, and `--new-key` puts a key in
+    // place past it. A mark that reads names the old key alone, so it stays, inert.
+    let garbled = b"not a key\n";
+    for (args, readable) in [
+        (&[][..], false),
+        (&["--new-key"][..], false),
+        (&["--new-key"][..], true),
+    ] {
+        let home = scratch("invite-key-garbled");
+        device(&home, now() + 90 * DAY).await;
+        from_invite(&home);
+        if !readable {
+            std::fs::write(home.invite_mark(), garbled).unwrap();
+        }
+        let mark = std::fs::read(home.invite_mark()).unwrap();
+        leave(&home, args).await.left();
+        assert!(
+            home.machine().join("key.replaced-2026-09-25").exists(),
+            "{args:?}: the old key is kept"
+        );
+        let mark_kept = home.machine().join("key.invite.replaced-2026-09-25");
+        if readable {
+            assert_eq!(std::fs::read(home.invite_mark()).unwrap(), mark, "{args:?}");
+        } else {
+            assert!(
+                !home.invite_mark().exists(),
+                "{args:?}: the mark was set aside"
+            );
+            assert_eq!(
+                std::fs::read(&mark_kept).unwrap(),
+                mark,
+                "{args:?}: kept whole"
+            );
+        }
+        assert_eq!(read(&home).await, Standing::Unpinned, "{args:?}");
+        let _ = std::fs::remove_dir_all(home.dir());
+    }
 }

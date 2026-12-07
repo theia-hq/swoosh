@@ -255,9 +255,14 @@ const ALLOWED: &[(&str, usize, &str)] = &[
         "the machine key, sealed or plain by the key store, put in place over the key it replaces",
     ),
     (
+        "identity/invite_mark.rs",
+        1,
+        "a mark that cannot be read, set aside with the key it marked",
+    ),
+    (
         "identity/replace.rs",
-        2,
-        "the machine key put in place, and the old key's links moved aside whole beside it",
+        3,
+        "the machine key put in place, the old key's links moved aside whole beside it, and a key set aside",
     ),
     (
         "identity/stage.rs",
@@ -335,8 +340,8 @@ const KEY_MAKERS: [&str; 6] = [
 
 /// How many uses of a [`KEY_MAKERS`] each file holds, with where the key made there is said, or why it is not.
 const KEYS_MADE: &[(&str, usize)] = &[
-    // `resolve_with`'s intent and its leave; `inspect`, for bare `join`; `find_or_make`'s call and the leave it
-    // comes to: their callers say it. And the leave of each of `lock`'s three makes, which say their own lines.
+    // `resolve_with`'s intent and its leave; `inspect`, which no verb calls; `find_or_make`'s call and the leave
+    // it comes to: their callers say it. And the leave of each of `lock`'s three makes, which say their own lines.
     ("identity.rs", 8),
     // `serve`'s identity, twice: `main.rs` says it.
     ("reaching.rs", 1),

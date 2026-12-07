@@ -695,7 +695,7 @@ impl core::fmt::Display for StandingEnded {
              dial",
         )?;
         match self.0 {
-            Some(this) => write!(f, "\n{}", swoosh::badge::remedy(this)),
+            Some(_) => write!(f, "\n{}", swoosh::badge::remedy()),
             None => Ok(()),
         }
     }

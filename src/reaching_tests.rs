@@ -29,7 +29,7 @@ fn a_stored_badge_covers_its_effective_second_without_extending_advisory_warning
         let expected = match advisory {
             badge::Expiry::Expiring { .. } => format!(
                 "warning: this device's standing {advisory}\n{}\n",
-                badge::remedy(node)
+                badge::remedy()
             ),
             badge::Expiry::Expired { .. } => String::new(),
             other => panic!("unexpected advisory reading: {other:?}"),
@@ -47,7 +47,7 @@ fn a_stored_badge_covers_its_effective_second_without_extending_advisory_warning
         format!(
             "this device's standing {expiry}, so a machine that admits only your devices will refuse \
              this dial\n{}",
-            badge::remedy(node)
+            badge::remedy()
         )
     );
     assert!(warned.is_empty());
@@ -88,7 +88,7 @@ fn badge_refusal_reads_attenuation_and_propagates_unreadable_bounds() {
         format!(
             "this device's standing {expiry}, so a machine that admits only your devices will refuse \
              this dial\n{}",
-            badge::remedy(node)
+            badge::remedy()
         )
     );
     assert!(warned.is_empty());

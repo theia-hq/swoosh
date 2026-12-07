@@ -373,17 +373,14 @@ async fn the_bridge_carries_its_peer_hints_through_serve() {
     let _ = std::fs::remove_dir_all(home.dir());
 }
 
-/// Through `serve`, a badge inside the warning window warns once on stderr, naming the key `serve` runs as
-/// in its remedy, with no machine key read: the key file is gone, so a read would fail the run. Outside the
+/// Through `serve`, a badge inside the warning window warns once on stderr, with its remedy, with no machine
+/// key read: the key file is gone, so a read would fail the run. Outside the
 /// window there is no line. (Its order against the first Open is pinned in-process, where one log holds
 /// both.)
 #[tokio::test]
 async fn an_expiring_badge_warns_once_through_serve() {
     let warning = "warning: this device's standing expires in";
-    let remedy = format!(
-        "\n  Renew it where your root is kept:\n    swoosh invite <name> {}\n",
-        TestNode::seeded(RESIDENT).node_id()
-    );
+    let remedy = "\n  Renew it where your root is kept:\n    swoosh invite <name>\n";
     for (days, warns) in [(3, true), (60, false)] {
         let home = device(&format!("warn-{days}"), days).await;
         std::fs::remove_file(home.key()).unwrap();
@@ -411,7 +408,7 @@ async fn an_expiring_badge_warns_once_through_serve() {
                 continue;
             }
             assert_eq!(stderr.matches(warning).count(), 1, "{verb}: {stderr}");
-            assert!(stderr.contains(&remedy), "{verb}: {stderr}");
+            assert!(stderr.contains(remedy), "{verb}: {stderr}");
         }
         let _ = std::fs::remove_dir_all(home.dir());
     }

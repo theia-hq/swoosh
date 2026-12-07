@@ -462,7 +462,8 @@ fn two_makers_at_once_leave_one_key() {
 }
 
 /// Writing again the key a home already holds is a no-op even when its owner sealed it: the passphrase
-/// proves the sealed file is that key, and the file stays sealed.
+/// proves the sealed file is that key, and the file stays sealed. So with `join`'s write under `home.lock`, which
+/// keeps a sealed copy only where it was opened before the lock. Red when an unopened sealed file is kept.
 #[tokio::test]
 async fn rewriting_a_sealed_key_proves_it_and_keeps_it_sealed() {
     let (home, dir) = home("sealed-rewrite");
@@ -485,6 +486,19 @@ async fn rewriting_a_sealed_key_proves_it_and_keeps_it_sealed() {
         before,
         "the sealed file is left exactly as it was"
     );
+
+    let lock = crate::testkit::lock();
+    let refused = super::put_carried(&lock, &home, &seed, None, None)
+        .expect_err("a sealed file nobody opened is not taken for the invite's key");
+    assert!(
+        format!("{refused:#}").contains("nothing was written"),
+        "{refused:#}"
+    );
+    let opened = super::open_carried(&seed, &home, &mut Scripted::new(["correct horse battery"]))
+        .expect("open the sealed copy")
+        .expect("it claims the invite's key");
+    super::put_carried(&lock, &home, &seed, None, Some(&opened)).expect("the opened copy is kept");
+    assert_eq!(std::fs::read(home.key()).expect("read it back"), before);
 
     let _ = std::fs::remove_dir_all(&dir);
 }

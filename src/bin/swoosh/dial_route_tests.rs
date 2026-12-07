@@ -1328,11 +1328,11 @@ fn one_open_table_for_stop_through_serve() {
                 "too many connections open through swoosh serve on this machine\n  Close one, or \
                  wait for one to end, then try again.",
             ),
-            // Its remedy names the key `serve` runs as, which follows.
+            // Its remedy renews this device by name, never by a key.
             (
                 || Reply::Refuse(OpenRefusal::StandingEnded),
                 "this device's standing has ended, so a machine that admits only your devices will \
-                 refuse this dial\n  Renew it where your root is kept:\n    swoosh invite <name> ",
+                 refuse this dial\n  Renew it where your root is kept:\n    swoosh invite <name>\n",
             ),
             (
                 || Reply::Version,

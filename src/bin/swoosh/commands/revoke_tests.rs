@@ -1751,6 +1751,24 @@ async fn revoke_a_root_on_the_pin_leaves_after_the_typed_prefix() {
     ] {
         assert!(!gone.exists(), "{} is gone", gone.display());
     }
+
+    // A key that came in that root's invite stands under no other root, so the step sets it aside first.
+    let home = device("root-pin-invite-key", &[live(OWN, "desk")]).await;
+    swoosh::identity::InviteMark {
+        key: node(OWN),
+        root: node(ROOT),
+    }
+    .write(&swoosh::testkit::lock(), &home)
+    .unwrap();
+    let ran = revoke_root(&home, ROOT, &prefix(ROOT)).await;
+    assert_eq!(
+        ran.ok(),
+        format!(
+            "left {} for good.\nto join a new root, first set this machine's key aside:\n  swoosh leave\n\
+             then:\n  swoosh join\n",
+            root_short(ROOT)
+        )
+    );
 }
 
 #[tokio::test]
@@ -1835,6 +1853,27 @@ async fn revoke_a_root_on_the_holder_retires_the_root_and_frees_the_home_to_mint
             swoosh::standing::Standing::HoldsRoot { pin, .. } if pin != node(ROOT)
         ),
         "the next invite made a new root"
+    );
+
+    // A holder whose key came in that root's invite makes no new root under it: the step sets it aside first.
+    let home = scratch("root-retire-invite-key");
+    holds(&home, &[live(OWN, "desk")], Vec::new()).await;
+    swoosh::identity::InviteMark {
+        key: node(OWN),
+        root: node(ROOT),
+    }
+    .write(&swoosh::testkit::lock(), &home)
+    .unwrap();
+    let ran = revoke_root(&home, ROOT, &prefix(ROOT)).await;
+    assert_eq!(
+        ran.ok(),
+        format!(
+            "retired {}, your root, on this machine.\n\
+             to make a new root, first set this machine's key aside:\n  swoosh leave\n\
+             then:\n  swoosh invite <name> <key>\n\
+             tell your contacts; each of them runs:\n  swoosh contact add <you> <new root key>\n",
+            root_short(ROOT)
+        )
     );
 }
 

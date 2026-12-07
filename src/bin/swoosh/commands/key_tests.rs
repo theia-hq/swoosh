@@ -287,4 +287,58 @@ async fn a_first_key_is_made_only_where_no_live_root_is_named() {
             )
         );
     }
+
+    // A key that came in an invite says so under it, on stderr, joined or not, and `status` says it too: beside
+    // its root the pair alone, with no root the pair and the step that sets the key aside.
+    let dir = std::env::temp_dir().join(format!("swoosh-key-{}-invited", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    config::create_store_dir(&dir).unwrap();
+    let home = Home::resolve(Some(dir.clone())).unwrap();
+    swoosh::identity::make_machine_dir(&home).unwrap();
+    keystore::KeyFile::new(home.key())
+        .write(
+            &keystore::Secret::take(&mut TestNode::seeded(OWN).seed()),
+            keystore::Protection::Plain,
+        )
+        .unwrap();
+    swoosh::identity::InviteMark {
+        key: TestNode::seeded(OWN).node_id(),
+        root: TestRoot::seeded(ROOT).node_id(),
+    }
+    .write(&swoosh::testkit::lock(), &home)
+    .unwrap();
+    let step = "To set the key aside:\n  swoosh leave\n";
+    for joined in [false, true] {
+        if joined {
+            put(&home, Holds::Pin);
+            put(&home, Holds::Standing);
+        }
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        KeyCmd {}
+            .show(&home, TouchHere::NoEnclave, &mut out, &mut err)
+            .await
+            .unwrap();
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            format!("{}\n", TestNode::seeded(OWN).node_id())
+        );
+        assert_eq!(
+            String::from_utf8(err).unwrap(),
+            "This machine's key came in an invite.\nWhoever made the invite may hold the key too.\n"
+        );
+        let mut report = Vec::new();
+        crate::commands::status::report::run_to(&home, &mut report, &mut Vec::new())
+            .await
+            .unwrap();
+        let report = String::from_utf8(report).unwrap();
+        let said = if joined {
+            "This machine's key came in an invite.\nWhoever made the invite may hold the key too.\n"
+        } else {
+            "This machine's key came in an invite from a root it does not trust.\nWhoever made the invite \
+             may hold the key too.\nTo set the key aside:\n  swoosh leave\n"
+        };
+        assert!(report.contains(said), "joined {joined}: {report}");
+        assert_eq!(report.contains(step), !joined, "joined {joined}: {report}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }

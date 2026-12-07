@@ -6,7 +6,7 @@
 
 use clap::Args;
 use swoosh::home::Home;
-use swoosh::identity::{HalfMadeRoot, Made};
+use swoosh::identity::{HalfMadeRoot, InviteMark, Made};
 use swoosh::touch::TouchHere;
 
 use crate::commands::lock;
@@ -37,9 +37,22 @@ impl KeyCmd {
         err: &mut impl Paint,
     ) -> eyre::Result<()> {
         let read = swoosh::identity::find_or_make(home, HalfMadeRoot::Refused).await?;
+        let invited = InviteMark::carried(home, read.key()).await.is_some();
         made(read.made(), here, err);
         writeln!(out, "{}", read.key())?;
         out.flush()?;
+        // A key that came in an invite says so under it, on stderr, so the key still goes to contacts alone on
+        // stdout. Dropped like the made lines: the key is printed by then.
+        if invited {
+            let [came, may_hold] = swoosh::standing::FROM_AN_INVITE;
+            let _ = Screen::default()
+                .block(
+                    Block::default()
+                        .text(came.to_owned())
+                        .text(may_hold.to_owned()),
+                )
+                .write(err);
+        }
         Ok(())
     }
 }

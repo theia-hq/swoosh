@@ -194,12 +194,12 @@ pub enum ResolveError {
     #[error(
         "this device's standing {expiry}, so a machine that admits only your devices will refuse this \
          dial\n{}",
-        badge::remedy(*node)
+        badge::remedy()
     )]
     Ended {
         /// How long ago it ended.
         expiry: badge::Expiry,
-        /// This machine, named in the remedy.
+        /// This machine, whose standing ended.
         node: NodeId,
     },
     /// The standing, the badge or the badge's dates could not be read.
@@ -350,7 +350,7 @@ fn into_slot_at<W: std::io::Write>(
             let _ = writeln!(
                 warn,
                 "warning: this device's standing {expiry}\n{}",
-                badge::remedy(node)
+                badge::remedy()
             );
             Ok(badge)
         }
@@ -824,6 +824,24 @@ mod tests {
         .await
         .expect("a subject mismatch remains a damaged home, not an expiry refusal");
         assert!(wrong_subject.grant.is_none() && wrong_subject.membership.is_none());
+
+        // The endpoint's own key, marked as one another root's invite carried, presents nothing either: the
+        // dial goes with no badge, never the expiry refusal above.
+        crate::identity::InviteMark {
+            key: own,
+            root: TestNode::seeded(0x54).node_id(),
+        }
+        .write(&crate::testkit::lock(), &home)
+        .expect("mark the key");
+        let marked = resolve_to(
+            Credential::Family { present: None },
+            own,
+            &home,
+            &mut warned,
+        )
+        .await
+        .expect("a key from another root's invite is a damaged home, not an expiry refusal");
+        assert!(marked.grant.is_none() && marked.membership.is_none());
         std::fs::remove_dir_all(home.dir()).expect("remove the synthetic home");
     }
 
@@ -1058,7 +1076,7 @@ mod tests {
             format!(
                 "{}\n{}\n",
                 warned.lines().next().unwrap_or_default(),
-                badge::remedy(device.node_id())
+                badge::remedy()
             ),
             "one head, then the remedy under it, once"
         );

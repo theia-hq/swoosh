@@ -11,7 +11,6 @@ use core::fmt;
 use core::time::Duration;
 use std::time::SystemTime;
 
-use bifrost::NodeId;
 use nauthy::Link;
 
 use crate::grants;
@@ -95,19 +94,21 @@ impl fmt::Display for Expiry {
     }
 }
 
-/// The one remedy every badge-expiry surface names, for the device whose key is `node`: renew it where the
-/// root is kept, and this machine picks it up. Written once, here, so the refusal and the warning cannot
-/// teach two different fixes for one problem.
+/// The one remedy every badge-expiry surface names: renew this device by its name where the root is kept, and
+/// this machine picks it up. Written once, here, so the refusal and the warning cannot teach two different
+/// fixes for one problem.
+///
+/// The command names the device, never its key: a renewal by name keeps the key the root already lists, lapsed
+/// or not, while a key typed into `invite` makes that key a device, and a key that came in an invite may be held
+/// by whoever made that invite.
 ///
 /// It is the detail under a head, never part of the head's line: each sentence on its own line at indent
-/// two, each command alone at indent four. The key runs past 80 on its line, since a key never splits. A
-/// surface that keeps one line, such as the proxy's `502` body, joins its first sentence and command itself.
+/// two, each command alone at indent four. A surface that keeps one line, such as the proxy's `502` body, joins
+/// its first sentence and command itself.
 #[must_use]
-pub fn remedy(node: NodeId) -> String {
-    format!(
-        "  Renew it where your root is kept:\n    swoosh invite <name> {node}\n  This machine picks it up the \
-         next time it reaches one of your devices.\n  To pick it up now:\n    swoosh sync"
-    )
+pub fn remedy() -> &'static str {
+    "  Renew it where your root is kept:\n    swoosh invite <name>\n  This machine picks it up the next time it \
+     reaches one of your devices.\n  To pick it up now:\n    swoosh sync"
 }
 
 #[cfg(test)]
