@@ -104,9 +104,7 @@ fn the_local_refusal_holds_the_law() {
         let machine = swoosh::peer::Peer::Raw(key)
             .machine(&saved)
             .expect("a key is one machine");
-        let refused = swoosh::reach::Outcome::Unreachable
-            .into_result(&machine, &bound)
-            .expect_err("a miss is an error");
+        let refused = swoosh::reach::could_not_reach(&machine, Some(&bound));
         let mut screen = Vec::new();
         crate::print_error(&refused, &mut screen);
         let screen = String::from_utf8(screen).expect("the refusal is UTF-8");

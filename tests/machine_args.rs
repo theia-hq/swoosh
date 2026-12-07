@@ -157,10 +157,10 @@ fn a_bare_person_with_one_machine_dials_it_and_says_so() {
         1,
         "{stderr}"
     );
-    assert_eq!(
-        text(&out.stdout),
-        "alice/laptop: unreachable\n",
-        "it dialed the one machine"
+    assert_eq!(text(&out.stdout), "");
+    assert!(
+        stderr.contains("\nerror: could not reach alice/laptop on this network\n"),
+        "it dialed the one machine: {stderr}"
     );
 }
 

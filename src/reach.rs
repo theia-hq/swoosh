@@ -314,34 +314,29 @@ pub enum Outcome {
 }
 
 impl Outcome {
-    /// The exit of a probe verb (`ping`, `status <machine>`) from how far it got.
+    /// The exit of a probe verb (`ping`, `status <machine>`) from how far it got: green only when the
+    /// machine answered the probe, else `line`, the verb's own words for how far it got, whole.
     ///
-    /// Non-zero unless the machine answered the probe, and the failing shapes carry DIFFERENT errors so a
-    /// failure that was REACHED is never dressed as an addressing problem: an unreachable machine carries
-    /// the bind's reach [`hint`] (under `--local`, where the machine lists its addresses and the `--peer`
-    /// form), while a refusal or a broken probe says which it was and carries none, so a refused stranger
-    /// never sees the `--peer` remedy after it already reached the node.
-    pub fn into_result(self, machine: &Machine, bound: &transport::Bound) -> eyre::Result<()> {
-        match self {
-            Self::Unreachable => Err(hint(
-                machine,
-                eyre::eyre!("could not reach {}", machine.label()),
-                bound,
-            )),
-            reached => reached.unbound_result(&machine.label()),
-        }
-    }
-
-    /// [`into_result`](Self::into_result) for a run that made no bind of its own, such as one through a
-    /// local resident: no bind's reach setting can be the cause of an unreachable machine, so none is
-    /// named.
-    pub fn unbound_result(self, target: &impl core::fmt::Display) -> eyre::Result<()> {
+    /// A reached machine's line already says it was reached, with the peer's text escaped and cut on it, so
+    /// no shorter head repeats it, and it carries no reach [`hint`]: a refused stranger never sees the
+    /// `--peer` remedy after it already reached the node. A machine that was not reached ends with
+    /// [`could_not_reach`] instead, whose remedy is the bind's.
+    pub fn into_result(self, line: &impl core::fmt::Display) -> eyre::Result<()> {
         match self {
             Self::Healthy => Ok(()),
-            Self::Failed => Err(eyre::eyre!("{target}: reached, but the probe failed")),
-            Self::Refused => Err(eyre::eyre!("{target}: reached, but refused")),
-            Self::Unreachable => Err(eyre::eyre!("could not reach {target}")),
+            Self::Unreachable | Self::Refused | Self::Failed => Err(eyre::eyre!("{line}")),
         }
+    }
+}
+
+/// The error of a probe of `machine` that reached nothing: `could not reach <machine>`, and under it the
+/// reach [`hint`] of `bound`, the run's own bind. A run with no bind of its own, such as one through a
+/// local resident, passes none: no bind's reach setting can be the cause, so none is named.
+pub fn could_not_reach(machine: &Machine, bound: Option<&transport::Bound>) -> eyre::Report {
+    let head = eyre::eyre!("could not reach {}", machine.label());
+    match bound {
+        Some(bound) => hint(machine, head, bound),
+        None => head,
     }
 }
 

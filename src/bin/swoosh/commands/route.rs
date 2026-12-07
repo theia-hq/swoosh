@@ -123,12 +123,12 @@ impl Route<'_> {
         }
     }
 
-    /// The exit of a probe of `machine` that got as far as `outcome`: by own bind an unreachable machine
-    /// carries the bind's reach hint; through `serve` no bind of this run's can be the cause.
-    pub fn result(&self, outcome: reach::Outcome, machine: &Machine) -> eyre::Result<()> {
+    /// The error of a probe of `machine` that reached nothing: by own bind it carries the bind's reach
+    /// hint; through `serve` no bind of this run's can be the cause.
+    pub fn unreached(&self, machine: &Machine) -> eyre::Report {
         match self {
-            Self::Own { bound, .. } => outcome.into_result(machine, bound),
-            Self::Serve { .. } => outcome.unbound_result(&machine.label()),
+            Self::Own { bound, .. } => reach::could_not_reach(machine, Some(bound)),
+            Self::Serve { .. } => reach::could_not_reach(machine, None),
         }
     }
 

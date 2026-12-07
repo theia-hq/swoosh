@@ -18,19 +18,27 @@ fn bound(local: bool) -> transport::Bound {
     }
 }
 
-// A refused probe is a REFUSAL, never dressed as an addressing problem: the node was reached, so the
-// error says so and carries NO `--peer` hint (the bug: a refused stranger used to print `reached, but
-// refused` and THEN `could not reach`, with the `--peer` remedy). Bound `--local`, the one bind whose
-// reach hint names `--peer`, so the assertion can see the hint leak.
+// Only a probe that answered exits green. A refused or failed probe is never dressed as an addressing
+// problem: the node was reached, so the error is the verb's line whole, which says so, and carries no
+// reach hint (the bug: a refused stranger used to print `reached, but refused` and THEN `could not
+// reach`, with the `--peer` remedy). A probe that failed mid-protocol is its own non-zero outcome the
+// same way; without it, one exited green.
 #[test]
-fn a_reached_but_refused_probe_is_a_refusal_without_the_reach_hint() {
-    let err = Outcome::Refused
-        .into_result(&alice(), &bound(true))
-        .expect_err("a refusal is non-zero");
-    let msg = format!("{err:#}");
-    assert!(msg.contains("reached, but refused"), "{msg}");
-    assert!(!msg.contains("could not reach"), "{msg}");
-    assert!(!msg.contains("--peer"), "{msg}");
+fn a_reached_probe_is_its_line_without_the_reach_hint() {
+    let refused = "alice/laptop: reached, but refused (unavailable: busy)";
+    assert!(Outcome::Healthy.into_result(&refused).is_ok());
+    for (outcome, line) in [
+        (Outcome::Refused, refused),
+        (
+            Outcome::Failed,
+            "alice/laptop: reached, but the probe failed (stream: the stream was cut)",
+        ),
+    ] {
+        let err = outcome
+            .into_result(&line)
+            .expect_err("a reached probe that did not answer is non-zero");
+        assert_eq!(format!("{err:#}"), line, "{outcome:?}");
+    }
 }
 
 /// `alice/laptop`, a contact's machine, resolved as a verb resolves it.
@@ -59,9 +67,7 @@ fn laptop() -> bifrost::NodeId {
 #[tokio::test]
 async fn a_local_miss_names_status_and_the_peer_form() {
     let named = alice();
-    let err = Outcome::Unreachable
-        .into_result(&named, &bound(true))
-        .expect_err("all-unreachable is non-zero");
+    let err = could_not_reach(&named, Some(&bound(true)));
     assert_eq!(
         format!("{err:#}"),
         format!(
@@ -161,9 +167,7 @@ fn an_all_unreachable_iroh_probe_names_the_resolver_it_asked() {
             ),
         },
     };
-    let err = Outcome::Unreachable
-        .into_result(&alice(), &over_own)
-        .expect_err("all-unreachable is non-zero");
+    let err = could_not_reach(&alice(), Some(&over_own));
     let msg = format!("{err:#}");
     assert_eq!(
         msg,
@@ -175,38 +179,8 @@ fn an_all_unreachable_iroh_probe_names_the_resolver_it_asked() {
 // naming it would be noise on every failed dial anyone ever sees.
 #[test]
 fn an_all_unreachable_n0_probe_names_no_reach_service() {
-    let err = Outcome::Unreachable
-        .into_result(&alice(), &bound(false))
-        .expect_err("all-unreachable is non-zero");
+    let err = could_not_reach(&alice(), Some(&bound(false)));
     assert_eq!(format!("{err:#}"), "could not reach alice/laptop");
-}
-
-// A probe that failed mid-protocol is its OWN non-zero outcome: the node was reached, so the error
-// says the probe failed rather than claiming the peer could not be reached, and it carries no reach
-// hint (reach was not the problem). Without this a mid-protocol failure exited green. Bound `--local`, so
-// a leaked hint would carry `--peer`.
-#[test]
-fn a_failed_probe_probe_is_non_zero_and_says_the_probe_failed() {
-    let err = Outcome::Failed
-        .into_result(&alice(), &bound(true))
-        .expect_err("a failed probe is non-zero");
-    let msg = format!("{err:#}");
-    assert!(msg.contains("reached, but the probe failed"), "{msg}");
-    assert!(!msg.contains("could not reach"), "{msg}");
-    assert!(!msg.contains("--peer"), "{msg}");
-}
-
-// Only a probe that answered exits green: every other outcome is an error.
-#[test]
-fn only_a_healthy_probe_exits_green() {
-    let local = bound(true);
-    assert!(Outcome::Healthy.into_result(&alice(), &local).is_ok());
-    for outcome in [Outcome::Unreachable, Outcome::Refused, Outcome::Failed] {
-        assert!(
-            outcome.into_result(&alice(), &local).is_err(),
-            "{outcome:?} must not exit green"
-        );
-    }
 }
 
 /// The reason a peer gives for closing the dial, holding a carriage return, an ESC CSI sequence and a

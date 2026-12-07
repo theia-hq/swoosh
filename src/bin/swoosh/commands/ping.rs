@@ -89,10 +89,10 @@ impl PingCmd {
     }
 
     /// Probe `machine` over one stream from `source` on Main, printing on `out` and `err`, as `route`
-    /// words what it meets: its path and RTT summary, or the line for how far it got, and only an
-    /// answered probe exits green. A machine that refuses the probe `NotAdmitted` prints the refusal as
-    /// the error, after one of your devices is asked why through `source`. Once the stream is admitted,
-    /// `admitted` gets its question, asked through `source`.
+    /// words what it meets: its path and RTT summary on `out`, or the line for how far it got as the
+    /// error, and only an answered probe exits green. A machine that refuses the probe `NotAdmitted`
+    /// prints the refusal as the error, after one of your devices is asked why through `source`. Once the
+    /// stream is admitted, `admitted` gets its question, asked through `source`.
     ///
     /// # Errors
     ///
@@ -118,7 +118,7 @@ impl PingCmd {
         let (session, follow) = match source.observed(&ask).await {
             Ok(observed) => observed,
             Err(unopened) => {
-                return self.unopened(unopened, source, route, machine, out).await;
+                return self.unopened(unopened, source, route, machine).await;
             }
         };
         admitted.asked_through(source, machine.key());
@@ -127,21 +127,20 @@ impl PingCmd {
             .await
     }
 
-    /// The line an open that gave no stream prints, and the run's exit: the same words on both paths,
-    /// except where `route` words the outcome its own way.
+    /// The run's exit when an open gave no stream, its one line as the error: the same words on both
+    /// paths, except where `route` words the outcome its own way.
     async fn unopened(
         &self,
         unopened: Unopened,
         source: impl StreamSource,
         route: &Route<'_>,
         machine: &Machine,
-        out: &mut impl Write,
     ) -> eyre::Result<()> {
         let label = machine.label();
         let (line, outcome) = match unopened {
             unreached if unreached.unreached() => {
                 tracing::debug!(?unreached, "the probe did not reach the machine");
-                (format!("{label}: unreachable"), reach::Outcome::Unreachable)
+                return Err(route.unreached(machine));
             }
             // The machine refused this machine the service: the refusal, on stderr, once. One of your
             // devices is asked why first, through the same source.
@@ -165,13 +164,13 @@ impl PingCmd {
             ),
             other => return Err(route.line(other, machine).await),
         };
-        writeln!(out, "{line}")?;
-        route.result(outcome, machine)
+        // The outcome is the run's one line, on stderr: nothing went to the machine, so stdout has none.
+        outcome.into_result(&line)
     }
 
     /// The probes over `session`, one stream, beside `follow`, printing on `out` and `err`. The title and
     /// a row per probe and per move print as they land; a measured run is then finished, and its path
-    /// row (when the reading moved), a blank and the summary print. A failed run prints its line and its
+    /// row (when the reading moved), a blank and the summary print. A failed run prints its line as its
     /// error first, and is finished after. Before a broken run blames the machine, `stopped` asks whether
     /// `serve` itself went: then its line stands alone. A run that opened its stream reached the
     /// machine, so its exit names no bind.
@@ -238,11 +237,8 @@ impl PingCmd {
                 None => (failed_line(&label, &error), reach::Outcome::Failed),
             },
         };
-        // A line that cannot be written ends the run as a failure, finished all the same.
-        if let Err(error) = writeln!(rows.out, "{line}") {
-            return Err(through_serve::failed(error.into(), follow, err).await);
-        }
-        through_serve::ended(outcome.unbound_result(&label), follow, err).await
+        // The line is the run's error, on stderr once; stdout keeps only the rows that landed before it.
+        through_serve::ended(outcome.into_result(&line), follow, err).await
     }
 
     /// The probes this run sends.
@@ -376,10 +372,10 @@ fn millis(duration: Duration) -> f64 {
 }
 
 /// The line for a device that was reached and refused the probe. The refusal's detail is the peer's
-/// text, so it prints as a peer cell, escaped and cut to the room left before its `)`.
+/// text, so it prints as a peer cell, escaped and cut to the room left before its `)` on an `error:` line.
 fn refused_line(label: &str, refusal: &Refusal) -> String {
     let words = format!("{label}: reached, but refused (");
-    beside(0, &words, &refusal.to_string(), ")")
+    beside("error: ".len(), &words, &refusal.to_string(), ")")
 }
 
 /// The line for a device that was reached and whose exchange then broke.
@@ -391,10 +387,10 @@ fn failed_line(label: &str, error: &ProtocolError) -> String {
 }
 
 /// [`failed_line`] for a cause already rendered. The cause can carry the peer's text, so it prints as a
-/// peer cell, escaped and cut to the room left before its `)`.
+/// peer cell, escaped and cut to the room left before its `)` on an `error:` line.
 fn failed_cause_line(label: &str, cause: &str) -> String {
     let words = format!("{label}: reached, but the probe failed (");
-    beside(0, &words, cause, ")")
+    beside("error: ".len(), &words, cause, ")")
 }
 
 #[cfg(test)]
@@ -618,29 +614,23 @@ mod tests {
     }
 
     /// A line that cannot be written to stdout ends the run as a failure, its error printed and its
-    /// receipt Finished all the same: the title with the first probe, and the refusal's line.
+    /// receipt Finished all the same: the title with the first probe.
     #[tokio::test(start_paused = true)]
     async fn an_unwritable_stdout_still_finishes_the_run() {
         use crate::commands::through_serve::Reported;
         use crate::commands::through_serve::tests::{Events, Unwritable};
 
-        let busy = bifrost::Refusal::Unavailable {
-            detail: bifrost::RefusalDetail::bounded("busy"),
-        };
-        for (argv, session) in [
-            (&["-c", "1"][..], Echo::default()),
-            (&["-c", "1"][..], Echo::refusing(busy)),
-        ] {
-            let events = Events::default();
-            let (ended, _) =
-                run_through_serve(argv, &session, &events, None, &mut Unwritable).await;
-            assert!(ended.expect_err("exit 1").is::<Reported>(), "{argv:?}");
-            assert_eq!(
-                events.log(),
-                ["stderr: error: broken pipe", "Finish"],
-                "{argv:?}"
-            );
-        }
+        let events = Events::default();
+        let (ended, _) = run_through_serve(
+            &["-c", "1"],
+            &Echo::default(),
+            &events,
+            None,
+            &mut Unwritable,
+        )
+        .await;
+        assert!(ended.expect_err("exit 1").is::<Reported>());
+        assert_eq!(events.log(), ["stderr: error: broken pipe", "Finish"]);
     }
 
     /// A reply `millis` after its probe. The paused clock moves in whole milliseconds, so a run here
@@ -832,29 +822,29 @@ mod tests {
         crate::screen::law::holds(&out).unwrap();
     }
 
-    /// A ping through `serve` that is refused prints its line and its error first, and Finishes its
-    /// receipt after, in the run's own task.
+    /// A ping through `serve` that is refused prints its line as its error first, on stderr alone, and
+    /// Finishes its receipt after, in the run's own task.
     #[tokio::test(start_paused = true)]
     async fn a_failed_ping_through_serve_prints_its_error_then_finishes() {
         let busy = bifrost::Refusal::Unavailable {
             detail: bifrost::RefusalDetail::bounded("busy"),
         };
-        for (refused, line, error) in [(
-            busy,
-            "me/nas: reached, but refused (unavailable: busy)\n",
-            "stderr: error: me/nas: reached, but refused",
-        )] {
-            let ((out, log, ended), asked) =
-                through_serve_with(&["-c", "1"], &Echo::refusing(refused), [], Some("gone")).await;
-            assert!(!asked, "a refusal proves serve relayed an answer");
-            assert!(
-                ended
-                    .expect_err("a refused ping exits non-zero")
-                    .is::<crate::commands::through_serve::Reported>()
-            );
-            assert_eq!(out, line);
-            assert_eq!(log, [error, "Finish"]);
-        }
+        let ((out, log, ended), asked) =
+            through_serve_with(&["-c", "1"], &Echo::refusing(busy), [], Some("gone")).await;
+        assert!(!asked, "a refusal proves serve relayed an answer");
+        assert!(
+            ended
+                .expect_err("a refused ping exits non-zero")
+                .is::<crate::commands::through_serve::Reported>()
+        );
+        assert_eq!(out, "");
+        assert_eq!(
+            log,
+            [
+                "stderr: error: me/nas: reached, but refused (unavailable: busy)",
+                "Finish"
+            ]
+        );
     }
 
     /// A refusal through `serve` names the machine as every other line does, by its name here, not as it
@@ -898,21 +888,18 @@ mod tests {
         .await
         .expect("the run ends");
         assert!(ended.is_err(), "a refused ping exits non-zero");
-        assert_eq!(
-            String::from_utf8(out).expect("text"),
-            "alice/laptop: reached, but refused (unavailable: busy)\n"
-        );
+        assert!(out.is_empty(), "{out:?}");
         assert_eq!(
             events.log(),
             [
-                "stderr: error: alice/laptop: reached, but refused",
+                "stderr: error: alice/laptop: reached, but refused (unavailable: busy)",
                 "Finish"
             ]
         );
     }
 
     /// A run that broke through `serve` asks whether `serve` went before blaming the machine: gone, its
-    /// line stands alone with nothing on stdout; still answering, the probe-failed line and its error.
+    /// line stands alone; still answering, the probe-failed line as its error. Stdout stays empty.
     #[tokio::test(start_paused = true)]
     async fn a_broken_ping_through_serve_asks_whether_serve_went() {
         let cut = Echo {
@@ -933,14 +920,11 @@ mod tests {
         let ((out, log, ended), asked) = through_serve_with(&["-c", "1"], &cut, [], None).await;
         assert!(asked);
         assert!(ended.is_err());
-        assert_eq!(
-            out,
-            "me/nas: reached, but the probe failed (stream: the stream was cut)\n"
-        );
+        assert_eq!(out, "");
         assert_eq!(
             log,
             [
-                "stderr: error: me/nas: reached, but the probe failed",
+                "stderr: error: me/nas: reached, but the probe failed (stream: the stream was cut)",
                 "Finish"
             ]
         );
@@ -981,7 +965,7 @@ mod tests {
     /// `ping`'s part of the no-transport rule, on both paths: the title is the machine and its path, and
     /// nothing printed, the error included, names the transport. A run
     /// through `serve` that measured ends with no error, so the error's part is read off one that broke,
-    /// whose line and error print on stdout and stderr.
+    /// whose line is its error, on stderr.
     #[tokio::test(start_paused = true)]
     async fn default_output_names_no_transport() {
         use swoosh::serve::control_codec::PathReply;
@@ -1000,24 +984,13 @@ mod tests {
         .await;
         ended.expect("a measured ping through serve exits 0");
         let serve = (out, log.join("\n"), Ok(()));
-        // Through `serve`, a ping whose stream was cut prints its line and its error, exit 1.
+        // Through `serve`, a ping whose stream was cut, whose screen
+        // `a_broken_ping_through_serve_asks_whether_serve_went` holds.
         let cut = Echo {
             refused: Some(bifrost::Error::Closed),
             ..Echo::default()
         };
-        let ((out, log, ended), _) = through_serve_with(&["-c", "1"], &cut, [], None).await;
-        assert!(ended.is_err(), "a broken ping exits 1");
-        assert_eq!(
-            out,
-            "me/nas: reached, but the probe failed (stream: the stream was cut)\n"
-        );
-        assert_eq!(
-            log,
-            [
-                "stderr: error: me/nas: reached, but the probe failed",
-                "Finish"
-            ]
-        );
+        let ((out, log, _), _) = through_serve_with(&["-c", "1"], &cut, [], None).await;
         for printed in [&out, &log.join("\n")] {
             for word in ["via", "iroh", "transport"] {
                 assert!(!printed.contains(word), "broken: {word}: {printed}");
@@ -1175,7 +1148,7 @@ mod tests {
         let line = refused_line("alice/macbook", &refusal);
         assert_eq!(
             line,
-            r"alice/macbook: reached, but refused (unavailable: no\r\u{1b}[2Kalice/macbook…)"
+            r"alice/macbook: reached, but refused (unavailable: no\r\u{1b}[2Kalice/…)"
         );
         assert!(
             !line.contains(['\r', '\n', '\u{1b}', '\u{202e}']),
@@ -1183,7 +1156,8 @@ mod tests {
         );
     }
 
-    /// A refusal in wide glyphs is cut to the room its line leaves, so it cannot wrap into a forged line.
+    /// A refusal in wide glyphs is cut to the room its line leaves after `error: `, so it cannot wrap
+    /// into a forged line.
     #[test]
     fn a_wide_refusal_is_cut_to_its_room() {
         // Wide glyphs to fill the room twice over, then a whole row shaped like swoosh's own: cut by
@@ -1198,7 +1172,8 @@ mod tests {
             failed_cause_line("alice/macbook", &wide),
         ] {
             assert!(
-                crate::commands::through_serve::tests::columns_at_most(&line) < 80,
+                crate::commands::through_serve::tests::columns_at_most(&format!("error: {line}"))
+                    < 80,
                 "{line}"
             );
             assert!(!line.contains(forged), "{line}");

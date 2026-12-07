@@ -33,6 +33,10 @@ All notable changes to swoosh, newest first.
   it with a person instead.
 
 ### Changed
+- **`ping` and `status <machine>` put a failed probe's words in the `error:` line.** A machine that does not
+  answer, refuses or breaks mid-probe used to print a line about it on stdout as well. That line is gone, and
+  the `error:` line says what it said, such as `error: me/nas: reached, but refused (unavailable: busy)`. The
+  exit stays 1.
 - **`contact add` prints its result on stderr.** `Added alice/desk.` and
   `alice/desk is already saved with that key.` replace the stdout lines that ended in a key. Stdout is empty.
 - **`swoosh root lock` and `swoosh root lock <dir>` show your root's locks instead of changing the passphrase.**
@@ -97,8 +101,9 @@ All notable changes to swoosh, newest first.
   `warning: could not read the path of this run`, and the exit code is unchanged.
 - **`speed`, `ping` and `status <machine>` print the same refusal with or without `swoosh serve`.** A machine that
   refuses `speed` prints `error: stream refused: unavailable: <why>`, as `send` does, and `speed` prints its title
-  only once the stream is open. A `ping` or `status <machine>` that gets no answer in time prints
-  `me/nas: unreachable` either way; `speed` and `send` print an error whose words differ by path.
+  only once the stream is open. A `ping` or `status <machine>` that gets no answer in time prints an
+  `error:` line that starts `could not reach me/nas` either way; `speed` and `send` print an error whose words
+  differ by path.
 - **A `swoosh serve` that stops answering is named, and the expiring-standing warning follows the run.** `ping`,
   `speed`, `status <machine>`, `send`, `forward` and `proxy` end with `error: swoosh serve did not answer here` and
   exit 1; `send` stops there instead of skipping each file, and a `forward <port>` or `proxy` connection that fails later
