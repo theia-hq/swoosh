@@ -72,8 +72,8 @@ fn sync_prints_its_lines() {
             ("me/nas", Row::Foreign),
             ("me/phone", Row::NoAnswer)
         ])),
-        "me/nas sent a list of your devices signed by a key that is not your root.\nme/phone did not \
-         answer.\n"
+        "This device sent a list of your devices signed by a key that is not your root:\n  me/nas\n\
+         me/phone did not answer.\n"
     );
     assert_eq!(
         report(&rows(&[])),

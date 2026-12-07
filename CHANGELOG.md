@@ -42,8 +42,8 @@ All notable changes to swoosh, newest first.
 - **`swoosh ssh` says `ssh is not on your PATH` when the system cannot find `ssh`.** Any other failure to start it
   prints `could not run ssh`, with the reason when swoosh has words for it.
 - **`swoosh sync` says when a device sends a list signed by another key.** It prints
-  `me/nas sent a list of your devices signed by a key that is not your root.` and no longer counts that device as one
-  that did not answer.
+  `This device sent a list of your devices signed by a key that is not your root:` with the device's name on the
+  next line, and no longer counts that device as one that did not answer.
 - **`ping`, `speed`, `status <machine>` and `send` show `Reaching me/nas…` while a connection takes over a second.**
   It prints on stderr at a terminal only and clears when the connection opens or fails. A pipe sees nothing.
 - **`invite` puts each sentence of its result on its own line.** When the span is the default, `Change it with

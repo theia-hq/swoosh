@@ -219,10 +219,17 @@ pub(crate) fn report(rows: &[(String, Row)]) -> String {
     }
     // A foreign list is never `did not answer`: the device answered, with a list this machine refused.
     // The name is this home's own for the device, never one the refused list claims.
-    for name in names(Row::Foreign) {
-        out.push_str(&format!(
-            "{name} sent a list of your devices signed by a key that is not your root.\n"
-        ));
+    // One block, a name a line, as the fork block is, so it fits 80 at any name length.
+    let foreign = names(Row::Foreign);
+    if !foreign.is_empty() {
+        out.push_str(if foreign.len() == 1 {
+            "This device sent a list of your devices signed by a key that is not your root:\n"
+        } else {
+            "These devices sent a list of your devices signed by a key that is not your root:\n"
+        });
+        for name in foreign {
+            out.push_str(&format!("  {name}\n"));
+        }
     }
     let missed = names(Row::NoAnswer).join(", ");
     let (took, gave, same) = (names(Row::Took), names(Row::Gave), names(Row::InSync));
