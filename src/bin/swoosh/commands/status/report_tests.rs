@@ -2272,7 +2272,7 @@ async fn status_refuses_uncallable_names_before_intersecting_the_catalog() {
 async fn status_lists_internal_routes_while_serving() {
     const BLOCK: &str = "internal routes\n\
                          \x20 control.serve    your devices                  stops it, lists its services\n\
-                         \x20 control.sync     your devices                  syncs your device list\n\
+                         \x20 control.sync     your devices                  syncs the list of your devices\n\
                          \x20 control.renewal  your devices                  renews your devices\n\
                          \x20 lookup.root      your devices, saved machines  says which root vouches for it\n";
 

@@ -57,12 +57,12 @@ pub enum SingleError {
     /// The socket answered a connect while we hold the lock: a squatter that is listening. A live
     /// node would hold the lock, so we would have lost at the flock and never probed; refuse loudly
     /// rather than clobber a socket that answers.
-    #[error("the control socket is live under our lock; refusing to steal it")]
+    #[error("something else is listening on swoosh serve's socket\n  It was left alone.")]
     ProbeAlive,
     /// The connect probe neither completed nor answered `ENOENT`/`ECONNREFUSED` (`EACCES`,
     /// `EAGAIN`, `EINTR`, a poll timeout): not one of the two answers treated as stale, so refuse
     /// rather than guess at reclaiming a path we cannot classify.
-    #[error("the control socket did not answer a clean probe; refusing to steal it")]
+    #[error("could not tell whether swoosh serve's socket is in use\n  It was left alone.")]
     ProbeUnclassified,
     /// Binding the socket after a stale probe failed.
     #[error("could not open swoosh serve's socket at {}", EscapedPath(path))]

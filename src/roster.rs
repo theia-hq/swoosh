@@ -350,7 +350,7 @@ pub fn held(home: &crate::home::Home, root: VerifyKey) -> Option<RosterDoc> {
 pub enum RosterVerifyError {
     /// The node served NO bytes: it has cut no roster yet. Distinct from a signature failure, because
     /// the fix is on the serving side (make one membership edit) and nothing is wrong with the key.
-    #[error("the node served no roster")]
+    #[error("that machine has not made a list of your devices yet")]
     Empty,
     /// The list is signed by a key other than the root it is checked against. A list is only ever checked
     /// against this home's own root, so this is something to suspect, and must never read as a fault.

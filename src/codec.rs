@@ -97,7 +97,7 @@ pub enum FormatError {
     #[error("invalid device name: {0}")]
     BadLabel(&'static str),
     /// A standing was not a bare link.
-    #[error("a standing is not a link")]
+    #[error("a renewal is not a link")]
     BadStanding,
     /// A device key is not a key anyone can hold.
     #[error("the list holds a key that is not usable: {0}")]

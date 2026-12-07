@@ -894,7 +894,7 @@ async fn a_serve_of_a_never_public_engine_starts_over_an_unreadable_ledger_and_a
     std::fs::create_dir(&links).unwrap();
 
     let served = serve(&scratch.0, &["demo=echo:", "ping"]);
-    served.stderr_line("the grants ledger cannot be read");
+    served.stderr_line("the list of links this machine made cannot be read");
     let node = dialer(0x4a, &served).await;
     let session = echo_session(&node, &served, link.clone(), None).await;
     assert_not_admitted(
@@ -917,7 +917,7 @@ async fn a_serve_of_a_never_public_engine_starts_over_an_unreadable_ledger_and_a
     // A bare start still selects the defaults; explicit constructors do not save a list.
     let scratch = Scratch::new("ledger-unreadable-default");
     std::fs::create_dir(scratch.home().links()).unwrap();
-    serve(&scratch.0, &[]).stderr_line("the grants ledger cannot be read");
+    serve(&scratch.0, &[]).stderr_line("the list of links this machine made cannot be read");
     #[cfg(feature = "ssh")]
-    serve(&scratch.0, &["ssh"]).stderr_line("the grants ledger cannot be read");
+    serve(&scratch.0, &["ssh"]).stderr_line("the list of links this machine made cannot be read");
 }

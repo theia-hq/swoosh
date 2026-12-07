@@ -220,7 +220,9 @@ pub enum RootError {
     #[error("a key stored on this machine is not a usable key: refusing to use it")]
     Key(#[from] nauthy::KeyError),
     /// The root's key file is plain.
-    #[error("this root key is not sealed\n  It was changed outside swoosh.\n  Use another copy.")]
+    #[error(
+        "this root key is not locked with a passphrase\n  It was changed outside swoosh.\n  Use another copy."
+    )]
     Plain,
     /// The root's key file opens with a method this build does not know.
     #[error(

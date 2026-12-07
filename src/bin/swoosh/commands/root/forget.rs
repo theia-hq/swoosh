@@ -39,7 +39,7 @@ impl ForgetCmd {
         let dir = EscapedPath(&self.dir);
         // The directory on a row of its own: a path can run long, and the sentence around it past 80.
         let cloud = if forgot.synced {
-            "It is in the cloud; its passphrase is all that protects it there.\n"
+            "It is in the cloud, where only its passphrase keeps others out.\n"
         } else {
             ""
         };

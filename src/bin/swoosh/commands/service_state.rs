@@ -13,6 +13,10 @@ use swoosh::serve::{Reachable, ServedTarget, ServingError, Started};
 use swoosh::serve_toml::{ServeToml, ServeTomlError};
 use tightbeam::tunnel::ServiceCatalog;
 
+/// The refusal of a share from the running serve when this home holds no key to sign it with.
+pub(crate) const NO_KEY: &str =
+    "this home has no key\n  It cannot share from the swoosh serve running here.";
+
 /// Choose the resident read before acquisition; detail limits must not restrict membership.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum ReadMode {
@@ -207,7 +211,7 @@ impl ShareTarget {
             Ok((client, snapshot, pid)) => {
                 let pair = snapshot
                     .get(service.as_str())
-                    .ok_or_else(|| eyre::eyre!("the running node does not list that service"))?;
+                    .ok_or_else(|| eyre::eyre!("swoosh serve here does not list that service"))?;
                 Ok(Self {
                     target: pair.target().as_str().parse()?,
                     basis: ShareBasis::Live {
@@ -219,7 +223,7 @@ impl ShareTarget {
             }
             Err(ControlError::NoResident) => {
                 if home.resident_presence().await? != ResidentPresence::Free {
-                    eyre::bail!("cannot confirm that no node is serving this home");
+                    eyre::bail!("cannot confirm that no swoosh serve is running for this home");
                 }
                 let file = ServeToml::read(home)?;
                 let started = Started::bare(&file)?;
@@ -258,11 +262,9 @@ impl ShareTarget {
         };
         let (status, observed) = client.status_attributed().await?;
         if observed != *pid {
-            eyre::bail!("the running node's PID no longer matches this home");
+            eyre::bail!("swoosh serve here changed while this ran");
         }
-        let key = Self::stored_key(home)?.ok_or_else(|| {
-            eyre::eyre!("this home has no stored identity; cannot share from the running node")
-        })?;
+        let key = Self::stored_key(home)?.ok_or_else(|| eyre::eyre!(NO_KEY))?;
         Self::same_identity(key, status.node_id)?;
         Ok(Some(key))
     }
@@ -272,11 +274,9 @@ impl ShareTarget {
     pub async fn secret(&self, home: &Home) -> eyre::Result<identity::Resolved> {
         Ok(match &self.basis {
             ShareBasis::Live { .. } => identity::Resolved {
-                secret: identity::load(home).await?.ok_or_else(|| {
-                    eyre::eyre!(
-                        "this home has no stored identity; cannot share from the running node"
-                    )
-                })?,
+                secret: identity::load(home)
+                    .await?
+                    .ok_or_else(|| eyre::eyre!(NO_KEY))?,
                 made: None,
             },
             ShareBasis::Next { .. } => {
@@ -297,14 +297,12 @@ impl ShareTarget {
     /// These rechecks do not create an atomic snapshot across files and sockets.
     pub fn recheck(&self, _guard: &HomeWrite, home: &Home, issuer: NodeId) -> eyre::Result<()> {
         if Self::stored_key(home)? != Some(issuer) {
-            eyre::bail!(
-                "the selected home's stored identity changed or is missing; cannot finish sharing"
-            );
+            eyre::bail!("this home's key changed or is missing, so the share was not finished");
         }
         if let ShareBasis::Live { pid, .. } = &self.basis
             && ServeLock::checked_pid(home)? != *pid
         {
-            eyre::bail!("the running node's PID no longer matches this home");
+            eyre::bail!("swoosh serve here changed while this ran");
         }
         Ok(())
     }
@@ -320,7 +318,7 @@ impl ShareTarget {
 
     fn same_identity(actual: NodeId, expected: NodeId) -> eyre::Result<()> {
         if actual != expected {
-            eyre::bail!("the running node's identity does not match this home");
+            eyre::bail!("the key of the swoosh serve running here is not this home's key");
         }
         Ok(())
     }

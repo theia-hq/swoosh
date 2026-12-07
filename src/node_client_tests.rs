@@ -650,7 +650,9 @@ fn control_errors_render_through_their_taxonomy() {
         ))
     );
     assert!(
-        skew.contains("different swoosh version") && skew.contains("restart it with this binary"),
+        skew.starts_with(
+            "swoosh serve here is a different version\n  Restart it with this swoosh."
+        ),
         "a protocol error names the skew fix: {skew}"
     );
 }

@@ -949,7 +949,7 @@ fn the_warning_prints_before_the_first_open() {
     use crate::commands::invite::invite_tests::{OWN, ROOT};
 
     on_a_big_stack(async || {
-        let warning = "warning: this device's standing expires in";
+        let warning = "warning: this machine stops being one of your devices in";
         let file = a_file("warn-order");
         for argv in the_four("me/nas", &file, &[]) {
             for (key, warns) in [(node(OWN), true), (node(NAS), false)] {
@@ -1331,8 +1331,8 @@ fn one_open_table_for_stop_through_serve() {
             // Its remedy renews this device by name, never by a key.
             (
                 || Reply::Refuse(OpenRefusal::StandingEnded),
-                "this device's standing has ended, so a machine that admits only your devices will \
-                 refuse this dial\n  Renew it where your root is kept:\n    swoosh invite <name>\n",
+                "this machine stopped being one of your devices\n  A machine that admits only your devices \
+                 will refuse this connection.\n  Renew it where your root is kept:\n    swoosh invite <name>\n",
             ),
             (
                 || Reply::Version,

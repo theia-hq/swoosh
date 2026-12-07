@@ -616,7 +616,7 @@ async fn every_share_states_what_it_gives() {
             "{args:?}: the end is a clock time: {clock:?}"
         );
         let mut rest = vec![format!(
-            "the link dials this machine: it works while this machine serves {}.",
+            "The link works while this machine serves {}.",
             args[0]
         ), "This link is for the next bare swoosh serve.".to_owned(),
             format!("Saved policy does not mark {} off.", args[0])];
@@ -1111,7 +1111,7 @@ async fn missing_and_failed_live_detail_never_use_saved_targets_or_touch_keys() 
     let _live = Live::start(&home, frame(&[0, 0, 0]), TestNode::seeded(OWN).node_id());
     assert_eq!(
         refuses_unchanged(&home, "demo").await,
-        "the running node does not list that service"
+        "swoosh serve here does not list that service"
     );
 }
 
@@ -1129,7 +1129,7 @@ async fn only_initial_no_resident_and_actual_free_allow_next_start_shares() {
         std::fs::write(home.serve_lock(), record).unwrap();
         assert_eq!(
             refuses_unchanged(&home, "demo").await,
-            "cannot confirm that no node is serving this home"
+            "cannot confirm that no swoosh serve is running for this home"
         );
     }
     drop(held);
@@ -1244,9 +1244,9 @@ async fn live_missing_or_foreign_identity_refuses_without_provision_or_fallback(
         assert_eq!(
             refusal,
             if missing {
-                "this home has no stored identity; cannot share from the running node"
+                crate::commands::service_state::NO_KEY
             } else {
-                "the running node's identity does not match this home"
+                "the key of the swoosh serve running here is not this home's key"
             }
         );
     }
@@ -1270,7 +1270,7 @@ async fn later_pid_key_and_home_changes_cannot_replace_the_selected_live_basis()
     .unwrap();
     assert_eq!(
         old.issuer(&home).await.unwrap_err().to_string(),
-        "the running node's PID no longer matches this home"
+        "swoosh serve here changed while this ran"
     );
     let target =
         ShareTarget::from_initial(&home, &service, Ok((client(), snapshot(&bytes).await, pid)))
@@ -1344,7 +1344,7 @@ async fn next_final_identity_missing_or_changed_has_no_running_node_claim() {
             .recheck(&guard, &home, secret.node_id())
             .unwrap_err()
             .to_string(),
-        "the selected home's stored identity changed or is missing; cannot finish sharing"
+        "this home's key changed or is missing, so the share was not finished"
     );
     drop(guard);
     swoosh::identity::write(&TestNode::seeded(BOB_LAPTOP).seed(), &home)
@@ -1356,7 +1356,7 @@ async fn next_final_identity_missing_or_changed_has_no_running_node_claim() {
             .recheck(&guard, &home, secret.node_id())
             .unwrap_err()
             .to_string(),
-        "the selected home's stored identity changed or is missing; cannot finish sharing"
+        "this home's key changed or is missing, so the share was not finished"
     );
     assert!(!home.links().exists());
     assert_eq!(target.target.as_str(), "echo:");

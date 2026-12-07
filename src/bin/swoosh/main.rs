@@ -123,7 +123,7 @@ enum Command {
     /// Push a file or directory to a machine
     #[command(name = "send")]
     Send(send::SendCmd),
-    /// Bring your device list up to date with your other devices, both ways
+    /// Exchange your list of devices with your other devices
     Sync(sync::SyncCmd),
     /// Save or remove another person's key under a name
     #[command(subcommand)]

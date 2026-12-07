@@ -37,15 +37,15 @@ pub enum RevokedError {
     #[error(transparent)]
     Key(#[from] crate::key_file::Refused),
     /// A line of the file is not an entry.
-    #[error("{} line {line} is not a revocation", EscapedPath(path))]
+    #[error("{} line {line} is not a revoked key", EscapedPath(path))]
     Parse {
         /// The file.
         path: PathBuf,
         /// The first line that is not an entry, from 1.
         line: u32,
     },
-    /// The file is larger than a list of revocations can be.
-    #[error("{} is larger than a list of revocations can be", EscapedPath(path))]
+    /// The file is larger than a list of revoked keys can be.
+    #[error("{} is larger than a list of revoked keys can be", EscapedPath(path))]
     TooLarge {
         /// The file.
         path: PathBuf,
@@ -55,7 +55,7 @@ pub enum RevokedError {
     /// admit them again. Whether to restore the file or accept the loss is the person's call, so the line
     /// names no command.
     #[error(
-        "{} has lost revocations: it holds {found} where it held {expected}, and swoosh will not read it with entries missing",
+        "{} has lost entries: it holds {found} where it held {expected}, and swoosh will not read it with entries missing",
         EscapedPath(path)
     )]
     Lost {

@@ -1049,7 +1049,7 @@ mod tests {
     /// It pins the rendering and the rank; the continuing is structural, in the arm no longer returning.
     #[test]
     fn a_broken_device_gets_a_line_and_the_run_keeps_its_verdict() {
-        let error = ProtocolError::from(bifrost::Error::Stream("peer went away".into()));
+        let error = ProtocolError::from(bifrost::Error::Stream("machine went away".into()));
         let line = failed_line("alice/nas", &error);
 
         assert!(
@@ -1057,7 +1057,7 @@ mod tests {
             "the line names the device and says it was reached: {line}"
         );
         assert!(
-            line.contains("peer went away"),
+            line.contains("machine went away"),
             "the cause chain is rendered, not just its useless outer half: {line}"
         );
         assert!(

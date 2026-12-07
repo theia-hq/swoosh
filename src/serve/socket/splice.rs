@@ -173,7 +173,7 @@ impl core::fmt::Display for UploadCut {
         match self {
             Self::Cut(error) => write!(f, "the client's upload ended without its end: {error}"),
             Self::Malformed(error) => write!(f, "the client wrote a malformed frame: {error}"),
-            Self::Peer(error) => write!(f, "a write toward the peer failed: {error}"),
+            Self::Peer(error) => write!(f, "a write to the machine failed: {error}"),
         }
     }
 }

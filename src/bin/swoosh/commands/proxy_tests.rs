@@ -1117,9 +1117,7 @@ async fn a_refusal_every_later_request_would_meet_ends_the_proxy_after_its_answe
             "proxy-standing",
             OpenRefusal::StandingEnded,
             "HTTP/1.1 502 Bad Gateway",
-            "proxy failed: this device's standing has ended, so a machine that admits only your \
-             devices will refuse this dial"
-                .to_owned(),
+            "proxy failed: this machine stopped being one of your devices".to_owned(),
             &why[..1],
             None,
         ),
@@ -1205,8 +1203,8 @@ async fn an_ended_standing_with_serve_up_ends_the_proxy_after_a_502_with_its_rem
         "{ended:#}"
     );
     assert_eq!(heard.len(), 1);
-    let body = "proxy failed: this device's standing has ended, so a machine that admits only your devices \
-                will refuse this dial; renew it where your root is kept: swoosh invite <name>";
+    let body = "proxy failed: this machine stopped being one of your devices; renew it where your root is \
+                kept: swoosh invite <name>";
     assert_eq!(
         responses
             .iter()
@@ -1371,7 +1369,7 @@ async fn a_machines_text_in_a_proxy_body_is_escaped() {
         bodies,
         [
             format!("proxy service refused: unavailable: {SHOWN}"),
-            format!("origin error: {SHOWN}"),
+            format!("website error: {SHOWN}"),
             format!("proxy failed: stream: {SHOWN}"),
         ]
     );
@@ -1953,11 +1951,15 @@ fn a_confirmed_stall_ends_the_proxy() {
 fn body_of(terminal: &str) -> String {
     let mut lines = terminal.lines();
     let head = lines.next().unwrap_or_default();
-    match (lines.next(), lines.next()) {
-        (Some("  Renew it where your root is kept:"), Some(command)) => format!(
+    // The remedy's lead may sit under a detail line of the head.
+    let command = lines
+        .skip_while(|line| *line != "  Renew it where your root is kept:")
+        .nth(1);
+    match command {
+        Some(command) => format!(
             "proxy failed: {head}; renew it where your root is kept: {}",
             command.trim()
         ),
-        _ => format!("proxy failed: {head}"),
+        None => format!("proxy failed: {head}"),
     }
 }

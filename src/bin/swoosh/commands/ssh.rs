@@ -329,7 +329,7 @@ fn prepare_known_hosts(path: &Path) -> eyre::Result<()> {
 /// platforms; the io error stays its cause, so its kind still reaches the screen.
 fn known_hosts_unready(dir: &Path) -> String {
     format!(
-        "could not set up {} for ssh's known hosts",
+        "could not set up {} for ssh's known_hosts file",
         EscapedPath(dir)
     )
 }

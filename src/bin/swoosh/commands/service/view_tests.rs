@@ -399,7 +399,7 @@ async fn replacement_residents_cannot_splice_targets_and_membership() {
         ready.send(()).unwrap();
         responding.wait().await;
         stream
-            .write_all(&detail(&[("a", "tcp:resident-a:1", false)]))
+            .write_all(&detail(&[("a", "tcp:alpha:1", false)]))
             .await
             .unwrap();
         assert_eq!(stream.read(&mut [0]).await.unwrap(), 0);
@@ -418,15 +418,15 @@ async fn replacement_residents_cannot_splice_targets_and_membership() {
         io::ErrorKind::WouldBlock
     );
     std::fs::remove_file(&socket).unwrap();
-    let server = fixture.reply(ReadMode::Detail, detail(&[("b", "tcp:resident-b:2", true)]));
+    let server = fixture.reply(ReadMode::Detail, detail(&[("b", "tcp:beta:2", true)]));
     let b = ServiceState::read(&fixture.0, ReadMode::Detail)
         .await
         .unwrap();
     server.await.unwrap();
     assert!(a.contains_bound("a") && !a.contains_bound("b"));
     assert!(b.contains_bound("b") && !b.contains_bound("a"));
-    assert!(rendered(&a).contains("tcp:resident-a:1") && !rendered(&a).contains("resident-b"));
-    assert!(rendered(&b).contains("tcp:resident-b:2") && !rendered(&b).contains("resident-a"));
+    assert!(rendered(&a).contains("tcp:alpha:1") && !rendered(&a).contains("beta"));
+    assert!(rendered(&b).contains("tcp:beta:2") && !rendered(&b).contains("alpha"));
 }
 
 #[tokio::test]

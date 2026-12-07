@@ -123,7 +123,7 @@ fn proxy_origins_retain_valid_spelling_and_refuse_all_other_scope() {
         assert_eq!(error.cause, DefinitionCause::Origin);
         assert_eq!(
             error.to_string(),
-            "invalid saved service definition at index 1: invalid proxy origin"
+            "invalid saved service definition at index 1: invalid proxy URL"
         );
         assert!(!format!("{error:?}").contains("secret"));
     }

@@ -73,7 +73,7 @@ pub enum Bind {
 pub enum SlipError {
     /// A slip bound to a device or a fleet is useless to anyone else, so passing it on is never what the
     /// binding meant. It is always sealed.
-    #[error("a slip bound to a device or a fleet cannot be delegable")]
+    #[error("a link made for one device or one root cannot be passed on")]
     BoundIsSealed,
     /// The signing itself failed.
     #[error("could not sign the slip")]

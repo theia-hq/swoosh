@@ -565,6 +565,10 @@ fn each_breach_is_caught_by_its_predicate() {
         ),
         // A fact of 81 columns, words that could have wrapped.
         (WIDE, Rule::Width),
+        // A retired word, as `status` once printed it; one cut only in its context; a retired command.
+        ("signet:   me/laptop", Rule::Retired("signet")),
+        ("  lock   plain", Rule::Retired("plain")),
+        ("  swoosh invite rm me/tv", Rule::Retired("invite rm")),
     ] {
         let caught = read(breach).err().map(|breach| breach.rule);
         assert_eq!(caught, Some(rule), "{breach}");
@@ -578,6 +582,14 @@ fn each_breach_is_caught_by_its_predicate() {
     assert!(read("To make this machine one\nthat keeps your root:\n").is_ok());
     assert!(read("Invite: ").is_ok());
     assert!(read("error: Touch ID is not available").is_ok());
+    // A root's key after `root:`, a relay's host however it is spelled, and a word that only starts like a
+    // retired one hold.
+    assert!(read("root:ed01w5exaalx3vluasmzukqiau3bzrvxovdjqj6js46cg337q5ujmlwq").is_ok());
+    assert!(read("me/nas, relayed through euc1-1.relay.n0.iroh.link").is_ok());
+    assert!(read("The original key stays.").is_ok());
+    // A path is the person's own text, and `sshd:` is a target the product ships.
+    assert!(read("  home           /tmp/swoosh-status-state-mint-1-2").is_ok());
+    assert!(read("  ssh        your devices  sshd:").is_ok());
 }
 
 /// A copy in an iCloud folder, 54 characters with a space and a `~`, is set again by a command that quotes

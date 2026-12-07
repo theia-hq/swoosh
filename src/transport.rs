@@ -446,15 +446,15 @@ impl FromStr for PeerHint {
     fn from_str(text: &str) -> Result<Self, Self::Err> {
         let (key, host) = text
             .split_once('=')
-            .ok_or_else(|| eyre::eyre!("expected <key>=<host:port>"))?;
-        let node = key.parse().wrap_err("invalid peer key")?;
+            .ok_or_else(|| eyre::eyre!("expected <key>=<address:port>"))?;
+        let node = key.parse().wrap_err("invalid machine key")?;
         // An IP passes through; a DNS name (Docker service, LAN host) resolves via the system resolver.
         let addrs: Vec<SocketAddr> = host
             .to_socket_addrs()
-            .wrap_err_with(|| format!("could not resolve peer address {host:?}"))?
+            .wrap_err_with(|| format!("could not resolve address {host:?}"))?
             .collect();
         if addrs.is_empty() {
-            eyre::bail!("peer address {host:?} resolved to no addresses");
+            eyre::bail!("{host:?} resolved to no addresses");
         }
         // Retain the original token so `ssh` can forward it verbatim (DNS resolves at the dial site).
         Ok(Self {

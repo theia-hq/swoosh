@@ -268,8 +268,8 @@ async fn root_forget_passes_a_dataless_copy() {
     assert!(!home.root_key().exists());
     assert!(
         err.contains(&format!(
-            "Your root is now kept in:\n  {}\nIt is in the cloud; its passphrase is all that protects it \
-             there.\n",
+            "Your root is now kept in:\n  {}\nIt is in the cloud, where only its passphrase keeps others \
+             out.\n",
             dir.display()
         )),
         "{err}"

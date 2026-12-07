@@ -697,8 +697,8 @@ pub struct StandingEnded(pub(crate) Option<NodeId>);
 impl core::fmt::Display for StandingEnded {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(
-            "this device's standing has ended, so a machine that admits only your devices will refuse this \
-             dial",
+            "this machine stopped being one of your devices\n  A machine that admits only your devices will \
+             refuse this connection.",
         )?;
         match self.0 {
             Some(_) => write!(f, "\n{}", swoosh::badge::remedy()),

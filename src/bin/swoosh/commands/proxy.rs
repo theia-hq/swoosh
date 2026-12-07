@@ -294,7 +294,7 @@ impl ProxyCmd {
                 }
                 FetchResponse::Error(message) => {
                     *reply = Reply::Whole;
-                    let body = format!("origin error: {}", Escaped(&message));
+                    let body = format!("website error: {}", Escaped(&message));
                     respond_error(tcp, Status::BadGateway, &body).await?;
                 }
             }

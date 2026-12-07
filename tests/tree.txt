@@ -95,7 +95,7 @@ swoosh send  Push a file or directory to a machine
   --relay <url> [hidden] [env: SWOOSH_RELAY]  the relay peers reach this node through (per node)
   --resolver <url> [hidden] [env: SWOOSH_RESOLVER]  where address records are published and read (fleet-wide)
   -h, --help  Print help
-swoosh sync  Bring your device list up to date with your other devices, both ways
+swoosh sync  Exchange your list of devices with your other devices
   --local <LOCAL> [hidden] [env: SWOOSH_LOCAL]  no internet discovery or relays: local mDNS or a direct --peer hint
   --peer <key=address> [hidden] [env: SWOOSH_PEER]  direct address hint for a peer, `<key>=<address>` (repeatable; the variable takes several, comma-separated)
   --relay <url> [hidden] [env: SWOOSH_RELAY]  the relay peers reach this node through (per node)
@@ -113,7 +113,7 @@ swoosh contact rm  Remove a saved person, or one machine of theirs
 swoosh key  Show this machine's key, making it first if there is none
   -h, --help  Print help (see more with '--help')
 swoosh lock  Lock this machine's key with a passphrase
-  [<method>] [values: passphrase]  The lock; omit to show them
+  [<method>] [values: passphrase]  A method; omit to show them
   --remove <REMOVE>  Take this lock off
   -h, --help  Print help
 swoosh root  Copy, restore or forget your root, or change its locks

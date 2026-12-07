@@ -435,9 +435,9 @@ async fn send_ends_on_a_refusal_every_file_would_repeat() {
         ),
         (
             "he",
-            || Answer::Error("this machine's home or badge could not be read"),
+            || Answer::Error("this machine's home or key could not be read"),
             // The reply as the resident's Error line prints it, escaped.
-            r"this machine\'s home or badge could not be read".to_owned(),
+            r"this machine\'s home or key could not be read".to_owned(),
         ),
     ];
     for (tag, answer, line) in cases {
@@ -518,7 +518,7 @@ async fn send_ends_on_a_refusal_every_file_would_repeat() {
     let report = ran.ended.expect_err("the run ended non-zero");
     assert_eq!(
         format!("{report:#}"),
-        "open request slip does not address its peer"
+        "open request link does not address its machine"
     );
     assert_eq!(ran.err, "", "no skip line");
     let heard = tokio::time::timeout(ROW_BOUND, resident)
