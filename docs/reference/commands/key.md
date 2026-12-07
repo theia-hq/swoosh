@@ -11,7 +11,7 @@ Usage: swoosh key [OPTIONS]
 
 **Example.** On a home with no key, `swoosh key` makes one, says so, and prints it:
 
-<!-- live-run: the key differs per run; the lock step names Touch ID on a Mac not reached over ssh, and the passphrase anywhere else -->
+<!-- pending live-run: R4 -->
 ```console
 $ swoosh key
 Made this machine's key, with no lock.
@@ -21,8 +21,11 @@ To lock it with a passphrase:
 ed01w5exaalx3vluasmzukqiau3bzrvxovdjqj6js46cg337q5ujmlwq
 ```
 
+The lock step names Touch ID on a Mac not reached over ssh, and the passphrase anywhere else.
+
 **Things to know.** The key alone goes to stdout and what was made goes to stderr, so `KEY=$(swoosh key)`
-works on a new home. It never asks for a passphrase or a touch, whatever the key is locked with.
+works on a new home. It never asks for a passphrase or a touch, whatever the key is locked with. A key that
+came in an invite says so on stderr under the key, since whoever made the invite may hold it too.
 `swoosh status` shows the same key on its `key` row and makes none.
 
 Each `--home` is its own machine, so a mistyped `--home` gets a key of its own, and stderr says it was made.
