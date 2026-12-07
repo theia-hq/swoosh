@@ -53,7 +53,7 @@ async fn truncated_frames_retain_context_only_after_a_known_tag() {
                 if kind == RequestKind::LocalServiceDetail {
                     "invalid local service detail request"
                 } else {
-                    "control stream ended"
+                    "the swoosh serve connection ended"
                 }
             );
         }

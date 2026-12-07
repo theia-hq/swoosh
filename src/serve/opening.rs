@@ -184,7 +184,7 @@ pub enum OpenerError {
     #[error(transparent)]
     Epoch(#[from] EpochError),
     /// The records for its observed Opens could not be allocated.
-    #[error("out of memory starting serve")]
+    #[error("swoosh serve ran out of memory starting")]
     Records(#[source] std::collections::TryReserveError),
 }
 

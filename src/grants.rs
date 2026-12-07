@@ -100,7 +100,7 @@ impl Grants {
         let text = match crate::home::read_trust_file_async(&self.path).await {
             Ok(text) => text,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(error) => return Err(LedgerError::Io(error)),
+            Err(error) => return Err(LedgerError::at(&self.path)(error)),
         };
         Ok(self.records(&text))
     }
@@ -116,7 +116,7 @@ impl Grants {
         let text = match crate::home::read_trust_file(&self.path) {
             Ok(text) => text,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(error) => return Err(LedgerError::Io(error)),
+            Err(error) => return Err(LedgerError::at(&self.path)(error)),
         };
         Ok(self.records(&text))
     }
@@ -153,10 +153,10 @@ fn append_locked(
         // swoosh's config dir holds the identity key, the denylist, and this index, so create it owner-only
         // (`0700`). Create-with-mode tightens only dirs WE make; it is a no-op on an existing dir, so we
         // never chmod (and fight ownership of) a dir another verb or the user already made.
-        crate::config::create_store_dir(parent).map_err(LedgerError::Io)?;
+        crate::config::create_store_dir(parent).map_err(LedgerError::at(parent))?;
     }
-    prune_expired(home_lock, path, prune_at).map_err(LedgerError::Io)?;
-    append_line(path, line).map_err(LedgerError::Io)
+    prune_expired(home_lock, path, prune_at).map_err(LedgerError::at(path))?;
+    append_line(path, line).map_err(LedgerError::at(path))
 }
 
 /// Append `line` to the private file at `path`, made `0600` when it is not there, and sync it, so it is on
@@ -739,9 +739,15 @@ fn from_unix_secs(secs: u64) -> Result<SystemTime, LedgerError> {
 /// Why reading or writing the grants ledger failed.
 #[derive(Debug, thiserror::Error)]
 pub enum LedgerError {
-    /// The ledger file could not be read or written.
-    #[error("access the grants ledger")]
-    Io(#[source] std::io::Error),
+    /// The ledger file, or the directory that holds it, could not be read or written.
+    #[error("could not use {}", EscapedPath(path))]
+    Io {
+        /// The file or directory.
+        path: PathBuf,
+        /// Why.
+        #[source]
+        source: std::io::Error,
+    },
     /// A line has invalid fields or an expiry date that cannot be represented.
     #[error("grants ledger has a malformed line")]
     Malformed,
@@ -752,17 +758,27 @@ pub enum LedgerError {
     #[error("grants ledger has an unknown delegation {0:?}")]
     Delegation(String),
     /// A line's service field was not a valid service name.
-    #[error("grants ledger has an invalid service name")]
+    #[error("a saved access entry has an invalid service name")]
     Service(#[source] ServiceParseError),
     /// A line's served-target field was not a target: no scheme a `serve` binds, or a control character.
     #[error("grants ledger has an invalid served target {0:?}")]
     Served(String),
     /// A line's expiry field was not a decimal number of seconds.
-    #[error("grants ledger has an invalid expiry")]
+    #[error("a saved access entry has an invalid expiry")]
     Expiry(#[source] ParseIntError),
     /// A line's root-id field was not valid hex.
     #[error("grants ledger has an invalid root id")]
     RootId,
+}
+
+impl LedgerError {
+    /// The refusal of a read or write of `path`, so every one names what failed.
+    fn at(path: &Path) -> impl FnOnce(std::io::Error) -> Self + '_ {
+        move |source| Self::Io {
+            path: path.to_owned(),
+            source,
+        }
+    }
 }
 
 #[cfg(test)]

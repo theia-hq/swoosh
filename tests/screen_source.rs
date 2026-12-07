@@ -212,6 +212,202 @@ fn keystore_names(code: &str, name: &str) -> bool {
     by_path || by_group
 }
 
+/// No `#[error]` head prints a field that is also its source (`#[source]`, `#[from]`, or a field named
+/// `source`): the chain prints a source after its head, so the head would say it twice. Red when a head
+/// names one, as a placeholder (`{source}`, `{0}`) or in its arguments (`.0`, `.source`, a bare field).
+#[test]
+fn no_head_prints_its_own_source() {
+    let mut found = Vec::new();
+    for (file, text) in shipped() {
+        let scanned = scan(&text);
+        // A head's format literal is the first literal from its attribute's line on.
+        let lines: Vec<usize> = text
+            .lines()
+            .enumerate()
+            .filter(|(_, line)| line.trim_start().starts_with("#[error("))
+            .map(|(index, _)| index + 1)
+            .collect();
+        let heads = heads(&scanned.code);
+        assert_eq!(lines.len(), heads.len(), "{file}: a head the scan lost");
+        for (line, head) in lines.into_iter().zip(heads) {
+            let Some(head) = head else { continue };
+            let format = scanned
+                .literals
+                .iter()
+                .find(|(at, _)| *at >= line)
+                .map_or("", |(_, literal)| literal.as_str());
+            let printed = printed(format, &head.args);
+            for source in head.sources {
+                if printed.contains(&source) {
+                    found.push(format!("{file}:{line}: {source}"));
+                }
+            }
+        }
+    }
+    assert_eq!(found, Vec::<String>::new(), "a head that prints its source");
+}
+
+/// One `#[error(..)]` head that is not transparent: its arguments after the format literal, as code, and
+/// the fields that are its source, by name or by position.
+struct Head {
+    /// The attribute's code, its literal taken out.
+    args: String,
+    /// Each source field: its name, or its position in a tuple.
+    sources: Vec<String>,
+}
+
+/// Every `#[error(..)]` attribute in `code` (literals and comments out), in order: `None` for a transparent
+/// one or one over an enum, which prints no head of its own.
+fn heads(code: &str) -> Vec<Option<Head>> {
+    let mut heads = Vec::new();
+    let mut offset = 0;
+    for line in code.split_inclusive('\n') {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("#[error(") {
+            heads.push(head(&code[offset + line.len() - trimmed.len()..]));
+        }
+        offset += line.len();
+    }
+    heads
+}
+
+/// The head whose attribute opens `code`, read up to the end of the item it sits on.
+fn head(code: &str) -> Option<Head> {
+    let open = "#[error".len();
+    let close = closing(code, open)?;
+    let args = &code[open + 1..close];
+    if args.trim() == "transparent" {
+        return None;
+    }
+    let item = skip_meta(&code[closing(code, 1)? + 1..]);
+    let item = item.strip_prefix("struct ").unwrap_or(item).trim_start();
+    if item.starts_with("enum ") {
+        return None;
+    }
+    let body = item.find(['(', '{', ',', ';', '}']);
+    let (fields, named) = match body.map(|at| (at, item.as_bytes()[at])) {
+        Some((at, b'(')) => (&item[at + 1..closing(item, at)?], false),
+        Some((at, b'{')) => (&item[at + 1..closing(item, at)?], true),
+        _ => ("", false),
+    };
+    let sources = fields
+        .split(top_comma())
+        .enumerate()
+        .filter_map(|(index, field)| {
+            let marked = field.contains("#[source]") || field.contains("#[from]");
+            if !named {
+                return marked.then(|| index.to_string());
+            }
+            let name = skip_meta(field).split(':').next()?.trim();
+            (marked || name == "source").then(|| name.to_owned())
+        })
+        .collect();
+    Some(Head {
+        args: args.to_owned(),
+        sources,
+    })
+}
+
+/// `text` past any leading attributes and a visibility (`pub`, `pub(crate)`).
+fn skip_meta(mut text: &str) -> &str {
+    loop {
+        text = text.trim_start();
+        if text.starts_with("#[") {
+            match closing(text, 1) {
+                Some(end) => text = &text[end + 1..],
+                None => return text,
+            }
+        } else if let Some(after) = text
+            .strip_prefix("pub")
+            .filter(|after| !after.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
+        {
+            text = after.trim_start();
+            if text.starts_with('(') {
+                match closing(text, 0) {
+                    Some(end) => text = &text[end + 1..],
+                    None => return text,
+                }
+            }
+        } else {
+            return text;
+        }
+    }
+}
+
+/// The byte offset of the bracket that closes the one at `open` in `code`, literals and comments out.
+fn closing(code: &str, open: usize) -> Option<usize> {
+    let pair = match code.as_bytes().get(open)? {
+        b'(' => (b'(', b')'),
+        b'[' => (b'[', b']'),
+        b'{' => (b'{', b'}'),
+        _ => return None,
+    };
+    let mut depth = 0_i32;
+    code.bytes()
+        .enumerate()
+        .skip(open)
+        .find(|&(_, byte)| {
+            depth += i32::from(byte == pair.0) - i32::from(byte == pair.1);
+            depth == 0
+        })
+        .map(|(at, _)| at)
+}
+
+/// A matcher for the commas between fields, outside any bracket, so a field's type keeps its own (`Box<dyn
+/// A + B>`, `(u8, u8)`).
+fn top_comma() -> impl FnMut(char) -> bool {
+    let mut depth = 0_i32;
+    let mut last = ' ';
+    move |c| {
+        match c {
+            '(' | '[' | '{' | '<' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            '>' if last != '-' => depth -= 1,
+            _ => {}
+        }
+        last = c;
+        c == ',' && depth == 0
+    }
+}
+
+/// Every field a head prints: each named placeholder in its format literal that no named argument
+/// defines, and each identifier in its arguments (a position only after a `.`, as `.0`).
+fn printed(format: &str, args: &str) -> Vec<String> {
+    let ident = |c: char| c.is_alphanumeric() || c == '_';
+    let mut named = Vec::new();
+    let mut printed = Vec::new();
+    let mut rest = args;
+    while let Some(start) = rest.find(ident) {
+        let end = rest[start..]
+            .find(|c: char| !ident(c))
+            .map_or(rest.len(), |at| start + at);
+        let token = &rest[start..end];
+        let after = rest[end..].trim_start();
+        if after.starts_with('=') && !after.starts_with("==") {
+            named.push(token.to_owned());
+        } else if !token.starts_with(|c: char| c.is_ascii_digit()) || rest[..start].ends_with('.') {
+            printed.push(token.to_owned());
+        }
+        rest = &rest[end..];
+    }
+    let mut chars = format.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '{' {
+            continue;
+        }
+        if chars.peek() == Some(&'{') {
+            chars.next();
+            continue;
+        }
+        let inner: String = chars.by_ref().take_while(|&c| c != '}').collect();
+        let name = inner.split(':').next().unwrap_or("").trim();
+        if !name.is_empty() && !named.iter().any(|arg| arg == name) {
+            printed.push(name.to_owned());
+        }
+    }
+    printed
+}
+
 /// No act drops a lock as a step of adding another: the type that chose to (`Then`) and the end that said the
 /// drop failed (`HalfDone`) are gone from the lock files, and neither comes back.
 #[test]
