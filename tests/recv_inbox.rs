@@ -27,6 +27,9 @@ use transfer::wire::{Blob, Transfer};
 /// The role the pushing node binds under: it browses the LAN and advertises nothing.
 const DIALING: BindRole = BindRole::Dialing(Credential::Family { present: None });
 
+/// The secret of the machine that pushes: the link is shared with its key, so it is the one that may use it.
+const PUSHER: [u8; 32] = [0x51; 32];
+
 /// One test's directories, removed on drop: `user` stands in for `$HOME`, `home` is the swoosh home (kept
 /// out of `user`, so each refusal is reached by its own rule, unless the test uses the default home), and
 /// `work` is where `serve` is started.
@@ -222,11 +225,12 @@ fn serve(scratch: &Scratch, cwd: &Path, args: &[&str]) -> Served {
     }
 }
 
-/// The link `share <service> anyone` prints on the scratch's home, once a running `serve` can have seen its
-/// ledger row.
+/// The link `share <service> <key>` prints on the scratch's home for the pushing machine's key, once a running
+/// `serve` can have seen its ledger row.
 fn issue(scratch: &Scratch, service: &str) -> nauthy::Link {
+    let pusher = NodeId::from_ed25519_secret(&PUSHER).to_string();
     let output = scratch
-        .swoosh(&["share", service, "anyone", "--once"])
+        .swoosh(&["share", service, &pusher])
         .output()
         .expect("the binary runs");
     assert!(
@@ -241,7 +245,7 @@ fn issue(scratch: &Scratch, service: &str) -> nauthy::Link {
 
 /// Push `payload` as `name` to `service` on `served`, presenting `link`, the way `swoosh send` does.
 async fn push(served: &Served, service: &str, link: nauthy::Link, name: &[u8], payload: &[u8]) {
-    let transport = Endpoint::bind_local_with_secret(&[0x51; 32])
+    let transport = Endpoint::bind_local_with_secret(&PUSHER)
         .await
         .expect("bind iroh on loopback");
     let hint: PeerHint = format!("{}={}", served.key, served.addr).parse().unwrap();

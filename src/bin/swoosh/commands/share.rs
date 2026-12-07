@@ -9,11 +9,9 @@
 //! so its holder can make a shorter copy.
 //!
 //! An `anyone` link to a service whose engine must never face an open gate (a shell, an engine with no
-//! limits of its own, receiving files) is refused unless `--once` asks for it, and so is one to a target
-//! swoosh does not know. `--once` makes a link for anyone that this machine admits once, that lasts 15
-//! minutes at most, and that is sealed, so it cannot be passed on. Every row records what the service's name
-//! served when the link was made, so `serve` admits a link only to that target, and warns when it binds
-//! such an engine under a name whose links were made for something else.
+//! limits of its own, receiving files) is refused, and so is one to a target swoosh does not know. Every row
+//! records what the service's name served when the link was made, so `serve` admits a link only to that
+//! target, and warns when it binds such an engine under a name whose links were made for something else.
 //!
 //! The link form is wholly offline: it reads no key and writes no ledger row, it only adds a shorter end to
 //! the link it was given. A copy can never do more than its source, so it needs no one's leave. The link is
@@ -63,9 +61,6 @@ pub struct ShareCmd {
     /// Save the link to a new private file; print only its path
     #[arg(long, value_name = "file")]
     pub save: Option<PathBuf>,
-    /// Make a link to anyone that works once and lasts 15m at most.
-    #[arg(long)]
-    pub once: bool,
 }
 
 /// What `share` was given first: a service to make a link to, or a link to copy.
@@ -104,23 +99,14 @@ const SHORTEST: Duration = Duration::from_secs(60 * 60);
 /// The longest `--expires` the service form takes.
 const LONGEST: Duration = Duration::from_secs(365 * 24 * 60 * 60);
 
-/// The life of a `--once` link, and the longest `--expires` it takes.
-const ONCE: Duration = Duration::from_secs(15 * 60);
-
 /// The refusal for `--expires` outside a link's range.
 const EXPIRES_RANGE: &str = "a link's --expires is 1h to 365d";
-
-/// The refusal for `--expires` past a one-use link's life.
-const EXPIRES_ONCE: &str = "with --once, --expires is 15m at most";
-
-/// The refusal for `--once` with a recipient other than `anyone`, or on a link.
-const ONCE_ANYONE: &str = "--once is only for a link to anyone";
 
 /// The most read from stdin for one link. A link is well under a kilobyte.
 const MAX_STDIN: u64 = 64 * 1024;
 
-/// The refusal for a sealed link handed to `share <link>`: one bound to a person or a machine, or one that
-/// works once. One line, true of both, so the refusal never says which kind a link is.
+/// The refusal for a sealed link handed to `share <link>`: one bound to a person or a machine. One line,
+/// true of both, so the refusal never says which kind a link is.
 const BOUND: &str = "this link cannot be copied: ask whoever made it for another";
 
 /// The line for your own devices as a recipient: they reach what this machine serves already.
@@ -204,12 +190,14 @@ impl Span {
         }
     }
 
-    /// The default life of a `--once` link: `15m`, the most it takes.
-    fn once_life() -> Self {
-        Self {
-            typed: "15m".to_owned(),
-            span: ONCE,
+    /// The life a link from the service form gets from `--expires`: 1h to 365d, 1h when not given. A copy
+    /// is not checked here: its source bounds it.
+    fn life(expires: Option<Self>) -> Result<Self, Usage> {
+        let span = expires.unwrap_or_else(Self::default_life);
+        if !(SHORTEST..=LONGEST).contains(&span.duration()) {
+            return Err(Usage(EXPIRES_RANGE.to_owned()));
         }
+        Ok(span)
     }
 
     /// How long the span is.
@@ -263,38 +251,6 @@ impl fmt::Display for Span {
     }
 }
 
-/// How many times a link from the service form admits: until it ends, or once.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Uses {
-    /// Every admission until it ends.
-    UntilItEnds,
-    /// The first admission only (`--once`).
-    Once,
-}
-
-impl Uses {
-    /// The life a link of these uses gets from `--expires`: 1h to 365d, 1h when not given; or, once, 15m
-    /// at most, 15m when not given. A copy is not checked here: its source bounds it.
-    fn life(self, expires: Option<Span>) -> Result<Span, Usage> {
-        match self {
-            Self::UntilItEnds => {
-                let span = expires.unwrap_or_else(Span::default_life);
-                if !(SHORTEST..=LONGEST).contains(&span.duration()) {
-                    return Err(Usage(EXPIRES_RANGE.to_owned()));
-                }
-                Ok(span)
-            }
-            Self::Once => {
-                let span = expires.unwrap_or_else(Span::once_life);
-                if span.duration() > ONCE {
-                    return Err(Usage(EXPIRES_ONCE.to_owned()));
-                }
-                Ok(span)
-            }
-        }
-    }
-}
-
 /// The refusal for a share that names no one, spelled with the service typed.
 fn who_is_it_for(service: &str) -> String {
     format!(
@@ -323,23 +279,14 @@ impl ShareCmd {
                 let Some(who) = self.who else {
                     return Err(Usage(who_is_it_for(service.as_str())).into());
                 };
-                let uses = match (self.once, &who) {
-                    (false, _) => Uses::UntilItEnds,
-                    (true, Recipient::Anyone) => Uses::Once,
-                    (true, _) => return Err(Usage(ONCE_ANYONE.to_owned()).into()),
-                };
                 let target = ShareTarget::read(home, &service).await?;
                 let issue = Issue {
                     service,
                     who,
-                    uses,
-                    lifetime: uses.life(self.expires)?,
+                    lifetime: Span::life(self.expires)?,
                     target,
                 };
                 return issue.run(home, self.save.as_deref(), out, err).await;
-            }
-            Shared::Link(_) | Shared::Stdin if self.once => {
-                return Err(Usage(ONCE_ANYONE.to_owned()).into());
             }
             Shared::Link(link) => link,
             Shared::Stdin => read_stdin(stdin)?,
@@ -365,7 +312,6 @@ impl ShareCmd {
 struct Issue {
     service: Service,
     who: Recipient,
-    uses: Uses,
     lifetime: Span,
     target: ShareTarget,
 }
@@ -384,10 +330,7 @@ impl Issue {
         let service = &self.service;
         let serves = &self.target.target;
         let runs_code = serves.runs_code();
-        if serves.never_public()
-            && matches!(self.who, Recipient::Anyone)
-            && self.uses == Uses::UntilItEnds
-        {
+        if serves.never_public() && matches!(self.who, Recipient::Anyone) {
             let gives = if runs_code {
                 "It opens a shell on this machine."
             } else {
@@ -408,11 +351,7 @@ impl Issue {
         let link = self.sign(home, &bound, issuer, err).await?;
         let delivered = Delivered::new(&link, save)?;
         let until = Until::from_now(self.lifetime.duration(), Some(&self.lifetime));
-        // A one-use link says so in the grant's own line, so its end prints once.
-        let before_until = match self.uses {
-            Uses::Once => ", once, ",
-            Uses::UntilItEnds => gives.before_until(),
-        };
+        let before_until = gives.before_until();
         match &bound.subject {
             Subject::Named(who) => writeln!(err, "{who} {gives}{before_until}until {until}.")?,
             Subject::Unsaved { who, key } => {
@@ -474,22 +413,15 @@ impl Issue {
     /// them, never one of their devices, and never your own root: your devices reach this machine already.
     async fn bind(&self, contacts: &Contacts, home: &Home) -> eyre::Result<Bound> {
         Ok(match &self.who {
-            // A one-use link is sealed: a narrowed copy would be a second link to spend.
-            Recipient::Anyone => {
-                let (kind, delegation) = match self.uses {
-                    Uses::UntilItEnds => (GrantKind::Bearer, Delegation::Delegable),
-                    Uses::Once => (GrantKind::Once, Delegation::Sealed),
-                };
-                Bound {
-                    bind: Bind::Anyone,
-                    kind,
-                    delegation,
-                    holder: grants::ANYONE.to_owned(),
-                    subject: Subject::Named(ANYONE.to_owned()),
-                    who: ANYONE.to_owned(),
-                    stop: Stop::Anyone,
-                }
-            }
+            Recipient::Anyone => Bound {
+                bind: Bind::Anyone,
+                kind: GrantKind::Bearer,
+                delegation: Delegation::Delegable,
+                holder: grants::ANYONE.to_owned(),
+                subject: Subject::Named(ANYONE.to_owned()),
+                who: ANYONE.to_owned(),
+                stop: Stop::Anyone,
+            },
             Recipient::Person(person) => {
                 let Some(root) = contacts.signet(person).map(|saved| saved.node) else {
                     eyre::bail!(

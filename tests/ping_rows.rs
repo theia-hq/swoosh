@@ -139,13 +139,16 @@ fn ping_titles_the_sessions_path_before_its_probes() {
     let scratch = Scratch::new("path");
     let host = scratch.0.join("host");
     let served = serve(&host, &["ping"]);
-    let link = stdout(&host, &["share", "ping", "anyone", "--once"]);
+    let holder = scratch.0.join("holder");
+    // The first share: the holder's machine says its key, and the host shares ping with that key.
+    let key = stdout(&holder, &["key"]);
+    let link = stdout(&host, &["share", "ping", key.trim()]);
     // A running `serve` re-reads its ledger at most once per debounce.
     std::thread::sleep(nauthy::STAT_DEBOUNCE + Duration::from_millis(100));
 
     let hint = format!("{}={}", served.key, served.addr);
     let printed = stdout(
-        &scratch.0.join("holder"),
+        &holder,
         &[
             "ping",
             "--local",
