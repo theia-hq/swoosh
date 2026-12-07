@@ -556,9 +556,10 @@ pub(crate) struct Unchanged(eyre::Report);
 
 /// A root act (`root restore`, `join`) that landed here, then met a `serve` it could not trust
 /// or reach before sending it anything: the composition root prints what [`Landed`] on its own lines, then
-/// the error, so the exit 1 is not read as the act failing.
+/// the error, so the exit 1 is not read as the act failing. Its own line is the error's head ([`error_head`]),
+/// as `Unchanged`'s is; the composition root unwraps it and logs the error's causes as it prints them.
 #[derive(Debug, thiserror::Error)]
-#[error("{report:#}")]
+#[error("{}", error_head(.report))]
 pub(crate) struct ActLanded {
     /// What of the act landed.
     pub(crate) landed: Landed,

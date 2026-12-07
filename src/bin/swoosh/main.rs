@@ -2976,16 +2976,19 @@ mod tests {
     }
 
     /// A refusal's line is its head with the innermost system error's kind in swoosh's words, never the
-    /// chain under it: no OS text; a loose or not-regular trust file is the line whole, its fix kept; a
-    /// kind swoosh has no words for leaves the head alone. Red when the chain prints, OS text shows, or a
-    /// loose file's fix is lost.
+    /// chain under it: no OS text; a loose or not-regular trust file is the line whole, its fix kept; a lock
+    /// file refused for what it is says why in place of the kind; a kind swoosh has no words for leaves the
+    /// head alone; the kind joins a head's first line, its detail lines kept; and an io error that is the
+    /// head itself takes no kind after it. Red when the chain prints, OS text shows, a loose file's fix or a
+    /// lock's reason is lost, or the kind lands on a detail line.
     #[test]
     fn a_refusal_prints_its_head_and_kind_never_the_chain() {
         use std::io;
 
-        use swoosh::home::{Loose, LooseFile, NotAFile};
+        use swoosh::home::{LockError, Loose, LooseFile, NotAFile, Unlockable};
 
         let head = "could not read /h/contacts";
+        let over = |cause: io::Error| eyre::Report::new(cause).wrap_err(head);
         let loose = || LooseFile {
             path: "/h/contacts".into(),
             why: Loose::Writable,
@@ -2995,24 +2998,49 @@ mod tests {
         };
         let rows = [
             (
-                io::Error::from_raw_os_error(libc::EACCES),
+                over(io::Error::from_raw_os_error(libc::EACCES)),
                 format!("error: {head}: permission denied\n"),
             ),
             (
-                io::Error::new(io::ErrorKind::PermissionDenied, loose()),
+                over(io::Error::new(io::ErrorKind::PermissionDenied, loose())),
                 format!("error: {}\n", loose()),
             ),
             (
-                io::Error::new(io::ErrorKind::InvalidInput, not_a_file()),
+                over(io::Error::new(io::ErrorKind::InvalidInput, not_a_file())),
                 format!("error: {}\n", not_a_file()),
             ),
             (
-                io::Error::other("a library's own words"),
+                over(io::Error::other("a library's own words")),
                 format!("error: {head}\n"),
             ),
+            (
+                over(io::ErrorKind::TimedOut.into()),
+                format!("error: {head}: timed out\n"),
+            ),
+            (
+                eyre::Report::new(io::Error::from_raw_os_error(libc::EACCES))
+                    .wrap_err(format!("{head}\n  Run it again.")),
+                format!("error: {head}: permission denied\n  Run it again.\n"),
+            ),
+            (
+                eyre::Report::new(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "a library's own words",
+                )),
+                "error: a library's own words\n".to_owned(),
+            ),
+            (
+                eyre::Report::new(LockError {
+                    path: "/h/home.lock".into(),
+                    source: io::Error::new(
+                        io::ErrorKind::PermissionDenied,
+                        Unlockable::OwnedByAnother,
+                    ),
+                }),
+                "error: could not lock /h/home.lock: it is owned by another user\n".to_owned(),
+            ),
         ];
-        for (cause, want) in rows {
-            let report = eyre::Report::new(cause).wrap_err(head);
+        for (report, want) in rows {
             let printed = error_lines(&report, &Vec::new());
             assert_eq!(printed, want);
             assert!(!printed.contains("os error"), "{printed:?}");

@@ -43,6 +43,22 @@ pub struct LockError {
     pub source: io::Error,
 }
 
+/// Why a lock file is refused for what it is, not for a fault: a fact a person must see to tell a planted
+/// file from a broken disk. It rides inside the `io::Error` a [`LockError`] carries, so a printer picks it by
+/// type and puts it after the head.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum Unlockable {
+    /// A directory, a FIFO or a device stands at the lock file's name.
+    #[error("not a regular file")]
+    NotRegular,
+    /// Another user owns the lock file, and could hold it for good.
+    #[error("it is owned by another user")]
+    OwnedByAnother,
+    /// A symlink stands at the lock file's name, which the lock never follows.
+    #[error("it is a symlink")]
+    Symlink,
+}
+
 /// `<home>/home.lock`, held: a change to the home is under way. Released when this drops.
 #[derive(Debug)]
 #[must_use = "the home is held only while this value lives"]
@@ -323,7 +339,7 @@ impl ServeLock {
         {
             Ok(file) => file,
             Err(source) if source.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(source) => return Err(failed(&path, source)),
+            Err(source) => return Err(failed_open(&path, source)),
         };
         if try_lock(&file, libc::LOCK_SH).map_err(|source| failed(&path, source))? {
             return Ok(None);
@@ -401,14 +417,14 @@ fn open_existing(path: &Path) -> Result<Option<File>, LockError> {
     {
         Ok(file) => file,
         Err(source) if source.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(source) => return Err(failed(path, source)),
+        Err(source) => return Err(failed_open(path, source)),
     };
     if !file
         .metadata()
         .map_err(|source| failed(path, source))?
         .is_file()
     {
-        return Err(failed(path, io::Error::other("not a regular file")));
+        return Err(failed(path, io::Error::other(Unlockable::NotRegular)));
     }
     Ok(Some(file))
 }
@@ -432,10 +448,10 @@ fn open_as(home: &Home, path: &Path, owner: u32) -> Result<File, LockError> {
         .mode(0o600)
         .custom_flags(libc::O_NOFOLLOW)
         .open(path)
-        .map_err(|source| failed(path, source))?;
+        .map_err(|source| failed_open(path, source))?;
     let meta = file.metadata().map_err(|source| failed(path, source))?;
     if !meta.is_file() {
-        return Err(failed(path, io::Error::other("not a regular file")));
+        return Err(failed(path, io::Error::other(Unlockable::NotRegular)));
     }
     owned_by(&file, path, owner)?;
     Ok(file)
@@ -448,10 +464,7 @@ fn owned_by(file: &File, path: &Path, owner: u32) -> Result<(), LockError> {
     let meta = file.metadata().map_err(|source| failed(path, source))?;
     match meta.uid() == owner {
         true => Ok(()),
-        false => Err(failed(
-            path,
-            io::Error::other("it is owned by another user"),
-        )),
+        false => Err(failed(path, io::Error::other(Unlockable::OwnedByAnother))),
     }
 }
 
@@ -480,6 +493,15 @@ fn failed(path: &Path, source: io::Error) -> LockError {
     LockError {
         path: path.to_path_buf(),
         source,
+    }
+}
+
+/// [`failed`] for an `O_NOFOLLOW` open, which refuses a symlink at the name with `ELOOP`: that refusal
+/// carries [`Unlockable::Symlink`], its kind kept, so the line says what stands there.
+fn failed_open(path: &Path, source: io::Error) -> LockError {
+    match source.raw_os_error() == Some(libc::ELOOP) {
+        true => failed(path, io::Error::new(source.kind(), Unlockable::Symlink)),
+        false => failed(path, source),
     }
 }
 

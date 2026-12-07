@@ -291,11 +291,10 @@ fn a_screen_is_one_write() {
 }
 
 /// A refusal's bytes are built by `error_lines` alone and written in one write, styled or not, so a test
-/// that holds `error_lines` to the law holds what a person sees: the head, and never the chain under it.
+/// that holds `error_lines` to the law holds what a person sees: a head with its detail lines included.
 #[test]
 fn error_lines_is_what_print_error_writes() {
-    let refused = eyre::eyre!("could not reach me/laptop\n  On me/laptop, run swoosh serve.")
-        .wrap_err("send ended");
+    let refused = eyre::eyre!("could not reach me/laptop\n  On me/laptop, run swoosh serve.");
     for styled in [false, true] {
         let mut out = Counted(Vec::new(), styled);
         crate::print_error(&refused, &mut out);
@@ -304,7 +303,10 @@ fn error_lines_is_what_print_error_writes() {
         assert_eq!(out.0[0].contains(&0x1b), styled);
     }
     let plain = crate::error_lines(&refused, &Vec::new());
-    assert_eq!(plain, "error: send ended\n");
+    assert_eq!(
+        plain,
+        "error: could not reach me/laptop\n  On me/laptop, run swoosh serve.\n"
+    );
 }
 
 /// A title's value sits at the head block's value column, or one space after the title in any other block;

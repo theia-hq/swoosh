@@ -4,8 +4,8 @@
 //!
 //! The sender's own lines also render a hostile file name through the shared escaper, so a newline in a
 //! name cannot forge a second line on this terminal and an ESC cannot drive it. The name is not the only
-//! surface: the skip line prints the whole error chain beside the escaped prefix, so a path-bearing
-//! context built with a raw `Path::display` (the `stat`/`read` walk and the no-file-name error) would
+//! surface: the skip line prints the error's head beside the escaped prefix, so a path-bearing context
+//! built with a raw `Path::display` (the `could not read directory` walk and the no-file-name error) would
 //! leak the bytes the prefix escaped.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 

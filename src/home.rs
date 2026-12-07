@@ -21,7 +21,7 @@ mod lock;
 
 pub use lock::{
     HomeWrite, LockError, ProcessId, Recorded, ResidentPresence, ServeLock, ServeLockError,
-    serve_running,
+    Unlockable, serve_running,
 };
 
 /// The name of a root's key file, kept in a home or in a copy's directory: always sealed, and of the root

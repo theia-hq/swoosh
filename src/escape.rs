@@ -13,7 +13,7 @@ use core::fmt;
 use std::io;
 use std::path::Path;
 
-use crate::home::{LooseFile, NotAFile};
+use crate::home::{LooseFile, NotAFile, Unlockable};
 
 /// The longest an escaped text renders, in characters of output. Text from another machine is bounded
 /// only by its frame, so the cap bounds what reaches a line.
@@ -399,7 +399,9 @@ impl fmt::Display for KindTail {
 /// `report` as a refusal's line shows it by default: its outermost message, with the innermost
 /// `io::Error`'s kind in [`kind_words`]'s words joined to the head's first line. An `io::Error` carrying
 /// a [`LooseFile`] or a [`NotAFile`] is the line whole: it names the file, the fault and any fix, and a
-/// kind after it would repeat it. Every other cause stays off the line; the caller logs the chain.
+/// kind after it would repeat it. One carrying an [`Unlockable`] puts that reason after the head in place
+/// of the kind: it tells a planted lock file from a fault, which a kind cannot. Every other cause stays off
+/// the line; the caller logs the chain.
 ///
 /// The innermost `io::Error` is the one that names what the system refused; any above it wrap it. One
 /// that is the outermost message itself has no head of swoosh's to follow, so the line is that message.
@@ -424,9 +426,15 @@ pub fn error_head(report: &eyre::Report) -> String {
     if at == 0 {
         return head;
     }
-    // The kind is a clause of the head's sentence, so it joins the first line; a head's detail lines
+    // The reason is a clause of the head's sentence, so it joins the first line; a head's detail lines
     // keep their place under it.
-    let tail = KindTail(innermost.kind());
+    let tail = match innermost
+        .get_ref()
+        .and_then(|inner| inner.downcast_ref::<Unlockable>())
+    {
+        Some(why) => format!(": {why}"),
+        None => KindTail(innermost.kind()).to_string(),
+    };
     match head.split_once('\n') {
         Some((first, rest)) => format!("{first}{tail}\n{rest}"),
         None => format!("{head}{tail}"),
