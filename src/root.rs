@@ -258,7 +258,7 @@ pub enum RootError {
     /// The list beside the root's key is not one this root signed. Names the list's own file, never the
     /// directory: for the root kept here that is the whole home.
     #[error(
-        "the list of your devices was changed outside swoosh\n  file   {}\n  Nothing was signed.\n  Use another \
+        "the list of your devices was changed outside swoosh\n  Nothing was signed.\n  file   {}\n  Use another \
          copy.",
         EscapedPath(.path)
     )]
