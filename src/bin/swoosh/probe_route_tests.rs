@@ -158,13 +158,13 @@ fn one_open_table_for_the_probe_verbs() {
             (
                 &["ping", "me/nas"],
                 || Some(Unopened::Refused(OpenRefusal::Unreachable(detail()))),
-                "me/nas: unreachable\n",
+                "",
                 "could not reach me/nas",
             ),
             (
                 &["ping", "me/nas"],
                 || Some(Unopened::Refused(OpenRefusal::Timeout)),
-                "me/nas: unreachable\n",
+                "",
                 "could not reach me/nas",
             ),
             (
@@ -174,8 +174,8 @@ fn one_open_table_for_the_probe_verbs() {
                         PeerRefusal::Unavailable(detail()),
                     )))
                 },
-                "me/nas: reached, but refused (unavailable: busy)\n",
-                "me/nas: reached, but refused",
+                "",
+                "me/nas: reached, but refused (unavailable: busy)",
             ),
             (
                 &["ping", "me/nas"],
@@ -184,8 +184,8 @@ fn one_open_table_for_the_probe_verbs() {
                         PeerRefusal::BadRequest(detail()),
                     )))
                 },
-                "me/nas: reached, but refused (bad request: busy)\n",
-                "me/nas: reached, but refused",
+                "",
+                "me/nas: reached, but refused (bad request: busy)",
             ),
             (
                 &["ping", "me/nas"],
@@ -194,14 +194,14 @@ fn one_open_table_for_the_probe_verbs() {
                         bifrost::RefusalDetail::bounded("reset\r"),
                     )))
                 },
-                "me/nas: reached, but the probe failed (reset\\r)\n",
-                "me/nas: reached, but the probe failed",
+                "",
+                "me/nas: reached, but the probe failed (reset\\r)",
             ),
             (
                 &["ping", "me/nas"],
                 || Some(Unopened::Refused(OpenRefusal::PeerUnreadable(detail()))),
-                "me/nas: reached, but the probe failed (busy)\n",
-                "me/nas: reached, but the probe failed",
+                "",
+                "me/nas: reached, but the probe failed (busy)",
             ),
             (
                 &["ping", "me/nas"],
@@ -216,13 +216,13 @@ fn one_open_table_for_the_probe_verbs() {
             (
                 &["status", "me/nas"],
                 || Some(Unopened::Refused(OpenRefusal::Unreachable(detail()))),
-                "me/nas: unreachable\n",
+                "",
                 "could not reach me/nas",
             ),
             (
                 &["status", "me/nas"],
                 || Some(Unopened::Refused(OpenRefusal::Timeout)),
-                "me/nas: unreachable\n",
+                "",
                 "could not reach me/nas",
             ),
             (
@@ -232,8 +232,8 @@ fn one_open_table_for_the_probe_verbs() {
                         PeerRefusal::NotAdmitted,
                     )))
                 },
-                "me/nas: reached, but nas does not count this machine as one of your devices\n",
-                "me/nas: reached, but refused",
+                "",
+                "me/nas: reached, but refused\n  nas does not count this machine as one of your devices.",
             ),
             (
                 &["status", "me/nas"],
@@ -242,8 +242,8 @@ fn one_open_table_for_the_probe_verbs() {
                         PeerRefusal::BadRequest(detail()),
                     )))
                 },
-                "me/nas: reached, but refused (bad request: busy)\n",
-                "me/nas: reached, but refused",
+                "",
+                "me/nas: reached, but refused (bad request: busy)",
             ),
             (
                 &["status", "me/nas"],
@@ -252,14 +252,14 @@ fn one_open_table_for_the_probe_verbs() {
                         bifrost::RefusalDetail::bounded("reset\r"),
                     )))
                 },
-                "me/nas: reached, but the probe failed\n  reason   reset\\r\n",
-                "me/nas: reached, but the probe failed",
+                "",
+                "me/nas: reached, but the probe failed\n  reason   reset\\r",
             ),
             (
                 &["status", "me/nas"],
                 || Some(Unopened::Refused(OpenRefusal::PeerUnreadable(detail()))),
-                "me/nas: reached, but the probe failed\n  reason   busy\n",
-                "me/nas: reached, but the probe failed",
+                "",
+                "me/nas: reached, but the probe failed\n  reason   busy",
             ),
             (
                 &["speed", "me/nas"],
@@ -320,7 +320,7 @@ fn one_open_table_for_the_probe_verbs() {
         }
 
         // The own bind's own outcomes: its dial reached nothing, or its open's deadline passed. `ping` and
-        // `status` print the resident's unreachable line for both; `speed` keeps the own bind's words.
+        // `status` end with the resident's unreachable error for both; `speed` keeps the own bind's words.
         for argv in [&["ping", "me/nas"][..], &["status", "me/nas"]] {
             for meets in [
                 (|| Some(Unopened::Own(OpenError::Unreachable(DialFailure::TimedOut))))
@@ -328,11 +328,12 @@ fn one_open_table_for_the_probe_verbs() {
                 || Some(Unopened::Own(OpenError::Timeout)),
             ] {
                 let printed = meeting(argv, meets, &own).await;
-                assert_eq!(printed.out, "me/nas: unreachable\n", "{argv:?}");
+                assert_eq!(printed.out, "", "{argv:?}");
                 assert_eq!(printed.error.as_deref(), Some("could not reach me/nas"));
             }
         }
-        // By own bind an unreachable machine's error carries the bind's hint; through `serve` it never does.
+        // By own bind an unreachable machine's error carries the bind's hint, with stdout empty; through
+        // `serve` it never does.
         let local = swoosh::transport::Bound {
             local: true,
             reach: swoosh::transport::Reach::default(),
@@ -347,6 +348,7 @@ fn one_open_table_for_the_probe_verbs() {
             &own_local,
         )
         .await;
+        assert_eq!(hinted.out, "", "{hinted:?}");
         assert!(
             hinted
                 .error

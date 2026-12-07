@@ -288,10 +288,11 @@ fn a_read_only_verb_leaves_a_missing_home_missing() {
     let home = typo.join("home");
     let ran = swoosh_at(&home, &["ping", &absent_key(), "-c", "1", "--local"]);
     assert_eq!(ran.status.code(), Some(1), "{}", text(&ran.stderr));
+    assert_eq!(text(&ran.stdout), "");
     assert!(
-        text(&ran.stdout).ends_with(": unreachable\n"),
+        text(&ran.stderr).contains("error: could not reach "),
         "it dialed: {}",
-        text(&ran.stdout)
+        text(&ran.stderr)
     );
     assert!(!typo.exists(), "nothing was made at {}", typo.display());
 }
@@ -310,10 +311,11 @@ fn a_read_only_verb_runs_in_a_home_it_cannot_write() {
     let left = std::fs::read_dir(&home).unwrap().count();
     std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o700)).unwrap();
     assert_eq!(ran.status.code(), Some(1), "{}", text(&ran.stderr));
+    assert_eq!(text(&ran.stdout), "");
     assert!(
-        text(&ran.stdout).ends_with(": unreachable\n"),
+        text(&ran.stderr).contains("error: could not reach "),
         "it dialed: {}",
-        text(&ran.stdout)
+        text(&ran.stderr)
     );
     assert_eq!(left, 0, "nothing was made in the home");
 }
