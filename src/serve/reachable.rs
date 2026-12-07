@@ -1,5 +1,6 @@
-//! How peers reach this `serve`: whether the internet is on, whether this network hears it announced,
-//! and one address per class of reach, picked from the bind's own expansion.
+//! How peers reach this `serve`: whether relays, lookup, a published record and a router port mapping
+//! are on, whether this network hears it announced, and one address per class of reach, picked from the
+//! bind's own expansion.
 //!
 //! One fact for every screen that shows reach, so no two can come to disagree about where this
 //! machine answers. The control socket carries it to `status`.
@@ -18,7 +19,8 @@ use crate::transport::MdnsState;
 /// How peers reach this machine, as one value: the bind's reach choices and one address per class.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reachable {
-    /// Whether this bind routes across the internet, or stays on this network (`--local`).
+    /// Whether relays, lookup, a published record and a router port mapping are enabled for this bind
+    /// (not `--local`).
     pub internet: Internet,
     /// Whether this network hears the machine announced, or reaches it only by an address it is given.
     pub lan: Lan,
@@ -26,12 +28,14 @@ pub struct Reachable {
     pub at: Picks,
 }
 
-/// Whether this bind routes across the internet.
+/// Whether this bind enables relays, lookup, a published record and a router port mapping.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Internet {
-    /// The internet channel is up: a peer anywhere reaches this machine by its key.
+    /// Relays, lookup, a published record and a router port mapping are enabled. This is the setting,
+    /// not a reading: the relay link can be down.
     On,
-    /// `--local`: no lookup and no relays, so only this network, a tunnel, or an address reaches it.
+    /// `--local`: no relays, no lookup, no published record, no router port mapping. A machine with a
+    /// public address can still be reached at it, and an address given with `--peer` can be anywhere.
     Off,
 }
 

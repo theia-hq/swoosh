@@ -33,11 +33,16 @@ All notable changes to swoosh, newest first.
   it with a person instead.
 
 ### Changed
+- **`stop`, `service on` and `off`, `serve` and a change made through `swoosh serve` put each sentence on its own line.** This covers `stop` of a device that has just started, `service on` or `off` for a name that is not saved, `serve --admit` of a root saved as a person's, the warnings for a `serve.toml` that changed while `serve` runs, a service name in `serve.toml` that is a reserved word, `swoosh serve did not answer here`, and a change made and saved here that your devices have not been told of.
+- **`send` says `warning: did not send photo.bin: <reason>` for a file or path it skips,** where it said `skip photo.bin: <reason>`. A reason too long for the line goes on its own `reason` line.
+- **`ssh` says `First connection to me/nas; its key:` and prints the key whole on the next line,** where it printed `swoosh: pinning <key> on first connection (over the authenticated overlay)`. A machine with no name is `that machine`.
+- **`serve --local` prints `swoosh is serving, with relays off`, and the banner and `status` show a `relays` row of `on` or `off (--local)`,** where the row was `internet`. The row names the setting, not whether a relay is connected.
+- **`speed` puts `now` before the path, as `path   now direct` or `path   now relayed through <host>`, when the path changed during the run.**
 - **A date prints as `25 Feb 2027`, in your local time.** It printed `2027-02-25`, the UTC day. Where the system cannot say the local time, the UTC day prints in the same form.
 - **Refusals and results about your root, key and home put one sentence on each line, and each command alone.** This covers `root backup`, `root forget`, `root lock`, `root restore` and `sync`; the refusals of root acts for a name that is taken or moved, a device that keeps its own key, a root at its limit of devices, keys, renewals or revoked ids, a list that changed meanwhile, an unsealed or unsupported root key, a copy that cannot be written, and no terminal for the passphrase; `join` refusing an ended invite or a revoked root; `serve` refusing a key as a root or a runtime directory; and `join` or a key replacement refusing while `swoosh serve` runs.
 - **A file or folder swoosh could not open, read, write or lock is named with a short reason.** `swoosh send` skips a
-  file with `skip a.txt: could not open it: permission denied`, not `skip a.txt: open: Permission denied (os error
-  13)`. The reasons are `not found`, `permission denied`, `not a directory`, `is a directory`, `already exists`, `the
+  file with `warning: did not send a.txt: could not open it: permission denied`, where it said `skip a.txt: open:
+  Permission denied (os error 13)`. The reasons are `not found`, `permission denied`, `not a directory`, `is a directory`, `already exists`, `the
   disk is full`, `the disk is read-only`, `already in use` and `timed out`; for any other the line gives none. A swoosh file, such
   as the contacts file or a key file, whose permissions are too open is named with its fix, `chmod 600 <path>`. The
   causes behind such an error are logged, and `RUST_LOG=swoosh::cause=debug` shows them.
@@ -152,7 +157,7 @@ All notable changes to swoosh, newest first.
   `speed test to <machine> (<mode>)` on both paths. The `path:` line comes from a reading taken after the
   run; if that fails, there is no `path:` line, stderr says `warning: could not read the path of this run`,
   and the exit code is unchanged.
-- **`send` runs through `swoosh serve` too, and says which file failed.** Every `skip <file>:` line names its
+- **`send` runs through `swoosh serve` too, and says which file failed.** Every `warning: did not send <file>` line names its
   file. If the machine cannot be reached before any file is admitted, `send` stops; once files are going, a file
   that cannot be reached is skipped. An unreadable home, a `serve` error or a malformed reply also ends the run.
   A `send` to `anyone` presents the link alone, with or without `serve`.

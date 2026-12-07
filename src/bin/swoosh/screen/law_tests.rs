@@ -10,7 +10,7 @@ const SIGNED: &[(&str, &str)] = &[
   key            ed01w5exaalx3vluasmzukqiau3bzrvxovdjqj6js46cg337q5ujmlwq
 
 reach
-  internet       on
+  relays         on
   this network   192.168.1.20:51006
 
 serving
@@ -49,7 +49,7 @@ Invite:
     ),
     (
         "the --local refusal",
-        "error: could not reach me/laptop on this network
+        "error: could not reach me/laptop
   With --local or SWOOSH_LOCAL, swoosh looks for it on this network,
   or at an address you give.
   On me/laptop, swoosh status lists its addresses under reach.
@@ -65,7 +65,7 @@ Invite:
   key            ed01w5exaalx3vluasmzukqiau3bzrvxovdjqj6js46cg337q5ujmlwq
 
 reach
-  internet       on
+  relays         on
   this network   192.168.1.20:51006
 
 serving

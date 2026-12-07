@@ -209,7 +209,12 @@ impl SendCmd {
                 Ok(collected) => files.extend(collected),
                 Err(error) => {
                     log_causes(&error);
-                    writeln!(err, "skip {}: {}", render_path(path), error_head(&error))?;
+                    writeln!(
+                        err,
+                        "{SKIPPED}{}: {}",
+                        render_path(path),
+                        error_head(&error)
+                    )?;
                     failures += 1;
                 }
             }
@@ -315,12 +320,17 @@ fn sent_line(name: &str, size: Size, to: &str) -> String {
     format!("Sent {}{rest}", peer_cell(name, room))
 }
 
-/// The line for a file that was not sent: `skip <name>: <reason>`. The name is cut as a cell, and the
-/// reason, already escaped and cut where it entered, stays beside it when its first line fits, else takes
-/// a detail line of its own labelled `reason`, so neither can wrap onto a line that reads as a row, and
-/// a peer's words never stand alone where swoosh's own sentence would.
+/// The head of a line for a path or file that was not sent, before its name.
+const SKIPPED: &str = "warning: did not send ";
+
+/// The line for a file that was not sent: `warning: did not send <name>: <reason>`. The name is cut as a
+/// cell, its cap counting the whole head, and the reason, already escaped and cut where it entered, stays
+/// beside it when its first line fits, else takes a detail line of its own labelled `reason`, so neither
+/// can wrap onto a line that reads as a row, and a peer's words never stand alone where swoosh's own
+/// sentence would.
 fn skip_line(name: &str, reason: &str) -> String {
-    let head = format!("skip {}:", peer_cell(name, DETAIL_ROOM - "skip :".len()));
+    let cap = DETAIL_ROOM - SKIPPED.len() - ":".len();
+    let head = format!("{SKIPPED}{}:", peer_cell(name, cap));
     let first = reason.lines().next().unwrap_or_default();
     if columns(&head) + " ".len() + columns(first) < LINE_WIDTH {
         format!("{head} {reason}")

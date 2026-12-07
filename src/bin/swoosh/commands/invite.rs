@@ -81,7 +81,7 @@ pub struct InviteCmd {
 /// The refusal for a root's key typed where the device's key goes, at parse and with no echo of the key:
 /// an invite is for one machine, and `key` on that machine prints its key.
 pub const ROOT_IS_NO_MACHINE: &str = "that is a root key, not a machine's key\n  An invite is for one \
-                                      machine. On that machine, this prints its key:\n    swoosh key";
+                                      machine.\n  On that machine, this prints its key:\n    swoosh key";
 
 /// The first positional: a name under the one name rule, and never text that is a key. A key typed where
 /// the name goes is refused, naming the form that takes it.

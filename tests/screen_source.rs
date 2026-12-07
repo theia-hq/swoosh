@@ -10,7 +10,8 @@
 //! at build time. And a sixth: every command a shipped line or a help page names is one the binary has. And a
 //! seventh: a revoke's lines that say it landed here are written only where a read-back proof prints them.
 //! And an eighth: only the key file seam names the key store's file and error types, so every refusal of a
-//! key file is worded there.
+//! key file is worded there. And a ninth: every shipped literal holds one sentence a line, its heads
+//! lowercase with no period.
 //!
 //! Test files, inline `mod tests` blocks and comments are skipped: only what ships is read.
 
@@ -511,35 +512,66 @@ fn no_line_says_root_root() {
 }
 
 /// `serve`'s `warning:` lines are drawn through the screen's head, so the line a run prints is the one a test
-/// holds to the law. `waiting_warnings` still builds its own, wrapped by hand: its `serve.toml` lines are
-/// owed their law form.
-/// Red when another site composes one, or when `waiting_warnings` stops and its exemption stays.
+/// holds to the law. Red when a site composes one by hand.
 #[test]
 fn serve_draws_its_warnings_through_the_screen() {
     let text = std::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR")).join("src/bin/swoosh/commands/serve.rs"),
     )
     .unwrap();
-    let owed = text
-        .split("fn waiting_warnings(")
-        .nth(1)
-        .and_then(|rest| rest.split("\n}\n").next())
-        .unwrap_or_default();
     let mut drawn = 0;
-    let mut owed_seen = false;
     for line in text.lines().filter(|line| line.contains("\"warning:\"")) {
-        if line.contains(".head(Style::WARNING, \"warning:\"") {
-            drawn += 1;
-        } else {
-            assert!(owed.contains(line), "a warning composed by hand: {line}");
-            owed_seen = true;
-        }
+        assert!(
+            line.contains(".head(Style::WARNING, \"warning:\""),
+            "a warning composed by hand: {line}"
+        );
+        drawn += 1;
     }
     assert_eq!(drawn, 1, "one screen draws serve's warnings");
-    assert!(
-        owed_seen,
-        "waiting_warnings draws through the screen now: drop its exemption"
-    );
+}
+
+/// Every shipped literal that holds a space, read a line at a time (split at its `\n`), holds the two rules
+/// of the screen law a fill cannot change: no line holds two sentences (`. ` before a capital), and a line
+/// that starts `error: ` or `warning: ` starts its clause lowercase, unless with a name, and ends it with no
+/// period. Width is a fill's to set, so the capture sites hold it. Red when a line such as `"Turned ssh off
+/// here. It is not saved here."` comes back.
+#[test]
+fn every_literal_has_one_sentence_a_line() {
+    let mut found = Vec::new();
+    for (file, text) in shipped() {
+        for (line, literal) in scan(&text).literals {
+            if !literal.contains(' ') {
+                continue;
+            }
+            for piece in literal.split('\n') {
+                if let Some(rule) = broken(piece) {
+                    found.push(format!("{file}:{line}: {rule} {piece:?}"));
+                }
+            }
+        }
+    }
+    assert!(found.is_empty(), "lines that break the law: {found:#?}");
+}
+
+/// The rule of the screen law `piece` breaks, of the two that hold at source; the same predicates as
+/// `screen/law.rs`, which the binary keeps to itself.
+fn broken(piece: &str) -> Option<&'static str> {
+    let upper = |text: &str| text.chars().next().is_some_and(char::is_uppercase);
+    if piece
+        .match_indices(". ")
+        .any(|(at, _)| upper(&piece[at + 2..]))
+    {
+        return Some("TwoSentences");
+    }
+    let body = piece.trim_start();
+    let clause = ["error: ", "warning: "]
+        .iter()
+        .find_map(|head| body.strip_prefix(head))?;
+    // The names that keep their own case after a head, as the law lists them.
+    if upper(clause) && !clause.starts_with("Touch ID") {
+        return Some("HeadCase");
+    }
+    clause.trim_end().ends_with('.').then_some("HeadPeriod")
 }
 
 /// The Touch ID dialog names the command that asked, and only words fixed at build time reach it: the one
@@ -868,7 +900,9 @@ fn scan(text: &str) -> Scanned {
                                     i += 1;
                                 }
                             }
-                            'n' | 't' | 'r' => literal.push(' '),
+                            // A line break stays one, so a literal reads a line at a time.
+                            'n' => literal.push('\n'),
+                            't' | 'r' => literal.push(' '),
                             other => literal.push(other),
                         }
                     }

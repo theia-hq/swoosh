@@ -931,7 +931,7 @@ pub enum ControlError {
     /// The resident did not answer an exchange phase within its bound. The line names no phase: what
     /// to do is the same whichever ran out.
     #[error(
-        "swoosh serve did not answer here\n  Run this command again. If swoosh serve still does not \
+        "swoosh serve did not answer here\n  Run this command again.\n  If swoosh serve still does not \
          answer, restart it."
     )]
     Timeout {

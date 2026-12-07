@@ -1121,7 +1121,7 @@ async fn join_refuses_an_invite_whose_root_is_this_machines_key() {
     let ran = join(&home, &invite).await;
     refused_before_writing(
         &ran,
-        "a machine cannot be its own root's device.",
+        "a machine cannot be its own root's device",
         &home,
         &before,
     );
@@ -1139,8 +1139,8 @@ async fn join_refuses_a_bound_invite_for_another_key() {
     refused_before_writing(
         &ran,
         &format!(
-            "this invite is for another machine's key; this machine is {own}. Invite this machine: swoosh \
-             invite laptop {own}",
+            "this invite is for another machine's key\n  This machine is {own}.\n  To invite this \
+             machine:\n    swoosh invite laptop {own}",
             own = node(OWN)
         ),
         &home,
@@ -1260,8 +1260,8 @@ async fn join_refuses_another_root_without_switch() {
     refused_before_writing(
         &ran,
         &format!(
-            "this machine trusts root:{}; this invite is from root:{}. To move this machine to it: swoosh join \
-             --switch.",
+            "this invite is from a different root\n  This machine trusts:\n    root:{}\n  This invite is \
+             from:\n    root:{}\n  To move this machine to the invite's root:\n    swoosh join --switch",
             root(ROOT),
             root(OTHER)
         ),
@@ -1281,9 +1281,10 @@ async fn join_refuses_an_earlier_date_on_the_same_root() {
     refused_before_writing(
         &ran,
         &format!(
-            "this invite ends {}, before this machine's current date {}, so it changes nothing here. To end \
-             this device sooner: with your root, swoosh revoke me/laptop; then here, swoosh leave --new-key, \
-             and invite the new key.",
+            "this invite ends sooner than this machine's current one\n  This invite ends {}.\n  This \
+             machine's current one ends {}.\n  It changes nothing here.\n  To end this device sooner, run \
+             this with your root:\n    swoosh revoke me/laptop\n  Then run this here:\n    swoosh leave \
+             --new-key\n  Then invite the new key.",
             swoosh::root::Date(earlier),
             swoosh::root::Date(held)
         ),

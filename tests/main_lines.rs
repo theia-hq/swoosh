@@ -408,12 +408,12 @@ fn colour_is_decided_per_stream() {
     let _ = std::fs::remove_dir_all(&home);
     assert!(
         styled.starts_with(&format!(
-            "{title}swoosh is serving, on this network only{title:#}"
+            "{title}swoosh is serving, with relays off{title:#}"
         )),
         "{styled:?}"
     );
     assert!(
-        plain.starts_with("swoosh is serving, on this network only\n"),
+        plain.starts_with("swoosh is serving, with relays off\n"),
         "{plain:?}"
     );
     assert!(!plain.contains('\u{1b}'), "{plain:?}");
@@ -428,8 +428,8 @@ fn colour_is_decided_per_stream() {
 fn one_run_styles_each_stream_by_its_own_handle() {
     use clap::builder::styling::{AnsiColor, Style};
 
-    const TITLE: &str = "swoosh is serving, on this network only";
-    const WAITING: &str = "saved service speed applies to the next bare";
+    const TITLE: &str = "swoosh is serving, with relays off";
+    const WAITING: &str = "service speed changed in serve.toml";
     let title = Style::new().bold();
     let warning = Style::new().bold().fg_color(Some(AnsiColor::Yellow.into()));
 

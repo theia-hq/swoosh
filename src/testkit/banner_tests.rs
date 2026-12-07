@@ -5,7 +5,7 @@ use super::{key_and_loopback, read};
 
 #[test]
 fn the_key_and_the_loopback_row_are_read() {
-    let banner = "swoosh is serving\n\n  key            ed01exampleid\n\nreach\n  internet       off (--local)\n  this computer  127.0.0.1:1234\n";
+    let banner = "swoosh is serving\n\n  key            ed01exampleid\n\nreach\n  relays         off (--local)\n  this computer  127.0.0.1:1234\n";
     assert_eq!(
         key_and_loopback(banner),
         Some(("ed01exampleid".to_owned(), "127.0.0.1:1234".to_owned()))

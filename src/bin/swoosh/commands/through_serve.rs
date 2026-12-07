@@ -584,7 +584,7 @@ impl core::fmt::Display for Landed {
 
 /// The line a landed root act prints before the error that stopped its exchange.
 pub(crate) const ACT_LANDED: &str =
-    "The change is made and saved here. Your devices have not been told yet.";
+    "The change is made and saved here.\nYour devices have not been told yet.";
 
 /// `serve`'s cap on the connections through it is full.
 #[derive(Debug, thiserror::Error)]

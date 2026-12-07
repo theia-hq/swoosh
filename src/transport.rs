@@ -253,12 +253,8 @@ impl ReachFlag {
     /// Why `bind` has no use for the flag.
     fn because(self, bind: UnusedReach) -> &'static str {
         match (self, bind) {
-            (Self::Relay, UnusedReach::Local) => {
-                "swoosh uses no relay when it runs on this network only."
-            }
-            (Self::Resolver, UnusedReach::Local) => {
-                "swoosh publishes no record when it runs on this network only."
-            }
+            (Self::Relay, UnusedReach::Local) => "swoosh uses no relay with --local.",
+            (Self::Resolver, UnusedReach::Local) => "swoosh publishes no record with --local.",
         }
     }
 }

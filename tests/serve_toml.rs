@@ -238,10 +238,7 @@ fn a_service_added_to_serve_toml_starts_on_the_next_serve() {
     let line = said
         .recv_timeout(Duration::from_secs(10))
         .expect("the run names what waits");
-    assert_eq!(
-        line,
-        "warning: saved service speed applies to the next bare or --with/--without serve"
-    );
+    assert_eq!(line, "warning: service speed changed in serve.toml");
     let status = swoosh_in(&home, &run, &["status"]);
     assert!(
         String::from_utf8_lossy(&status.stdout).contains("\n  serving        ping\n"),
@@ -302,7 +299,7 @@ fn an_explicit_start_on_a_fresh_home_names_only_later_saved_changes() {
 
     let (_serving, banner, said) = serve(&home, &run, &["ping"]);
     assert!(!banner.contains("saved for bare start"), "{banner}");
-    let saved = |line: &String| line.contains("saved service");
+    let saved = |line: &String| line.contains("changed in serve.toml");
     assert!(
         !said_within(&said, Duration::from_secs(3)).iter().any(saved),
         "nothing was saved or changed"
@@ -316,10 +313,7 @@ fn an_explicit_start_on_a_fresh_home_names_only_later_saved_changes() {
     let line = core::iter::from_fn(|| said.recv_timeout(Duration::from_secs(10)).ok())
         .find(saved)
         .expect("the run names the change");
-    assert_eq!(
-        line,
-        "warning: saved service web applies to the next bare or --with/--without serve"
-    );
+    assert_eq!(line, "warning: service web changed in serve.toml");
     assert!(
         !said_within(&said, Duration::from_secs(3)).iter().any(saved),
         "the change is named once"

@@ -1223,7 +1223,7 @@ fn what_a_running_serve_cannot_apply_is_named() {
     assert!(watcher.is_enabled(&service("ping")), "ping still served");
     assert_eq!(
         waiting.to_string(),
-        "the changed relay in serve.toml takes effect at the next start\nsaved service files applies to the next bare or --with/--without serve\nsaved service speed applies to the next bare or --with/--without serve"
+        "the relay in serve.toml changed\n  It takes effect at the next start.\nservice files changed in serve.toml\n  It applies to the next bare start, or one with --with or --without.\nservice speed changed in serve.toml\n  It applies to the next bare start, or one with --with or --without."
     );
     assert_eq!(
         super::Waiting {
@@ -1231,7 +1231,7 @@ fn what_a_running_serve_cannot_apply_is_named() {
             ..super::Waiting::default()
         }
         .to_string(),
-        "the changed resolver in serve.toml takes effect at the next start"
+        "the resolver in serve.toml changed\n  It takes effect at the next start."
     );
 }
 
@@ -1317,7 +1317,7 @@ fn a_retarget_of_a_running_name_is_named_and_checked() {
     );
     assert_eq!(
         waiting.to_string(),
-        "saved service ssh applies to the next bare or --with/--without serve"
+        "service ssh changed in serve.toml\n  It applies to the next bare start, or one with --with or --without."
     );
     let links = LinksForAnother::among_changed(&scratch.home, &watcher.held(), &waiting.changed)
         .expect("the ledger reads");

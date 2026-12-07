@@ -68,7 +68,7 @@ pub enum ServeTomlError {
     /// A service the file saves is named with a reserved word: refused at load, with the one line every
     /// service slot gives it and the file it is in, so the person can take it out.
     #[error(
-        "{}\n  It is in {}. Remove it there.",
+        "{}\n  It is in:\n    {}\n  Remove it there.",
         crate::names::ReservedService(*name),
         EscapedPath(path)
     )]
@@ -418,25 +418,30 @@ impl Waiting {
             changed: new(&self.changed, &said.changed),
         }
     }
+
+    /// Each fact that waits, in order (the relay, the resolver, then each service added or changed): a
+    /// clause, then the line below it, indented two, so a caller can head each fact on its own.
+    pub fn facts(&self) -> impl Iterator<Item = String> + '_ {
+        const NEXT_START: &str = "\n  It takes effect at the next start.";
+        let relay = self
+            .relay
+            .then(|| format!("the relay in serve.toml changed{NEXT_START}"));
+        let resolver = self
+            .resolver
+            .then(|| format!("the resolver in serve.toml changed{NEXT_START}"));
+        let services = self.added.iter().chain(&self.changed).map(|name| {
+            format!(
+                "service {name} changed in serve.toml\n  It applies to the next bare start, or one with \
+                 --with or --without."
+            )
+        });
+        relay.into_iter().chain(resolver).chain(services)
+    }
 }
 
 impl core::fmt::Display for Waiting {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        let mut lines = Vec::new();
-        if self.relay {
-            lines.push("the changed relay in serve.toml takes effect at the next start".to_owned());
-        }
-        if self.resolver {
-            lines.push(
-                "the changed resolver in serve.toml takes effect at the next start".to_owned(),
-            );
-        }
-        for name in self.added.iter().chain(&self.changed) {
-            lines.push(format!(
-                "saved service {name} applies to the next bare or --with/--without serve"
-            ));
-        }
-        f.write_str(&lines.join("\n"))
+        f.write_str(&self.facts().collect::<Vec<_>>().join("\n"))
     }
 }
 

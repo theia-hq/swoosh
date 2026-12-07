@@ -1262,7 +1262,7 @@ fn stop_in_the_first_round_prints_not_yet_through_serve() {
             printed.error.as_deref(),
             Some(
                 "me/nas has just started; it cannot be stopped from here yet\n  nas is still syncing \
-                 with your devices. Try again in a minute."
+                 with your devices.\n  Try again in a minute."
             )
         );
     });

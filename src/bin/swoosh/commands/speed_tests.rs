@@ -7,7 +7,8 @@ use measure::{MethodRefusal, Refusal};
 use swoosh::serve::control_codec::{OpenLane, PathReply};
 
 use super::{
-    Measured, failed_line, interval_row, observed, path_line, refusal_line, report_over_time, title,
+    Course, Measured, failed_line, interval_row, observed, path_line, refusal_line,
+    report_over_time, title,
 };
 
 /// A method refusal carrying `detail`.
@@ -211,16 +212,31 @@ fn default_output_names_no_transport() {
     ] {
         assert_eq!(title("me/nas", mode), title_line);
     }
-    for (info, row) in [
-        (direct(), "path       direct"),
-        (relayed(), "path       relayed through relay.example"),
-        (bifrost::ConnInfo::default(), "path       unknown"),
+    for (info, course, row) in [
+        (direct(), Course::Held, "path       direct"),
+        (
+            relayed(),
+            Course::Held,
+            "path       relayed through relay.example",
+        ),
+        (
+            bifrost::ConnInfo::default(),
+            Course::Held,
+            "path       unknown",
+        ),
+        // A run whose path moved names the path it ended on as the one it is on now.
+        (direct(), Course::Moved, "path       now direct"),
+        (
+            relayed(),
+            Course::Moved,
+            "path       now relayed through relay.example",
+        ),
     ] {
-        assert_eq!(path_line(&info, 11), row);
+        assert_eq!(path_line(&info, course, 11), row);
     }
     let lines = [
         title("me/nas", measure::Mode::Down),
-        path_line(&direct(), 11),
+        path_line(&direct(), Course::Held, 11),
     ];
     for line in lines {
         assert!(!line.contains("via"), "{line}");
@@ -239,7 +255,9 @@ fn download() -> Measured {
 /// What a measured run prints of `measured` and `observed`: its stdout and its stderr.
 fn printed_of(measured: &Measured, observed: swoosh::observation::Observed) -> (String, String) {
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    measured.print(observed, &mut out, &mut err).unwrap();
+    measured
+        .print(observed, Course::Held, &mut out, &mut err)
+        .unwrap();
     (
         String::from_utf8(out).unwrap(),
         String::from_utf8(err).unwrap(),
@@ -284,7 +302,9 @@ fn the_path_row_through_serve_is_the_finishs_or_a_warning() {
         last: Err(ObservationError::Unavailable),
         earlier: None,
     };
-    download().print(failed, &mut Vec::new(), &mut err).unwrap();
+    download()
+        .print(failed, Course::Held, &mut Vec::new(), &mut err)
+        .unwrap();
     assert_eq!(
         String::from_utf8(err.into_inner()).unwrap(),
         format!("{warning}warning:{warning:#} could not read the path of this run\n")
@@ -552,7 +572,7 @@ async fn speed_own_bind_is_isolated_through_the_source() {
         elapsed: core::time::Duration::ZERO,
     };
     measured
-        .print(follow.finish().await, &mut out, &mut err)
+        .print(follow.finish().await, Course::Held, &mut out, &mut err)
         .expect("written");
     assert_eq!(String::from_utf8(out).expect("text"), "\npath   direct\n");
     assert!(err.is_empty());

@@ -432,7 +432,7 @@ async fn a_held_unreachable_serve_after_a_landed_act_says_it_landed() {
                     "{name}"
                 );
                 let said =
-                    "The change is made and saved here. Your devices have not been told yet.";
+                    "The change is made and saved here.\nYour devices have not been told yet.";
                 assert_eq!(err, format!("{said}\n{line}"), "{name}");
             }
             false => {

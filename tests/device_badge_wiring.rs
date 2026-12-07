@@ -357,7 +357,7 @@ fn join_renews_on_the_same_root_and_refuses_an_earlier_date() {
         stderr(&replay)
     );
     assert!(
-        stderr(&replay).contains("so it changes nothing here"),
+        stderr(&replay).contains("\n  It changes nothing here.\n"),
         "the refusal says why: {}",
         stderr(&replay)
     );

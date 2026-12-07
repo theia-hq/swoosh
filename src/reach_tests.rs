@@ -71,7 +71,7 @@ async fn a_local_miss_names_status_and_the_peer_form() {
     assert_eq!(
         format!("{err:#}"),
         format!(
-            "could not reach alice/laptop on this network\n  \
+            "could not reach alice/laptop\n  \
              With --local or SWOOSH_LOCAL, swoosh looks for it on this network,\n  \
              or at an address you give.\n  \
              On alice/laptop, swoosh status lists its addresses under reach.\n  \
@@ -93,7 +93,7 @@ async fn a_local_miss_names_status_and_the_peer_form() {
     assert_eq!(
         shown,
         format!(
-            "could not reach {} on this network\n  \
+            "could not reach {}\n  \
              With --local or SWOOSH_LOCAL, swoosh looks for it on this network,\n  \
              or at an address you give.\n  \
              On that machine, swoosh status lists its addresses under reach.\n  \
