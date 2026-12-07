@@ -33,6 +33,8 @@ All notable changes to swoosh, newest first.
   it with a person instead.
 
 ### Changed
+- **`contact add` prints its result on stderr.** `Added alice/desk.` and
+  `alice/desk is already saved with that key.` replace the stdout lines that ended in a key. Stdout is empty.
 - **`swoosh root lock` and `swoosh root lock <dir>` show your root's locks instead of changing the passphrase.**
   `swoosh root lock passphrase` changes it. The read asks for nothing and writes nothing. For a copy it shows
   what the file says and does not open it.
