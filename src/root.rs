@@ -94,7 +94,7 @@ pub const KEPT_HERE: &str = "your root is on this machine, and this runs only wh
 /// The warning before the prompt of an act that cuts on the root kept here, when this machine's key is revoked:
 /// the act goes on, since the root's authority does not depend on this machine being one of your devices, and
 /// it signs no row for this machine.
-pub const OWN_KEY_REVOKED: &str = "warning: this machine's key was revoked, so your devices no longer admit it. Your root still works here.";
+pub const OWN_KEY_REVOKED: &str = "warning: this machine's key was revoked, so your devices no longer admit it\n  Your root still works here.";
 
 /// Whether this machine's key is revoked by a list of the root `root` held here: `devices`, or a fork kept
 /// as `devices.conflict`. These are the two lists the records are built from, so this is the records'
@@ -1522,26 +1522,28 @@ impl Act {
                 skipped.push((row.label.clone(), newest));
             }
         }
-        let names: Vec<String> = self
+        // One name a line, so the list fits 80 at any count; the name leads, so no key is shown.
+        let names: Vec<&DeviceLabel> = self
             .book
             .rows
             .iter()
             .filter(|row| self.due.contains(&row.node))
-            .map(|row| format!("me/{} ({})", row.label, crate::credential::short(&row.node)))
+            .map(|row| &row.label)
             .collect();
         if !names.is_empty() {
             let count = names.len();
             let noun = if count == 1 { "device" } else { "devices" };
-            let _ = writeln!(
-                out,
-                "renewing {count} {noun}: {}. Revoke any you no longer have.",
-                names.join(", ")
-            );
+            let mut lines = format!("Renewing {count} {noun}:\n");
+            for name in names {
+                lines.push_str(&format!("  me/{name}\n"));
+            }
+            lines.push_str("Revoke any you no longer have.\n");
+            let _ = out.write_all(lines.as_bytes());
         }
         for (name, newest) in skipped {
             let _ = writeln!(
                 out,
-                "me/{name}: not renewed, it already has {MAX_IDS} renewals in force (the newest {})",
+                "me/{name} was not renewed.\nIt already has {MAX_IDS} renewals in force, the newest {}.",
                 match Date(newest).left(self.now) {
                     Some(left) => format!("ends in {left}"),
                     None => format!("until {}", Date(newest)),
@@ -2102,7 +2104,10 @@ impl Book {
 #[derive(Debug, Default)]
 struct Brought {
     devices: usize,
-    revocations: usize,
+    /// Revoked ids: each a renewal of a device.
+    ids: usize,
+    /// Revoked device keys: each ends a device whatever its renewals.
+    keys: usize,
     marked: usize,
     /// Each row whose oldest ids beyond the cap were revoked: its name, how many, and the date its oldest
     /// kept standing was signed.
@@ -2123,11 +2128,11 @@ pub struct Renamed {
 }
 
 impl fmt::Display for Renamed {
-    /// The clause every line that reports the rename carries.
+    /// The two lines every report of the rename carries, one sentence each, with no newline after the last.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "Another device took the name me/{}; this machine is me/{} now.",
+            "Another device took the name me/{}.\nThis machine is me/{} now.",
             self.was, self.now
         )
     }
@@ -2136,35 +2141,53 @@ impl fmt::Display for Renamed {
 impl Brought {
     /// Whether the bring-forward added anything.
     fn any(&self) -> bool {
-        self.devices + self.revocations + self.marked > 0 || self.renamed.is_some()
+        self.devices + self.ids + self.keys + self.marked > 0 || self.renamed.is_some()
     }
 
-    /// The one bring-forward line, with the capped and clashed rows appended.
+    /// The bring-forward lines, one sentence each and each command alone: what moved, a row per count that
+    /// is not zero, then each capped and each clashed row, then the rename.
     fn print(&self, out: &mut impl Write) {
-        let mut line = format!(
-            "this copy of your root was behind your devices; brought forward: +{} devices, +{} revocations, \
-            +{} devices marked revoked.",
-            self.devices, self.revocations, self.marked
-        );
+        let mut lines = String::from("This copy of your root was behind your devices.\n");
+        let counts = [
+            (self.devices, "device", "devices", "added"),
+            (self.ids, "renewal", "renewals", "revoked"),
+            (self.keys, "device key", "device keys", "revoked"),
+            (self.marked, "device", "devices", "marked revoked"),
+        ];
+        // A zero count drops its row, and with every count zero the heading drops too.
+        if counts.iter().any(|(count, ..)| *count > 0) {
+            lines.push_str("Brought forward:\n");
+        }
+        for (count, one, many, what) in counts.into_iter().filter(|(count, ..)| *count > 0) {
+            let noun = if count == 1 { one } else { many };
+            lines.push_str(&format!("  {count} {noun} {what}\n"));
+        }
         for (name, count, since) in &self.capped {
-            line.push_str(&format!(
-                " +{count} older renewals of me/{name} revoked (two copies of your root renewed it); if \
-                me/{name} was offline since {}: swoosh invite {name}; it picks it up the next time it \
-                reaches one of your devices.",
+            let (noun, were) = if *count == 1 {
+                ("renewal", "was")
+            } else {
+                ("renewals", "were")
+            };
+            lines.push_str(&format!(
+                "{count} older {noun} of me/{name} {were} revoked.\nTwo copies of your root renewed it.\n\
+                 If it was offline since {}, renew it:\n  swoosh invite {name}\n\
+                 It picks that up the next time it reaches one of your devices.\n",
                 Date(*since)
             ));
         }
+        // The key stays, on a row of its own: two machines share the name.
         for (name, key) in &self.clashed {
-            line.push_str(&format!(
-                " me/{name} ({}) was also added on another copy of your root; it is revoked here. To keep \
-                that machine: on it, swoosh leave --new-key, then invite the new key under another name.",
+            lines.push_str(&format!(
+                "me/{name} was also added on another copy.\n  key   {}\nIt is revoked here.\n\
+                 To keep that machine, run this on it:\n  swoosh leave --new-key\n\
+                 Then invite its new key under another name.\n",
                 crate::credential::short(key)
             ));
         }
         if let Some(renamed) = &self.renamed {
-            line.push_str(&format!(" {renamed}"));
+            lines.push_str(&format!("{renamed}\n"));
         }
-        let _ = writeln!(out, "{line}");
+        let _ = out.write_all(lines.as_bytes());
     }
 }
 
@@ -2209,12 +2232,12 @@ impl Book {
     fn bring_revocations(&mut self, update: &RosterDoc, now: u64, brought: &mut Brought) {
         for id in update.revoked() {
             if id.expires > now && self.revoke_id(id.clone()) {
-                brought.revocations += 1;
+                brought.ids += 1;
             }
         }
         for device in update.revoked_devices() {
             if self.revoke_key(device.clone()) {
-                brought.revocations += 1;
+                brought.keys += 1;
             }
         }
     }
@@ -2289,7 +2312,7 @@ impl Book {
                 .push((row.label.clone(), capped.len(), since));
             for id in capped {
                 if self.revoke_id(id) {
-                    brought.revocations += 1;
+                    brought.ids += 1;
                 }
             }
         }

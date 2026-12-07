@@ -43,7 +43,7 @@ use tightbeam::identity::AsVerifyKey as _;
 use crate::commands::key;
 use crate::commands::lock::root_locks;
 use crate::commands::status::report::COLUMN;
-use crate::screen::{Block, Cell, Paint, Screen};
+use crate::screen::{Block, Cell, Paint, Screen, Style};
 
 const DAY: u64 = 24 * 60 * 60;
 
@@ -239,7 +239,7 @@ impl InviteCmd {
             match minted? {
                 // The result names the device, so its line before the passphrase is not said here, after it.
                 Minted::Made(root) => {
-                    let plan = plan(&root.records(), &name, ask, &mut io::sink())?;
+                    let plan = plan(&root.records(), &name, ask, &mut Vec::new())?;
                     (*root, plan)
                 }
                 Minted::Finished => present(home, place, prompt, dial, err, &name, ask).await?,
@@ -413,12 +413,13 @@ impl Issued {
         }
     }
 
-    /// The line after a new invite that says how long it runs. `ended` is the date a renewed device's
-    /// standing had ended on, when it had. Within a day of `now`, a date ahead gives way to the time left: the
-    /// span already says it, so the line drops its date.
+    /// The lines after a new invite that say how long it runs: the span, then, when it was left to its
+    /// default, how to change it, then the date a renewed device's standing had ended on, when it had. Within
+    /// a day of `now`, a date ahead gives way to the time left: the span already says it, so the line drops
+    /// its date.
     fn runs(
         &self,
-        err: &mut impl Write,
+        err: &mut impl Paint,
         device: &str,
         until: u64,
         ended: Option<u64>,
@@ -426,39 +427,42 @@ impl Issued {
     ) -> io::Result<()> {
         let date = Date(until);
         let span = swoosh::grants::humanize(self.duration);
-        let had_ended = ended.map_or_else(String::new, |ended| {
-            format!("; it had ended on {}", Date(ended))
-        });
         let until_date = date
             .left(now)
             .map_or_else(|| format!(", until {date}"), |_| String::new());
+        let mut block =
+            Block::default().text(format!("{device} runs {span} from now{until_date}."));
         if self.default {
-            writeln!(
-                err,
-                "{device} runs {span} from now{until_date} (the default; --expires sets 1h to \
-                 365d){had_ended}."
-            )
-        } else {
-            writeln!(err, "{device} runs {span} from now{until_date}{had_ended}.")
+            block = block.text("Change it with --expires, from 1h to 365d.".to_owned());
         }
+        if let Some(ended) = ended {
+            block = block.text(format!("It had ended on {}.", Date(ended)));
+        }
+        Screen::default().block(block).write(err)
     }
 
     /// The lines after [`runs`](Self::runs): for an invite that carries a key, who it makes the device and
     /// that it is not renewed on its own; for a short one, that a leaked copy dies with it.
-    fn carries(&self, err: &mut impl Write, device: &str, until: u64, now: u64) -> io::Result<()> {
+    fn carries(&self, err: &mut impl Paint, device: &str, until: u64, now: u64) -> io::Result<()> {
         let date = Date(until);
         let left = date.left(now);
         match self.old_invite_until {
-            Some(old) => writeln!(
-                err,
-                "{device}'s new key is inside this invite: send it privately. If {device} starts from its \
-                 invite each time, give it this one the way it got the last (a runner: gh secret set \
-                 SWOOSH_INVITE). The old invite {}.",
-                match Date(old).left(now) {
-                    Some(left) => format!("ends in {left}"),
-                    None => format!("works until {}", Date(old)),
-                }
-            )?,
+            // The runner's command reads the invite on its stdin, so it hands over this invite; running the
+            // invite again would make another key.
+            Some(old) => Screen::default()
+                .block(
+                    Block::default()
+                        .text(format!("{device}'s new key is inside this invite."))
+                        .text("Send it privately.".to_owned())
+                        .text("If it starts from an invite each time, give it this one.".to_owned())
+                        .text("For a runner, set it as the secret:".to_owned())
+                        .command("gh secret set SWOOSH_INVITE".to_owned())
+                        .text(match Date(old).left(now) {
+                            Some(left) => format!("The old invite ends in {left}."),
+                            None => format!("The old invite works until {}.", Date(old)),
+                        }),
+                )
+                .write(err)?,
             None if self.seed.is_some() => writeln!(
                 err,
                 "anyone holding this invite becomes {device} {}: send it privately.",
@@ -480,7 +484,7 @@ impl Issued {
 }
 
 /// Present the root to `invite`, planning the act on its records before the passphrase.
-async fn present<E: Write>(
+async fn present<E: Paint>(
     home: &Home,
     place: RootPlace,
     prompt: &mut impl Prompt,
@@ -506,7 +510,7 @@ fn plan(
     records: &Records<'_>,
     name: &DeviceLabel,
     ask: Ask,
-    err: &mut impl Write,
+    err: &mut impl Paint,
 ) -> Result<Plan, RootError> {
     if let Some(new) = ask.new_device() {
         records.check_own_name(name, new)?;
@@ -526,11 +530,15 @@ fn plan(
         (Ask::Renew, Some(_)) => Plan::Renew,
         (Ask::Renew, None) => return Err(RootError::NoDeviceToRenew { name: name.clone() }),
     };
+    // Two sentences, two lines: a line that wrapped would break at a column the name moves.
     if let Plan::Add(_) | Plan::Keyed = plan {
-        let _ = writeln!(
-            err,
-            "me/{name} will be one of your own devices: it reaches everything your devices serve."
-        );
+        let _ = Screen::default()
+            .block(
+                Block::default()
+                    .text(format!("me/{name} will be one of your own devices."))
+                    .text("It reaches everything your devices serve.".to_owned()),
+            )
+            .write(err);
     }
     Ok(plan)
 }
@@ -543,7 +551,7 @@ async fn warn_lapsed(
     place: RootPlace,
     name: &DeviceLabel,
     ask: Ask,
-    err: &mut impl Write,
+    err: &mut impl Paint,
 ) -> io::Result<()> {
     let Ok(inspected) = Root::inspect(home, place).await else {
         return Ok(());
@@ -558,7 +566,7 @@ fn lapsed_warning(
     name: &DeviceLabel,
     ask: Ask,
     now: u64,
-    err: &mut impl Write,
+    err: &mut impl Paint,
 ) -> io::Result<()> {
     let lapsed = records.device(name).filter(|row| {
         row.until <= now
@@ -568,16 +576,26 @@ fn lapsed_warning(
                 Ask::NewKey => false,
             }
     });
-    if let Some(row) = lapsed {
-        writeln!(
-            err,
-            "warning: me/{name} ({}) ended on {}; renewing it lets whatever machine holds that key back in. If \
-             that is not a machine you still have, do not type the passphrase: swoosh revoke me/{name}",
-            swoosh::credential::short(&row.node),
-            Date(row.until)
-        )?;
-    }
-    Ok(())
+    let Some(row) = lapsed else {
+        return Ok(());
+    };
+    // The command sits under a detail line, so it indents two past the detail's own two.
+    Screen::default()
+        .block(
+            Block::default()
+                .head(
+                    Style::WARNING,
+                    "warning:",
+                    format!("me/{name} ended on {}", Date(row.until)),
+                )
+                .text("  Renewing it lets whatever machine holds that key back in.".to_owned())
+                .text(
+                    "  If you no longer have that machine, do not type the passphrase.".to_owned(),
+                )
+                .text("  Revoke it instead:".to_owned())
+                .command(format!("  swoosh revoke me/{name}")),
+        )
+        .write(err)
 }
 
 /// Before a root is made or finished here, refuse what its records would once it is, so the refusal
@@ -594,14 +612,14 @@ fn refuse_before_the_first_root(
     ask: Ask,
     named: &Suggested,
     prompt: &impl Prompt,
-    err: &mut impl Write,
+    err: &mut impl Paint,
 ) -> eyre::Result<()> {
     let half = match standing {
         Standing::InterruptedMint { root_key } => Some(Root::half_made(home, *root_key)?),
         _ => None,
     };
     let names_this = if let Some(half) = &half {
-        plan(&half.records(), name, ask, &mut io::sink())?;
+        plan(&half.records(), name, ask, &mut Vec::new())?;
         half.names_this(named)
     } else if let Ask::Renew = ask {
         return Err(RootError::NoDeviceToRenew { name: name.clone() }.into());

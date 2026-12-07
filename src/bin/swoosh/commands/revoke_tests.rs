@@ -240,7 +240,9 @@ async fn run_typing(
         Err(error) => Err(error),
     };
     let err = String::from_utf8(err.bytes).unwrap();
-    crate::screen::owed::hold_but_owed(&err);
+    if let Err(breach) = crate::screen::law::holds(&err) {
+        panic!("{breach}\n{err}");
+    }
     Ran {
         result,
         err,

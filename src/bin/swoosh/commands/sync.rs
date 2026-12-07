@@ -186,7 +186,7 @@ impl Row {
     }
 }
 
-/// The report, one line per outcome: a fork line for each device that holds another list, then the one
+/// The report, one sentence a line: a fork's lines for each device that holds another list, then the one
 /// line that says what moved, with the devices that did not answer in brackets; when only forks answered,
 /// the devices that did not answer on a line of their own.
 pub(crate) fn report(rows: &[(String, Row)]) -> String {
@@ -200,11 +200,18 @@ pub(crate) fn report(rows: &[(String, Row)]) -> String {
         return "no device answered; your devices get it at their next sync.\n".to_owned();
     }
     let mut out = String::new();
-    for name in names(Row::Fork) {
-        out.push_str(&format!(
-            "{name} holds a different list of your devices. Kept every revoked key from both; your next \
-             swoosh invite or swoosh revoke settles it.\n"
-        ));
+    // One block for every fork, a name a line, so it fits 80 at any name length and any count.
+    let forks = names(Row::Fork);
+    if !forks.is_empty() {
+        out.push_str(if forks.len() == 1 {
+            "This device holds a different list of your devices:\n"
+        } else {
+            "These devices hold a different list of your devices:\n"
+        });
+        for name in forks {
+            out.push_str(&format!("  {name}\n"));
+        }
+        out.push_str("Kept every revoked key from both.\nYour next invite or revoke settles it.\n");
     }
     let missed = names(Row::NoAnswer).join(", ");
     let (took, gave, same) = (names(Row::Took), names(Row::Gave), names(Row::InSync));
