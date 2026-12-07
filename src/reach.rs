@@ -155,7 +155,8 @@ async fn listed(
         }
         Ok(_) => Diagnosis::NotListed,
         Err(error) => {
-            tracing::debug!(%error, "the follow-up's list did not read");
+            // The cause can be the peer's own text (a stream's close reason), so it is escaped here.
+            tracing::debug!(error = %Escaped(&error.to_string()), "the follow-up's list did not read");
             Diagnosis::Unknown
         }
     }

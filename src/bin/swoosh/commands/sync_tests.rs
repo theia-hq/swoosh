@@ -22,6 +22,7 @@ fn sync_reads_each_reply_as_its_row() {
             Row::Fork,
         ),
         (Reply::Answered(Answer::Refused), Row::NoAnswer),
+        (Reply::Foreign, Row::Foreign),
         (Reply::NotAdmitted, Row::NoAnswer),
         (Reply::Silent, Row::NoAnswer),
     ];
@@ -64,6 +65,15 @@ fn sync_prints_its_lines() {
     assert_eq!(
         report(&rows(&[("me/nas", Row::NoAnswer)])),
         "no device answered; your devices get it at their next sync.\n"
+    );
+    // A device that sent a foreign list answered: its own line, never `did not answer`.
+    assert_eq!(
+        report(&rows(&[
+            ("me/nas", Row::Foreign),
+            ("me/phone", Row::NoAnswer)
+        ])),
+        "This device sent a list of your devices signed by a key that is not your root:\n  me/nas\n\
+         me/phone did not answer.\n"
     );
     assert_eq!(
         report(&rows(&[])),

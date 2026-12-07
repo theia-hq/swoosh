@@ -168,6 +168,8 @@ pub(crate) enum Row {
     Gave,
     /// It holds another list at the same number: two copies of your root both signed one.
     Fork,
+    /// It sent a list of your devices signed by a key that is not your root, and nothing was taken.
+    Foreign,
     /// It refused, or did not answer in time.
     NoAnswer,
 }
@@ -181,14 +183,16 @@ impl Row {
             Reply::Answered(Answer::Took) => Self::Took,
             Reply::Answered(Answer::Gave) => Self::Gave,
             Reply::Answered(Answer::Forked | Answer::ForkRecorded { .. }) => Self::Fork,
+            Reply::Foreign => Self::Foreign,
             Reply::Answered(Answer::Refused) | Reply::NotAdmitted | Reply::Silent => Self::NoAnswer,
         }
     }
 }
 
-/// The report, one sentence a line: a fork's lines for each device that holds another list, then the one
-/// line that says what moved, with the devices that did not answer in brackets; when only forks answered,
-/// the devices that did not answer on a line of their own.
+/// The report, one sentence a line: a fork's lines for each device that holds another list, a line for
+/// each device that sent a list another key signed, then the one line that says what moved, with the
+/// devices that did not answer in brackets; when only forks or foreign lists answered, the devices that
+/// did not answer on a line of their own.
 pub(crate) fn report(rows: &[(String, Row)]) -> String {
     let names = |row: Row| -> Vec<&str> {
         rows.iter()
@@ -213,6 +217,20 @@ pub(crate) fn report(rows: &[(String, Row)]) -> String {
         }
         out.push_str("Kept every revoked key from both.\nYour next invite or revoke settles it.\n");
     }
+    // A foreign list is never `did not answer`: the device answered, with a list this machine refused.
+    // The name is this home's own for the device, never one the refused list claims.
+    // One block, a name a line, as the fork block is, so it fits 80 at any name length.
+    let foreign = names(Row::Foreign);
+    if !foreign.is_empty() {
+        out.push_str(if foreign.len() == 1 {
+            "This device sent a list of your devices signed by a key that is not your root:\n"
+        } else {
+            "These devices sent a list of your devices signed by a key that is not your root:\n"
+        });
+        for name in foreign {
+            out.push_str(&format!("  {name}\n"));
+        }
+    }
     let missed = names(Row::NoAnswer).join(", ");
     let (took, gave, same) = (names(Row::Took), names(Row::Gave), names(Row::InSync));
     let line = if !took.is_empty() {
@@ -233,7 +251,7 @@ pub(crate) fn report(rows: &[(String, Row)]) -> String {
     } else if !same.is_empty() {
         format!("in sync with {}", same.join(", "))
     } else {
-        // Only forks answered: the devices that did not answer get their own line.
+        // Only forks or foreign lists answered: the devices that did not answer get their own line.
         if !missed.is_empty() {
             out.push_str(&format!("{missed} did not answer.\n"));
         }
