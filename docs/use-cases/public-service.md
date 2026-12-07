@@ -1,14 +1,15 @@
 # Public service
 
 You want to offer a service to anyone, no credential: a public ping target, a speed-test endpoint, a
-fetch relay. By default swoosh refuses strangers, so opening a service to the world is a deliberate,
+proxy to one site. By default swoosh refuses strangers, so opening a service to the world is a deliberate,
 named opt-out.
 
 ## Open named services
 
-Name the services you want public. Everything else stays [gated](../keys.md#the-gate):
+Name the services you want public. Everything else stays closed to strangers ([who gets
+in](../keys.md#who-gets-in)):
 
-<!-- live-run: the key and the network address differ per run -->
+<!-- pending live-run: R1 -->
 ```console
 $ swoosh serve --public ping,speed
 swoosh is serving
@@ -16,7 +17,7 @@ swoosh is serving
   key            ed01mxogc4cbhidxd6judy4y3s6pxa3xhejfuyity4rpl2ofamrsxata
 
 reach
-  internet       on
+  relays         on
   this network   172.20.10.3:53788
 
 serving
@@ -26,9 +27,11 @@ serving
 ```
 
 Sample output. At a terminal the banner ends with `Press ctrl-c to stop.` Anyone with the key reaches the
-two public services and nothing else. There is no link to hand out and nothing to present:
+two public services and nothing else. There is no link to hand out and nothing to present. Every caller gets
+the limits in [The limit](#the-limit), your own devices too. A direct connection also shows the caller this
+machine's address:
 
-<!-- live-run: round-trip times differ per run; this run was on one network, so the path is direct -->
+<!-- pending live-run: R2 -->
 ```console
 $ swoosh ping ed01mxogc4cbhidxd6judy4y3s6pxa3xhejfuyity4rpl2ofamrsxata -c 4
 ed01mxogc4cb…, direct
@@ -41,25 +44,33 @@ ed01mxogc4cb…, direct
 4 of 4 answered   min 0.3 ms   avg 0.8 ms   max 1.1 ms
 ```
 
-Over the internet the first line can read `relayed through <relay>` until a direct path forms; see
-[transports](../transports.md#iroh).
+Over the internet the first line can read `relayed through <relay>` until a direct path forms.
 
 ## The rules on `--public`
 
-- **You must name the services.** There is no `all` or `*`.
-- **Not every service opens.** A keyless shell ([`sshd:`](../reference/services.md#sshd)) has no
-  public form. `control.serve` never opens: only your own devices can stop the machine or list what it serves.
-- **Public streams share a node-wide pool of four.** Four connected public streams fill it, on any mix
-  of public services; each holds its slot until its stream ends, even if idle. A fifth public dial is
-  refused until a slot frees, and gated services are outside the pool.
+- **You must name the services.** There is no wildcard.
+- **Not every service opens.** The shell (`sshd:`) and file receiving (`recv:`) have no public form.
+  `control.serve` answers only your own devices.
+- **A forward opens.** `--public web` for a `tcp:` or `unix:` forward hands that port or socket to
+  anyone with your key, with no login from swoosh. Name only a port you would put on the internet.
+- **A raw stream needs `--public-unsafe`.** It serves a file's, pipe's or stdin's bytes (`file:`, `fifo:`,
+  `stdin:`) to whoever connects.
+- **It lasts for the run.** `--public` applies to this `serve` only. `swoosh service off <name>` stops a
+  service for everyone, live.
 
 ## The limit
 
-An open `ping` or `speed` is metered: one run per caller per second, and a stream caps at 60 s/1 GiB
-(ping) or 64 MiB/15 s (speed). Keep diagnostics gated if you need the full link.
+Four public streams run at once on a machine, across all open services. One stranger can hold all four,
+and your own devices are then refused `ping` and `speed` until one ends. A forward or raw stream holds its
+place until it ends, even idle, and a fifth is refused until a place frees.
+
+An open `ping` allows one run per caller per second, and a stream ends at 60 s or 1 GiB. An open `speed`
+stream ends at 64 MiB per direction or 15 s, and one transfer runs at a time. These apply to your own
+devices too while `ping` and `speed` are in `--public`. To give your own devices the uncapped ones, serve
+them without `--public`.
 
 ## Next
 
-- [Keys](../keys.md#the-gate) why the default is refuse, and what the gate checks.
-- [Family media center](family-media-center.md) admit a known group instead of everyone.
-- [Commands](../reference/commands.md#serve) serve, and every service form.
+- [Keys](../keys.md#who-gets-in) what `serve` admits by default.
+- [Family media center](family-media-center.md) share a service with named people instead of everyone.
+- [`serve`](../reference/commands/serve.md) every flag, and [services](../reference/services.md) every service form.
