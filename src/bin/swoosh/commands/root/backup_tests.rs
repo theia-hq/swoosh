@@ -238,7 +238,7 @@ fn replaced(dir: &Path) -> String {
     format!(
         "warning: the copy was locked differently or damaged, so it was replaced\n  copy   {}\n  It now opens \
          with your root's passphrase on this machine.\n  If you gave the copy its own passphrase, set it \
-         again:\n    swoosh root lock {}\n",
+         again:\n    swoosh root lock passphrase {}\n",
         path_cell(dir),
         dir.display()
     )
@@ -397,7 +397,7 @@ fn root_backup_puts_each_command_alone() {
             format!(
                 "{copied}warning: the copy was locked differently or damaged, so it was replaced\n  copy   \
                  {dir}\n  It now opens with your root's passphrase on this machine.\n  If you gave the copy its \
-                 own passphrase, set it again:\n    swoosh root lock {typed}\n"
+                 own passphrase, set it again:\n    swoosh root lock passphrase {typed}\n"
             )
         );
         crate::screen::law::holds(&said).unwrap_or_else(|breach| panic!("{breach}\n{said}"));

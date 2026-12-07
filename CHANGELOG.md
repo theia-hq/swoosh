@@ -33,6 +33,11 @@ All notable changes to swoosh, newest first.
   15 minutes at most, and cannot be copied.
 
 ### Changed
+- **`swoosh root lock` and `swoosh root lock <dir>` show your root's locks instead of changing the passphrase.**
+  `swoosh root lock passphrase` changes it. The read asks for nothing and writes nothing. For a copy it shows
+  what the file says and does not open it.
+- **Where a key opens by Touch ID or a passphrase, the line before the Touch ID dialog says Cancel types the
+  passphrase instead.**
 - **When `swoosh invite` makes your root, it says so before it asks for the passphrase,** then shows the root's
   key, your devices and the one step to back it up.
 - **`swoosh invite <name> <key>` refuses this machine's own name.** `--new-key` takes the same check, and so

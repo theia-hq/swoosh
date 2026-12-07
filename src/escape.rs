@@ -293,10 +293,21 @@ pub(crate) fn shell_operand(path: &Path) -> Option<String> {
     Some(format!("'{}'", text.replace('\'', r"'\''")))
 }
 
-/// `path` as a command swoosh prints names it: [`shell_operand`]'s form, so it runs as pasted, else, for a
-/// path no command can name as printed, its [`EscapedPath`] form, which a person reads but retypes.
+/// A directory as a command swoosh prints names it: [`shell_operand`]'s form, so it runs as pasted, else, for
+/// a path no command can name as printed, the placeholder `<dir>`. The row beside the command shows the path
+/// escaped; its escaped form is never printed into a command, where a `;` or `|` in it would run on paste.
 pub fn command_path(path: &Path) -> String {
-    shell_operand(path).unwrap_or_else(|| EscapedPath(path).to_string())
+    command_operand(path, "<dir>")
+}
+
+/// A file as a command swoosh prints names it: as [`command_path`], with the placeholder `<path>`.
+pub fn command_file(path: &Path) -> String {
+    command_operand(path, "<path>")
+}
+
+/// [`shell_operand`]'s form of `path`, else `placeholder`.
+fn command_operand(path: &Path, placeholder: &str) -> String {
+    shell_operand(path).unwrap_or_else(|| placeholder.to_owned())
 }
 
 /// An error and its full cause chain as one `outer: inner` string, the form a remote error takes before

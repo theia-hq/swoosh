@@ -733,9 +733,16 @@ impl<'a> Lines<'a> {
     }
 
     /// Said before the dialog for `act`, which may come up on another screen: what to do, and the change the
-    /// dialog names.
+    /// dialog names. A use of a file that holds a passphrase says too that a cancel falls to typing it, which
+    /// [`open`] does; a change ends at a cancel, and Touch ID alone has nothing to fall to, so neither says it.
     pub fn waiting(&self, act: Act) -> String {
         let what = match act {
+            Act::Use if self.passphrase => {
+                return format!(
+                    "Touch the sensor to use {}…\nCancel the dialog to type the passphrase instead.",
+                    self.key()
+                );
+            }
             Act::Use => return format!("Touch the sensor to use {}…", self.key()),
             Act::Make => "make this machine's key",
             Act::Add => "add Touch ID",

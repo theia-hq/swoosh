@@ -256,6 +256,16 @@ fn read(locks: Option<Locks>, root: Root, enclave: Enclave) -> Screen<'static> {
             steps("To change the passphrase:", &[ADD_PASSPHRASE]),
         ),
     };
+    Screen::default()
+        .block(title)
+        .block(rows(locks, enclave))
+        .block(steps)
+}
+
+/// The read's `locks` rows for a key whose locks are `locks`: a row per method, its state, and what it is or
+/// how it reads here. `root lock`'s read shows a root's locks in the same rows. A build with no enclave shows
+/// no Touch ID row where the key has none, since it cannot add one.
+pub(crate) fn rows(locks: Locks, enclave: Enclave) -> Block<'static> {
     let touch_id = match locks {
         Locks::None | Locks::Passphrase => match enclave {
             Enclave::Here => Some([
@@ -285,15 +295,14 @@ fn read(locks: Option<Locks>, root: Root, enclave: Enclave) -> Screen<'static> {
         Locks::Passphrase | Locks::Both(_) => "on",
         Locks::None | Locks::TouchId(_) => "off",
     };
-    let rows = touch_id
+    touch_id
         .into_iter()
         .fold(Block::titled("locks").columns(COLUMNS), Block::row)
         .row([
             Cell::Word(name(Method::Passphrase)),
             Cell::Word(passphrase),
             Cell::Word(PASSPHRASE_GLOSS),
-        ]);
-    Screen::default().block(title).block(rows).block(steps)
+        ])
 }
 
 /// Where the `locks` rows' state and gloss columns start, so `on` and `off` keep one place.
@@ -331,11 +340,11 @@ const REMOVE_TOUCH_ID: &str = "swoosh lock touch-id --remove";
 const REMOVE_PASSPHRASE: &str = "swoosh lock passphrase --remove";
 
 /// A step block: `lead`, then each command alone on its line.
-fn steps(lead: &'static str, commands: &[&'static str]) -> Block<'static> {
+pub(crate) fn steps(lead: &'static str, commands: &[impl AsRef<str>]) -> Block<'static> {
     commands
         .iter()
         .fold(Block::default().text(lead.to_owned()), |block, command| {
-            block.command((*command).to_owned())
+            block.command(command.as_ref().to_owned())
         })
 }
 
@@ -432,8 +441,9 @@ fn unconfirmable<'a>(block: Block<'a>, path: &'a str, read: Option<&'a str>) -> 
     }
 }
 
-/// Where the value column of a key file's rows starts: three spaces after `file` and `read`.
-const ROW_COLUMN: usize = 9;
+/// Where the value column of a key file's rows starts: three spaces after `file` and `read`, and after a
+/// root read's `copy`.
+pub(crate) const ROW_COLUMN: usize = 9;
 
 /// Where the value column of a made key's failure row starts: three spaces after `failure`.
 const FAILURE_COLUMN: usize = 12;
