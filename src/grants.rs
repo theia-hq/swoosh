@@ -15,14 +15,13 @@
 //! Every writer holds `home.lock`. An [`append`](Grants::append) is one `O_APPEND` line and a `sync_data`,
 //! so a link is on disk before it is printed, and the directory is synced when the file is first made; a
 //! rewrite (the prune an append runs once enough rows have expired) goes through the home's one write
-//! routine. Beside it, `links.used` holds the one-use links spent; `serve` alone appends it, with no
-//! `home.lock` ([`IssuedLedger`]).
+//! routine.
 
 use core::fmt;
 use core::num::ParseIntError;
 use core::str::FromStr;
 use core::time::Duration;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io::Write as _;
 use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
@@ -254,17 +253,8 @@ fn prune_expired_at(
 /// (checked on the handle each read comes from), admits no self-anchored link until it can be read again,
 /// and each change between readable and unreadable is logged with the path. A missing file is readable and
 /// holds no links. One malformed line fails only that row.
-///
-/// A one-use link is spent on its first admission, and the spend is on disk before that admission is
-/// granted: its root id is appended to `<home>/links.used` and synced, and a write that fails refuses the
-/// link. `serve` is that file's only writer, and `serve.lock` makes it one per home, so the append takes
-/// no `home.lock`. The file is read once, when the gate is built, so a restarted `serve` keeps every link
-/// it spent. It is never `revoked`: the live cut reads that file, and would end the session the one use
-/// opened.
 pub struct IssuedLedger {
     path: PathBuf,
-    /// `<home>/links.used`, the one-use links spent.
-    used_path: PathBuf,
     /// What this run bound under each name, which a link must have been made for.
     bound: BoundTargets,
     state: Mutex<LedgerState>,
@@ -276,18 +266,14 @@ struct Issued {
     service: Service,
     /// What its name served when it was made.
     serves: Option<ServedTarget>,
-    /// Whether it admits once ([`GrantKind::Once`]).
-    once: bool,
+    /// Whether anyone holding it may present it ([`GrantKind::Bearer`]).
+    bearer: bool,
 }
 
 /// What an [`IssuedLedger`] read last.
 struct LedgerState {
     /// The rows the last successful read found, by root id; empty while the file is unreadable.
     rows: HashMap<RevocationId, Issued>,
-    /// The one-use links spent: those `links.used` held when the gate was built, and those this run
-    /// admitted since. Kept across re-reads, since a link stays used whatever the ledger does, and trimmed
-    /// to the one-use rows a read finds, so it never outgrows the ledger.
-    used: HashSet<RevocationId>,
     /// The stamp of the file the rows came from, `None` before a read or after a failed one.
     stamp: Option<FileStamp>,
     /// When the file was last statted, to debounce the next stat.
@@ -297,59 +283,21 @@ struct LedgerState {
 }
 
 impl IssuedLedger {
-    /// The ledger at `<home>/links`, checked against `bound`, with the one-use links `<home>/links.used`
-    /// holds already spent. The ledger is read once now so `serve` logs an unreadable one at start.
-    ///
-    /// # Errors
-    ///
-    /// `links.used` is there and could not be read: which one-use links were spent is unknown, so none
-    /// may be admitted.
-    // `core::io::ErrorKind` is still unstable, so the NotFound check reads from `std`.
-    #[allow(clippy::std_instead_of_core)]
-    pub fn open(home: &crate::home::Home, bound: BoundTargets) -> std::io::Result<Self> {
-        let used_path = home.links_used();
-        let used = match crate::home::read_trust_file(&used_path) {
-            Ok(text) => Self::spent(&used_path, &text),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => HashSet::new(),
-            Err(error) => return Err(error),
-        };
+    /// The ledger at `<home>/links`, checked against `bound`. It is read once now so `serve` logs an
+    /// unreadable one at start.
+    pub fn open(home: &crate::home::Home, bound: BoundTargets) -> Self {
         let ledger = Self {
             path: home.links(),
-            used_path,
             bound,
             state: Mutex::new(LedgerState {
                 rows: HashMap::new(),
-                used,
                 stamp: None,
                 last_stat: None,
                 readable: None,
             }),
         };
         ledger.refresh(&mut ledger.state.lock().unwrap_or_else(PoisonError::into_inner));
-        Ok(ledger)
-    }
-
-    /// The root ids in `text`, the body of `links.used`, one hex id per line, skipping and naming each line
-    /// that is not one.
-    fn spent(path: &Path, text: &str) -> HashSet<RevocationId> {
-        let mut used = HashSet::new();
-        for (index, line) in text.lines().enumerate() {
-            let line = line.trim();
-            if line.is_empty() {
-                continue;
-            }
-            match RevocationId::from_hex(line) {
-                Ok(id) => {
-                    used.insert(id);
-                }
-                Err(_) => tracing::warn!(
-                    path = %EscapedPath(path),
-                    line = index + 1,
-                    "skipping a line that is not a link id"
-                ),
-            }
-        }
-        used
+        ledger
     }
 
     /// Re-read the file when its stamp changed, at most once per [`STAT_DEBOUNCE`].
@@ -382,10 +330,6 @@ impl IssuedLedger {
             }
             Ok(Some((text, stamp))) => {
                 state.rows = self.parse(&text);
-                let rows = &state.rows;
-                state
-                    .used
-                    .retain(|id| rows.get(id).is_some_and(|row| row.once));
                 state.stamp = stamp;
                 true
             }
@@ -426,7 +370,7 @@ impl IssuedLedger {
                         Issued {
                             service: record.target,
                             serves: record.serves,
-                            once: record.kind == GrantKind::Once,
+                            bearer: record.kind == GrantKind::Bearer,
                         },
                     );
                 }
@@ -444,35 +388,21 @@ impl IssuedLedger {
 
 impl IssuedIds for IssuedLedger {
     /// Whether this machine recorded issuing the link `id` roots, for the target its service's name is
-    /// bound to in this run, and, for a one-use link, whether this is its first admission. nauthy asks
-    /// this last, once every other check on the link has passed, so the first `true` for a one-use id is
-    /// its one admission: the id is written to `links.used` and synced first, and every later ask is
-    /// `false`, the refusal any unrecorded link gets. A write that fails is `false` too. The unit is the
-    /// admission, so each stream that presents the link spends it, not each session.
+    /// bound to in this run.
+    ///
+    /// A bearer link is refused when the target it was made for must never face an open gate, or it
+    /// records none. Minting refuses such a link too, but the binary that mints is not always the one that
+    /// serves.
     fn is_issued(&self, id: &RevocationId) -> bool {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         self.refresh(&mut state);
         let Some(row) = state.rows.get(id) else {
             return false;
         };
-        if !self.bound.admits(row.service.as_str(), row.serves.as_ref()) {
+        if row.bearer && row.serves.as_ref().is_none_or(ServedTarget::never_public) {
             return false;
         }
-        if !row.once {
-            return true;
-        }
-        if state.used.contains(id) {
-            return false;
-        }
-        if let Err(error) = append_line(&self.used_path, &format!("{}\n", id.to_hex())) {
-            tracing::error!(
-                path = %EscapedPath(&self.used_path),
-                %error,
-                "a one-use link was refused: its use could not be recorded"
-            );
-            return false;
-        }
-        state.used.insert(id.clone())
+        self.bound.admits(row.service.as_str(), row.serves.as_ref())
     }
 }
 
@@ -486,7 +416,7 @@ pub struct GrantRecord {
     /// What that service's name served when the grant was made, `None` when it served nothing. `serve`
     /// reads it, so a name later bound to a shell never inherits a link made for something else.
     pub serves: Option<ServedTarget>,
-    /// How the grant is bound: device, fleet, bearer, or once.
+    /// How the grant is bound: device, fleet, or bearer.
     pub kind: GrantKind,
     /// Whether the holder may narrow and re-share it: a bound grant is always [`Sealed`](Delegation::Sealed);
     /// a bearer slip is [`Delegable`](Delegation::Delegable) only when issued so.
@@ -509,7 +439,6 @@ impl GrantRecord {
         match (self.kind, self.delegation) {
             (GrantKind::Device, _) => "device-bound",
             (GrantKind::Fleet, _) => "fleet-bound",
-            (GrantKind::Once, _) => "one-use",
             (GrantKind::Bearer, Delegation::Delegable) => "delegable",
             (GrantKind::Bearer, Delegation::Sealed) => "non-delegable",
         }
@@ -550,16 +479,12 @@ impl GrantRecord {
     }
 
     /// Parse one line back into a record; a wrong field count, an unknown kind or delegation, a bad service,
-    /// served target, expiry, or id is a typed error, never a silent default. A one-use link that reads as
-    /// delegable is malformed: one use cannot be passed on.
+    /// served target, expiry, or id is a typed error, never a silent default.
     fn from_line(line: &str) -> Result<Self, LedgerError> {
         let mut fields = line.split(FIELD);
         let mut next = || fields.next().ok_or(LedgerError::Malformed);
         let kind = next()?.parse::<GrantKind>()?;
         let delegation = next()?.parse::<Delegation>()?;
-        if kind == GrantKind::Once && delegation == Delegation::Delegable {
-            return Err(LedgerError::Malformed);
-        }
         let target = next()?.parse::<Service>().map_err(LedgerError::Service)?;
         let serves = match next()? {
             SERVED_NOTHING => None,
@@ -731,9 +656,6 @@ pub enum GrantKind {
     Fleet,
     /// An unbound bearer slip: delegable, short-lived, presentable by anyone holding it.
     Bearer,
-    /// An unbound slip that admits once: sealed, so it cannot be passed on, and refused by the serving
-    /// node after its first admission.
-    Once,
 }
 
 impl GrantKind {
@@ -743,7 +665,6 @@ impl GrantKind {
             Self::Device => "device",
             Self::Fleet => "fleet",
             Self::Bearer => "bearer",
-            Self::Once => "once",
         }
     }
 }
@@ -756,7 +677,6 @@ impl FromStr for GrantKind {
             "device" => Ok(Self::Device),
             "fleet" => Ok(Self::Fleet),
             "bearer" => Ok(Self::Bearer),
-            "once" => Ok(Self::Once),
             other => Err(LedgerError::Kind(other.to_owned())),
         }
     }
@@ -838,7 +758,7 @@ pub enum LedgerError {
     /// A line has invalid fields or an expiry date that cannot be represented.
     #[error("grants ledger has a malformed line")]
     Malformed,
-    /// A line named a grant kind that is not `device`, `fleet`, `bearer`, or `once`.
+    /// A line named a grant kind that is not `device`, `fleet`, or `bearer`.
     #[error("grants ledger has an unknown grant kind {0:?}")]
     Kind(String),
     /// A line named a delegation that is not `delegable` or `sealed`.
