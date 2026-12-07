@@ -6,6 +6,7 @@ rest is planned and lands as it is built.
 <!-- CANDIDATE (founder): swoosh reaches a machine by its key. A ticked item works today; an unticked one is not built. | WHY: "a gated byte-stream to a key" says how the commands are built, not what they do, and "gated" is a retired word (src/bin/swoosh/screen/law.rs:207); "lands as it is built" reads as a schedule the list does not hold -->
 
 > Experimental. The CLI, wire protocol, and identity format will change; not ready for production use.
+<!-- CANDIDATE (founder): > Pre-release. The commands, wire protocol and key formats will change, and a new build does not read an old home: start fresh. Not ready for production use. | WHY: the current line is true; "identity" is a retired word (src/bin/swoosh/screen/law.rs:205) and the start-fresh rule (CHANGELOG.md:5) is missing; same words as the README line -->
 
 ## Shipped
 

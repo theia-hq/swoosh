@@ -100,8 +100,8 @@ the demo needs a second one.
 
 ## Part 2: reach it by its key
 
-Start `serve` on the server. The laptop finds it by its key through n0's public discovery service, so it
-needs no address:
+Start `serve` on the server. The laptop finds it by its key, through n0's public discovery service or, on the
+same network, by mDNS, so it needs no address:
 
 <!-- pending live-run: R1 -->
 ```console

@@ -2,8 +2,9 @@
 
 swoosh reaches every machine over iroh. It finds peers across the internet, punching through NATs. You
 give it a key; it does the rest. There is no transport to choose, and no addresses to pass.
-<!-- CANDIDATE (founder): swoosh reaches a machine by its key. By default it finds the machine through discovery and relay servers that n0 runs; you can run your own, or turn them off with `--local`. | WHY: "no addresses to pass" and "it does the rest" are untrue under `--local`, which needs mDNS or a `--peer` address (src/transport.rs:3-6, src/reach.rs:274-277), and the default depends on n0's servers (src/transport.rs:8-10); "iroh" is a retired word (src/bin/swoosh/screen/law.rs:210) -->
+<!-- CANDIDATE (founder): swoosh reaches a machine by its key. By default it finds the machine through discovery and relay servers that n0 runs; you can run your own, or turn them off with `--local`. | WHY: the current lines 3-4 are untrue as written: "no addresses to pass" and "it does the rest" fail under `--local`, which needs mDNS or a `--peer` address (src/transport.rs:3-6, src/reach.rs:274-277), and the default depends on n0's servers (src/transport.rs:8-10); "iroh" is a retired word (src/bin/swoosh/screen/law.rs:210) -->
 <!-- CANDIDATE (founder): swoosh reaches a machine by its key, with no address to pass. A default `swoosh serve` relies on public servers run by n0 to be found; [what the defaults depend on](#defaults) names them and says how to avoid them. | WHY: same facts as above, said with a link so the lead stays short -->
+<!-- CANDIDATE (founder): swoosh reaches a machine by its key, with no address to pass. A default `swoosh serve` relies on public servers that someone else runs to be found; [what the defaults depend on](#defaults) says whose they are and how to avoid them. | WHY: the same, without naming the operator on the lead -->
 
 ## <a id="iroh"></a>iroh
 <!-- CANDIDATE (founder): ## <a id="iroh"></a>How a machine is found | WHY: "iroh" is a retired word (src/bin/swoosh/screen/law.rs:210); keeps the `#iroh` anchor that demo.md links to -->
@@ -11,8 +12,9 @@ give it a key; it does the rest. There is no transport to choose, and no address
 Finding a peer and the relay fallback are iroh's: a serving node publishes where it can be reached to
 n0's public discovery service, and when a direct path fails, n0's public relays forward encrypted bytes
 they cannot read.
-<!-- CANDIDATE (founder): By default a serving machine publishes a signed record under its key to n0's public discovery service. When no direct path forms, n0's public relays carry its connections. A relay sees who connects to whom and cannot read what is sent. | WHY: the current line is true but leaves out what a relay sees, which keys.md:13 and serve.md:124 already say; "iroh's", "peer" and "node" are retired words (src/bin/swoosh/screen/law.rs:205-210) -->
-<!-- CANDIDATE (founder): A default `swoosh serve` depends on two public services run by n0: a discovery service that holds the record telling others how to reach it, and relays that carry a connection when no direct path forms. | WHY: names both dependencies in one sentence, the shape item 29 asks for -->
+<!-- CANDIDATE (founder): A serving machine publishes a signed record under its key to n0's public discovery service. The record names the relay it uses and holds no IP address. Relays that n0 runs carry a connection when no direct path forms, and can carry its start before a direct one takes over. A relay sees both machines' keys and IP addresses, and the size and timing of what it carries. It cannot read or change what is sent, and it can stop the connection. | WHY: the current line says "publishes where it can be reached", which reads as an address; the record holds a relay's address, a key, a time and a signature, never an IP address (src/serve/reachable.rs, bifrost-iroh reach.rs:95-117); it also leaves out what a relay sees (keys.md:13 and serve.md:124 say less); "iroh's", "peer" and "node" are retired words (src/bin/swoosh/screen/law.rs:205-210) -->
+<!-- CANDIDATE (founder): A default `swoosh serve` depends on two public services run by n0: a discovery service that holds the record naming the relay to reach it through, and relays that carry a connection when no direct path forms. Both see your IP address. | WHY: names both dependencies in one sentence, and says the operator sees an IP address, which a reader would otherwise assume it does not (see #defaults) -->
+<!-- CANDIDATE (founder): A default `swoosh serve` depends on two public services that someone else runs, not you: a discovery service that holds the record naming the relay to reach it through, and relays that carry a connection when no direct path forms. Both see your IP address. [What the defaults depend on](#defaults) says whose they are. | WHY: the same, without naming the operator on this line -->
 
 A relayed path is not a settled one. A session can start relayed and upgrade to direct the moment a hole
 punch lands, so the same machine can read `relayed through <relay>` on one run of
@@ -30,37 +32,51 @@ the banner's `relays` row reads `on`. The row shows the setting, not a connectio
 reachable.
 
 - **Relays.** n0's public relays, at names under `relay.n0.iroh.link`. A relay carries a connection between
-  two machines that cannot reach each other directly. It sees who connects to whom. What it carries is
-  encrypted between the two machines.
+  two machines that cannot reach each other directly, and the start of one that then goes direct. It sees both
+  machines' keys and IP addresses, and the size and timing of what it carries. A serving machine stays
+  connected to its relay, so the relay sees it online even when no one connects. It cannot read or change what
+  is sent: the content is encrypted between the two machines, and the connecting machine checks that the other
+  end holds the key it named. It can stop a connection.
 - **Lookup.** n0's public discovery service, at `https://dns.iroh.link/pkarr`. A machine that wants to reach
-  a key asks it for that key's record, so the service sees which keys are asked for.
+  a key asks it for that key's record. The service sees which key is asked for and the IP address of whoever
+  asks, and the IP address of every machine that publishes, and when. It cannot forge a record, because the
+  asker checks its signature against the key. It can withhold a record, so a connection fails, or return an
+  old one.
 - **The published key record.** A record signed with a serving machine's key and stored at the discovery
-  service under that key. Anyone with the key can read it. By default it names the machine's home relay and
-  holds no IP address. Only `serve` publishes it; a command that only connects does not.
-- **Router port mapping.** swoosh asks the router on the machine's network, by UPnP, NAT-PMP or PCP, to open
-  a port. The request goes to the router, and whether it answers depends on the router.
+  service under that key. It holds the key, the address of the relay the machine uses, a time and the
+  signature. It holds no IP address. Anyone who has the key can read it, and so see which relay the machine
+  uses. Only `serve` publishes it; a command that only connects does not. No setting changes what it holds.
+- **Router port mapping.** swoosh asks the router on the machine's network, by UPnP, NAT-PMP or PCP, to
+  forward a port from the internet to swoosh on this machine, for 2 hours at a time. Any swoosh command that
+  starts with relays on asks, `ping` included. Whether the router answers depends on the router. A clean stop
+  gives the port back; a crash leaves it open until the 2 hours end.
 
-On its own network a serving machine also tries to announce itself by mDNS, with relays on or off. Nobody
-else runs that.
+On its own network a serving machine also announces itself by mDNS, with relays on or off, so everyone on
+that network can see that a swoosh machine is serving at that address. Nothing turns this off, `--local`
+included.
+
+With these defaults, n0 sees your IP address and when your machine is online, whether you serve or only
+connect.
 
 If the relays or the discovery service are down or blocked, a connection by key can fail while both
 machines are up. An address given with `--peer` does not depend on the lookup.
 
 What you can do about each:
 
-- `--local` turns off all four ([`--local`](#local)).
+- `--local` turns off all four ([`--local`](#local)). The mDNS announcement stays.
 - `--relay <url>` names your own relay, and `--resolver <url>` your own lookup and record server
   ([run them yourself](#self-run)).
 - `--peer <key>=<address>` gives an address by hand ([`--peer`](#peer)).
 
-There is no flag that turns off the router port mapping alone.
+No flag turns off the router port mapping alone, or the mDNS announcement.
 
 ## <a id="self-run"></a>Run the relay and the resolver yourself
 
 The steps in this section come from reading the code. They have not been run end to end yet.
 
-Both are programs from the iroh project. Run them on a server with a certificate the public trusts: swoosh
-accepts `https` URLs only.
+Run them on a server with a certificate from a public authority: swoosh accepts `https` URLs only, and only
+the authorities built into swoosh count, so a certificate from a private authority your system trusts is
+refused.
 
 - `iroh-relay` forwards encrypted bytes between machines that cannot reach each other directly.
 - `iroh-dns-server` stores and serves the signed records a serving machine publishes and a connecting
@@ -81,25 +97,32 @@ On another machine, name the same resolver:
 $ swoosh ping <key> --resolver https://dns.example/pkarr
 ```
 
-If the machines cannot reach each other directly, the first line of `ping` reads `relayed through
-relay.example`, with the name in your relay's URL, until a direct path forms.
+If the machines cannot reach each other directly, the first line of `ping` ends `relayed through
+relay.example`, with the name in the URL of the relay the pinged machine uses, until a direct path forms.
 
 `serve` saves each URL it was given in the home's `serve.toml`, so a later `serve` and the commands under
 that home use the same servers with no flags to repeat. While `serve` runs, other commands under that home
 refuse `--local`, `--relay` and `--resolver`; set them on `serve` instead. When `serve` is not running, a
 flag on a command overrides the saved one for that run.
 
-**Machines that must find each other share one resolver; each machine has its own relay.** Two machines
-find each other only if both resolve through the same resolver, so every machine that needs to be found
-names the same one. A relay travels in the record a machine publishes, and you reach a machine through the
-relay its record names, so each serving machine names its own.
+**Machines that must find each other share one resolver; each serving machine names the relay it uses.**
+Two machines find each other only if both resolve through the same resolver, so every machine that needs to
+be found, and every machine that looks for one, names the same one. A relay travels in the record a machine
+publishes, and you reach a machine through the relay its record names. Several machines can share one relay.
 
-Either flag stands alone. `--relay` without `--resolver` leaves lookup and the record to n0. `--resolver`
-without `--relay` leaves the relay to n0. The `serve` banner does not name either server: its `relays` row
-reads `on`, the same as with n0's.
+Give both flags on every machine. Each stands alone: `--relay` without `--resolver` leaves lookup and the
+record to n0, `--resolver` without `--relay` leaves the relay to n0, and a machine given neither asks n0. The
+`serve` banner does not say whose servers are in use: its `relays` row reads `on`, the same as with n0's.
 
-An `iroh-relay` relays for anyone by default. Its `access` setting names the keys allowed to relay, and
-its `limits` setting caps the bytes per second it takes from each client.
+Your own servers do not remove every outside contact. With both flags set, swoosh still announces the
+machine by mDNS on its network, still asks the router to map a port, and looks up the names of your servers
+through ordinary DNS. That uses your system's resolver and, if it fails or times out, public ones from
+Cloudflare, Google and Quad9. The operator of your relay and resolver sees what n0 would: your keys and IP
+addresses, and when machines are online. Running your own changes who sees that.
+
+An `iroh-relay` relays for anyone by default. Its `limits` setting caps the bytes per second it takes from
+each client. Its `access` setting can name the keys allowed to relay, but a link connects under a one-time key
+that no list can name ahead, so a list of only your own machines refuses links.
 
 ## <a id="peer"></a>Advanced: `--peer`, when discovery cannot reach them
 
@@ -133,7 +156,8 @@ With relays off:
   not be reachable at all.
 - `--relay` and `--resolver` are refused, since nothing would use them.
 - The `serve` banner title reads `swoosh is serving, with relays off`, its `relays` row reads
-  `off (--local)`, and it lists every address the machine has.
+  `off (--local)`, and it lists one address of each kind the machine has: public, this network, tunnel and
+  this computer.
 
 ## <a id="variables"></a>Every flag here has a variable
 
