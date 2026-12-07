@@ -1,56 +1,54 @@
 # Keys: the whole model, on one page
 
-Read this first. Every other page assumes it. It is short on purpose: eight nouns, one gate, and one
-trade the math forces on you. Once you hold these, the rest of swoosh is just verbs.
+Read this first. Every other page assumes it. Five nouns cover it: key, device, root, link and contact.
 
 ## You are your key
 
 swoosh reaches a machine by its **public key**, not its IP address. A key is a short base32 string like
 `ed01hcq6…`. You hand someone your key; they reach you, wherever you are, across home routers and NATs,
-with no address to look up.
+with no address to look up. Anyone with your key can look up where your machine is reached while it serves.
 
 An IP address changes: you move networks, your router hands out a new lease. A key does not. Reach a
-key and you reach the same machine every time, and the link is authenticated end to end by that key, so
-you know you reached the machine you meant and no one sits in the middle.
+key and you reach the machine that holds its secret, every time. The connection is encrypted and
+authenticated end to end by that key. A relay may carry it; the relay sees who connects to whom, and cannot
+read or change what is sent. You reach the machine you meant only if the key you were given is right.
 
 That is the whole promise: **an identity nothing can take from you.** No account, no registrar, no
 provider that can revoke your name. The key is yours because you hold the secret behind it.
 
-## Identity: your signet and your devices
+## <a id="identity-your-signet-and-your-devices"></a>Your root and your devices
 
-Two nouns cover who you are.
+### Root
 
-### Signet
-
-Your **signet** is your root identity: one key that means "me." It is the key on the machine where you
-first ran swoosh. Everything else you own is signed by it. You keep it; you do not hand it out.
-
-It is one file, and nothing else holds a copy: see [signet backup](signet-backup.md) for the sealed
-backup to take and what you lose without it.
+Your **root** is the one key that stands for you. Your first `swoosh invite` makes it on that machine and
+asks for its passphrase. The root signs every device you add. It is kept on that machine and nowhere else
+until you back it up: see [backing up your root](root-backup.md).
 
 ### Device
 
-Each machine you own is a **device**, with its own key. Your laptop, your desktop, a server: each is a
-separate device with a separate key, all vouched for by your one signet.
+Each machine you own is a **device**, with its own key, named `me/<name>`. Your laptop, your desktop, a
+server: each is a separate device, and your root signs for each.
 
-You do not copy your signet onto every machine. Instead you create an invite for each new device from a
-machine that already holds your signet: `swoosh invite laptop --new-key` records the device as `me/laptop`
-and prints a single `invite:` line to hand to the new machine. `swoosh invite laptop <key>` does the same
-for a key the new machine made itself, and the invite then carries no secret.
+You do not copy your root onto every machine. Instead you make an invite for each new device, on the machine
+that keeps your root. `swoosh invite laptop <key>` adds the device that made `<key>` (`swoosh key` on it
+prints the key), and the invite carries no secret. `swoosh invite laptop --new-key` makes a key for a
+machine with no console, and the invite carries it: whoever holds that invite is a whole device until its
+date, so send it privately and set a short `--expires`. Either way it prints a single `invite:` line to hand
+to the new machine.
 
-An invite lasts 90 days unless you pass `--expires`; see [`swoosh invite`](reference/commands/invite.md).
+A device runs 90 days unless you pass `--expires`, from 1h to 365d; see
+[`swoosh invite`](reference/commands/invite.md).
 
-The new machine reads the invite with `swoosh join` and becomes a device your signet trusts. An invite made
-with `--new-key` carries the device's new key, so send it privately:
+The new machine reads the invite with `swoosh join` and becomes one of your devices:
 
-<!-- live-run: sample output; the root key is cut -->
+<!-- pending live-run: R4 -->
 ```console
-$ swoosh join
-This machine is now me/laptop, a device of this root, until 2027-02-28:
-  root:ed017wl7czfj…
+$ swoosh join < laptop.invite
+This machine is now me/laptop, a device of this root, until 28 Feb 2027:
+  root:ed01gp5qknxyaz6hkcitt2cwafw3p4mqrdv7eoj5nlsb2u3yfxhqmwtc
 
 An invite alone does not prove who sent it.
-On the machine that keeps your root, check that swoosh status shows that key.
+On the machine that keeps your root, check that swoosh status shows that root.
 If it does not, leave this root:
   swoosh leave
 
@@ -61,102 +59,95 @@ To lock it with a passphrase:
   swoosh lock passphrase
 ```
 
-An invite is not signed by the sender, so anyone who can swap the message can name their own root. After
-joining, compare the root key `join` printed with the one `swoosh status` shows on the machine that keeps
-your root.
+The lock lines show where the key has no lock yet, and offer Touch ID on a Mac only.
 
-An invite is **membership**: it admits one device at your whole gate. To open one service instead, to one
-machine or to every machine of a person's root, use [`swoosh share`](reference/commands.md#share).
+An invite does not prove who sent it, so anyone who can swap the message can name their own root. After
+joining, compare the root key `join` printed with the `key` row under `your root` in `swoosh status` on the
+machine that keeps your root. If they differ, run `swoosh leave`. Until you compare, this machine admits
+every device of the root in the invite, so compare before you run `swoosh serve`.
 
-### Membership
+An invite made with `--new-key` also gives the new machine its key, so whoever made the invite may hold that
+key too. `swoosh status` and `swoosh key` say when this machine's key came in an invite, and `swoosh leave`
+sets it aside.
 
-The proof a device gets in joining is its **membership**: a signature, made by your signet and locked
-to that device's key, that says "this machine is mine." A device carrying your membership reaches every
-gated service on any node you run, with no per-service step. That is how your laptop, your desktop, and
-a server all get in at once.
+A device reaches every service your other machines serve, with nothing to set per service. That includes a
+shell on any machine that serves `ssh`, so a lost device is revoked, not only replaced. To open one service
+instead, to one machine or to every machine of a person's root, use [`swoosh share`](reference/commands.md#share).
 
-A device stores that membership as its **badge**, and presents it on every gated dial.
+## <a id="the-gate"></a>Who gets in
 
-## The gate
+`swoosh serve` checks every connection before it answers. It admits your own devices and whoever a link
+made on this machine names, and turns everyone else away. `swoosh serve --admit root:<key>` adds another
+root's devices for that run. The check is made on this machine, from signatures:
+no server is asked. Opening a service to the public is a deliberate `--public` (see
+[public services](use-cases/public-service.md)).
 
-`swoosh serve` puts a **gate** in front of every service it publishes. When a machine dials, the gate
-answers one question: *are you allowed?* It phones no server to decide. The answer is a signature it
-checks on the spot, against your key.
+<a id="revocation"></a>`swoosh revoke` takes effect on the machine you run it on, with no restart. A running
+`swoosh serve` there refuses the revoked link or device from its next connection, and ends sessions already
+open under it. Your other devices stop admitting a revoked device once they have the revoke: where your root
+is kept, `swoosh revoke` offers it to them and says which took it, and the rest get it at their next sync.
+Until a device has it, that device keeps admitting the revoked one, up to its date. People who shared with
+your root keep admitting your devices until each one's date: tell them. A revoked device needs a new key
+(`swoosh leave --new-key`) before it can be invited again.
 
-By default the gate admits your own devices (they carry your membership) and turns everyone else away.
-Opening a service to the public is a deliberate, named opt-out (see [public services](use-cases/public-service.md)).
+## Letting other people in
 
-The only list the gate ever keeps is a **denylist** a revoke writes. There is no allowlist to maintain:
-a valid signature gets in, so a new device you enroll or a new person you grant just works, with nothing
-to sync.
+### Contact
 
-A <a id="revocation"></a>revoke lands live: the gate re-reads the denylist when its file changes, so a
-revoke written while a node runs takes effect on the next dial, typically within a couple of seconds, no
-restart. It ends sessions already open under the revoked link or device.
+A **contact** is another person's key saved under a name that is yours alone: it is not sent anywhere, and
+the other person keeps their own names. `swoosh contact add alice root:<key>` saves the root of a person,
+which they read from the `key` row under `your root` in `swoosh status` on their own machine and send to
+you. Check that key with them by another channel before you save it. Sharing with `alice` then covers every
+machine of that root, including ones they add later.
+`swoosh contact add alice/laptop <key>` saves one machine.
 
-## Sharing access: fleets and grants
+### <a id="grant"></a>Link
 
-Two more nouns cover letting other people in.
-
-### Fleet
-
-A **fleet** is one person's devices: everything their signet vouches for. Grant a fleet and every
-machine that person owns, now or later, is covered. To grant someone's fleet you first record their
-signet, which they read from the `key` row under `your root` in `swoosh status` on their own machine and send you.
-
-### Grant
-
-A **grant** is access to one of your services. Its shareable form is a **capability link** (a `swoosh:`
-link): a signed token, rooted at your key, that a gate checks offline with no server and no allowlist
-to sync. You make a grant with `swoosh share`, hand the link over any channel (chat, a QR code),
-and the holder presents it when they dial.
+A **link** is a `swoosh:` string that lets whoever it names use one of your services, until a date: 1 hour
+unless you pass `--expires`, up to 365d. You make one with `swoosh share <service> <who>`, hand it over, and
+the holder presents it when they connect. This machine checks it, and no server is asked. A link for a
+person, a machine or a key is safe to send over any channel (chat, a QR code); a link for anyone is not.
 
 There are five ways in, tightest first:
 
-1. **Your own devices.** They join your root once (above). Whole-node, standing, nothing per service.
-2. **One device, one service:** `swoosh share ssh alice/laptop`. A grant locked to one
-   machine's key. A stolen copy is useless to anyone else; it cannot be passed on.
-3. **A whole person, one service:** `swoosh share ssh alice`. A grant locked to a
-   person's signet, so every machine they own can use it. Revoke it once (`swoosh revoke alice`) and their
-   whole fleet loses access.
-4. **Whoever holds the link:** `swoosh share ssh anyone --once`. A bearer grant: anyone holding it may
-   use it, once, within 15 minutes. It cannot be passed on.
-5. **Anyone:** `swoosh serve --public ping,speed`. The named services answer everyone, no credential.
+1. **Your own devices.** They join your root once (above). Every service, with nothing to set per service.
+2. **One machine, one service:** `swoosh share ssh alice/laptop`. The link works only from that machine's
+   key, and it cannot be passed on.
+3. **A whole person, one service:** `swoosh share ssh alice`. The link works from every machine of the root
+   you saved for alice. `swoosh revoke alice` ends it for all of them at once.
+4. **Whoever holds the link:** `swoosh share <service> anyone`. It is refused by what the service is, not
+   its name: the shell (`sshd:`), `ping`, `speed` and file receiving (`recv:`). A forward to a local port
+   (`tcp:` or `unix:`) is not refused, so that link reaches the port for whoever holds it.
+5. **Anyone:** `swoosh serve --public ping,speed`. The named services answer everyone, with no link.
 
 ## The one trade
 
-A link is either **bound** to the person, machine or key you named, or a **bearer** link for anyone.
-A bound link works only from its key and cannot be handed on.
+A link is either for who you named, or for anyone. A link for a person, a machine or a key works only from
+there and cannot be passed on: a stolen copy is worthless.
 
-A bound link is theft-resistant: a stolen copy is worthless. A bearer link works for whoever holds it, so
-`swoosh share <service> anyone --once` makes it work once, for 15 minutes at most.
+A link for anyone works for whoever holds it. Whoever holds an unexpired, un-revoked one can use that one
+service until it ends or you revoke it. Only the link's own text revokes it: `swoosh revoke <link>`, so keep
+the text. Naming a person or a key does not end it. Send it privately, and keep it short.
 
-**A bearer link is a bearer token.** Whoever holds an unexpired, un-revoked one gets that one service until
-it is used (with `--once`), it expires, or you revoke it. Keep bearer links short-lived.
+## <a id="using-a-grant-you-were-given"></a>Using a link you were given
 
-## Using a grant you were given
+Everything above is how you hand access out. Using a link someone handed you is the mirror image. A `swoosh:`
+link names the machine to reach and the one service it allows, so you pass it in place of a machine on any
+command that reaches one, such as `swoosh ping swoosh:…`.
 
-Everything above is how you hand access OUT. Using a grant someone handed YOU is the mirror image. A
-`swoosh:` link carries both the node to reach and the grant to present, so you pass it in place of a peer on
-any reach verb.
+Nothing else is needed. The link works only for that service, and stops when it ends or its maker revokes it.
 
-Nothing else is needed: the link names the node, names the one service it grants, and proves you may reach
-it. It works only for that service, and stops the moment it expires or the issuer revokes it.
-
-Your own devices never need a link: their membership gets them in.
+Your own devices never need a link: being one of your devices gets them in.
 
 ## Glossary
 
 | Noun | What it is |
 | --- | --- |
-| [signet](#signet) | your root identity; one key that means "me" |
-| [device](#device) | one machine you own; its own key, vouched for by your signet |
-| [membership](#membership) | the signature that proves a device is yours; admits it to your gated services |
-| [invite](reference/commands.md#invite) | a one-device token from your signet; joining with it stores that device's membership |
-| [badge](#membership) | a device's membership as a credential: the signet-signed proof it stores and presents |
-| [fleet](#fleet) | one person's devices; everything their signet vouches for |
-| [grant](#grant) | access to one service; its shareable form is a `swoosh:` capability link, checked offline |
-| [capability link](#grant) | a grant's shareable form, a `swoosh:` link; commands name it `<link>` |
+| [key](#you-are-your-key) | what names a machine: a public key, `ed01…` |
+| [device](#device) | one machine you own; its own key, signed for by your root |
+| [root](#root) | the key that stands for you; it signs your devices and stays on one machine |
+| [link](#grant) | a `swoosh:` string that lets its holder use one service on the machine that made it; commands name it `<link>` |
+| [contact](#contact) | another person's key saved under a name only you use |
 
 ## Next
 

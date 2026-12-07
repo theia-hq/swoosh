@@ -86,5 +86,5 @@ changed your root's passphrase on this machine. Other copies keep the old one.
 label, not a check: any program running as you can show a dialog with any words, so touch the sensor only for
 a command you just ran. `swoosh ssh` shows `swoosh forward`, the command it runs.
 
-See also [Backing up your signet](../../signet-backup.md), [Commands index](../commands.md) and
+See also [Backing up your signet](../../root-backup.md), [Commands index](../commands.md) and
 [Common options](../commands.md#common-options).
