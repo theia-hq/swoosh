@@ -1744,7 +1744,7 @@ fn adopt_plain(file: &KeyFile, secret: &keystore::Secret, home: &Home) -> eyre::
     })?;
     eyre::bail!(
         "this machine already has a different key\n  Its key is:\n    {existing}\n  Joining this would \
-         replace it with:\n    {}\n  The only copy of it is in:\n    {}\n  Nobody can issue another.\n  To \
+         replace it with:\n    {}\n  The only copy of this machine's key is in:\n    {}\n  Nobody can issue another.\n  To \
          replace it:\n    swoosh leave --new-key",
         secret.with_bytes(NodeId::from_ed25519_secret),
         EscapedPath(path),
