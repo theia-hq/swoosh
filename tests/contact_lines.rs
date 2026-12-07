@@ -9,7 +9,6 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use bifrost::NodeId;
-use swoosh::credential::short;
 use swoosh::root_key::RootKey;
 
 /// A scratch home removed on drop.
@@ -43,8 +42,9 @@ fn printed(ran: &Output) -> (String, String) {
     )
 }
 
-/// Each result `contact` prints, byte for byte: a machine added (stdout), a root saved, a removal and a
-/// removal of nothing (stderr). Red when one goes back to a lowercase line with no period.
+/// Each result `contact` prints, byte for byte, all on stderr with stdout empty: a machine added, a root
+/// saved, a removal and a removal of nothing. Red when one goes back to a lowercase line with no period, or
+/// to stdout.
 #[test]
 fn each_contact_result_is_a_sentence() {
     let scratch =
@@ -58,10 +58,7 @@ fn each_contact_result_is_a_sentence() {
     let added = contact(home, &["add", "alice/desk", &desk.to_string()]);
     assert_eq!(
         printed(&added),
-        (
-            format!("Added alice/desk -> {}.\n", short(&desk)),
-            String::new()
-        )
+        (String::new(), "Added alice/desk.\n".to_owned())
     );
     let saved = contact(home, &["add", "alice", &root.to_string()]);
     assert_eq!(

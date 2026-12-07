@@ -127,10 +127,11 @@ async fn add_machine(home: &Home, name: &ContactRef, key: NodeId) -> eyre::Resul
     if saved == Saved::Created {
         store.save(&home_lock)?;
     }
-    let short = swoosh::credential::short(&key);
+    // The result is for the person, so it goes to stderr and stdout stays empty, as `contact rm`'s does. The
+    // name leads and no key prints: the person just typed it.
     match saved {
-        Saved::Created => println!("Added {name} -> {short}."),
-        Saved::Unchanged | Saved::Unlearned => println!("{name} already -> {short} (unchanged)"),
+        Saved::Created => eprintln!("Added {name}."),
+        Saved::Unchanged | Saved::Unlearned => eprintln!("{name} is already saved with that key."),
     }
     Ok(())
 }
