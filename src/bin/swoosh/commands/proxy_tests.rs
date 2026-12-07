@@ -1951,11 +1951,15 @@ fn a_confirmed_stall_ends_the_proxy() {
 fn body_of(terminal: &str) -> String {
     let mut lines = terminal.lines();
     let head = lines.next().unwrap_or_default();
-    match (lines.next(), lines.next()) {
-        (Some("  Renew it where your root is kept:"), Some(command)) => format!(
+    // The remedy's lead may sit under a detail line of the head.
+    let command = lines
+        .skip_while(|line| *line != "  Renew it where your root is kept:")
+        .nth(1);
+    match command {
+        Some(command) => format!(
             "proxy failed: {head}; renew it where your root is kept: {}",
             command.trim()
         ),
-        _ => format!("proxy failed: {head}"),
+        None => format!("proxy failed: {head}"),
     }
 }

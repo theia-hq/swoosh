@@ -217,7 +217,7 @@ const RETIRED: Retired = Retired {
         ("passphrase:", "passphrase"),
     ],
     counted: "update",
-    literals: "lock.probe, the lock, revocations:, control., lookup., roster:, fleet:, sheer:, sshd:, @file, \
+    literals: "lock.probe, the lock, revocations:, control., lookup., roster:, fleet:, sheer:, @file, \
                --until, --for, revoke-root prepare, revoke-root apply",
     verbs: "adopt, fleet, invite rm, grant revoke, grant attenuate, contact signet, identity, fetch, reach, \
             grant, revoke-root, passphrase",
@@ -225,9 +225,8 @@ const RETIRED: Retired = Retired {
 
 /// What a line may print though a word of it is retired, each a name the product ships, blanked before
 /// the scan so the word stays caught anywhere else: the flags and variables the product has, the prompt
-/// for the root's passphrase, the internal routes `status` lists, ssh's own file, and the ssh entry as
-/// `serve.toml` writes it (a bare `sshd:` stays caught).
-const ALLOWED: [&str; 11] = [
+/// for the root's passphrase, the internal routes `status` lists, and ssh's own file.
+const ALLOWED: [&str; 10] = [
     "--home",
     "--peer",
     "SWOOSH_HOME",
@@ -238,7 +237,6 @@ const ALLOWED: [&str; 11] = [
     "control.renewal",
     "lookup.root",
     "known_hosts",
-    "ssh=sshd:",
 ];
 
 /// The words before a relay's host, which the transport names and may spell an engine's.
@@ -259,6 +257,17 @@ pub(crate) fn retired_in(line: &str) -> Option<&'static str> {
         line.replace_range(start..end, &" ".repeat(end - start));
         from = end;
     }
+    // A path is the person's own text: the names of its files and directories are not the product's words.
+    let line: String = line
+        .split_inclusive(char::is_whitespace)
+        .map(|word| {
+            if word.starts_with('/') || word.starts_with("~/") {
+                " ".repeat(word.len())
+            } else {
+                word.to_owned()
+            }
+        })
+        .collect();
     let words = tokens(&line);
     let has = |word: &str| words.iter().any(|found| found == word);
     fn first(entries: &'static str, found: impl Fn(&str) -> bool) -> Option<&'static str> {
