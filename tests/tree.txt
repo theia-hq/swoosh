@@ -1,0 +1,180 @@
+swoosh  Reach your own machines by their keys.
+  --home <dir> [env: SWOOSH_HOME]  Use another home
+  -h, --help  Print help
+  -V, --version  Print version
+swoosh serve  Serve services on this machine for those you admit
+  [<service>...]  Serve exactly these for this run, without saving them
+  --with <service>  Also serve this service, for this run
+  --without <service>  Omit a saved/default service for this run
+  --public <service>  Open these services to anyone, comma-separated
+  --public-unsafe <service>  Open these raw streams to anyone
+  --quiet <QUIET> [hidden] [env: SWOOSH_QUIET]  suppress the readiness banner and activity lines
+  --expires <d>  Serve for this long, then stop (30m, 2h, 1d)
+  --admit <root key>  Admit another root's devices, for this run
+  --local <LOCAL> [hidden] [env: SWOOSH_LOCAL]  no internet discovery or relays: local mDNS or a direct --peer hint
+  --peer <key=address> [hidden] [env: SWOOSH_PEER]  direct address hint for a peer, `<key>=<address>` (repeatable; the variable takes several, comma-separated)
+  --relay <url> [hidden] [env: SWOOSH_RELAY]  the relay peers reach this node through (per node)
+  --resolver <url> [hidden] [env: SWOOSH_RESOLVER]  where address records are published and read (fleet-wide)
+  -h, --help  Print help (see more with '--help')
+swoosh stop  Stop swoosh serve here or on one of your own devices
+  [<me/<name>>]  One of your own devices; leave it out to stop this machine
+  --local <LOCAL> [hidden] [env: SWOOSH_LOCAL]  no internet discovery or relays: local mDNS or a direct --peer hint
+  --peer <key=address> [hidden] [env: SWOOSH_PEER]  direct address hint for a peer, `<key>=<address>` (repeatable; the variable takes several, comma-separated)
+  --relay <url> [hidden] [env: SWOOSH_RELAY]  the relay peers reach this node through (per node)
+  --resolver <url> [hidden] [env: SWOOSH_RESOLVER]  where address records are published and read (fleet-wide)
+  -h, --help  Print help
+swoosh service  Show or change what this machine serves
+  -h, --help  Print help
+swoosh service add  Add services to what this machine serves
+  <service>...  A built-in (ssh, ping, speed, proxy:<url>) or name=target
+  -h, --help  Print help
+swoosh service rm  Remove services from what this machine serves
+  <service>...  A name on this machine's list
+  -h, --help  Print help
+swoosh service on  Turn a service on here
+  <service>  A service name
+  [<me/<name>>] [hidden]
+  -h, --help  Print help
+swoosh service off  Turn a service off here
+  <service>  A service name
+  [<me/<name>>] [hidden]
+  -h, --help  Print help (see more with '--help')
+swoosh ping  Measure the round-trip time to a machine
+  <machine>  me/<name>, <person>/<name>, a person, key or link
+  -c, --count <n> [default: 4]  How many probes to send
+  -i, --interval <s> [default: 1]  Seconds between probes
+  --local <LOCAL> [hidden] [env: SWOOSH_LOCAL]  no internet discovery or relays: local mDNS or a direct --peer hint
+  --peer <key=address> [hidden] [env: SWOOSH_PEER]  direct address hint for a peer, `<key>=<address>` (repeatable; the variable takes several, comma-separated)
+  --relay <url> [hidden] [env: SWOOSH_RELAY]  the relay peers reach this node through (per node)
+  --resolver <url> [hidden] [env: SWOOSH_RESOLVER]  where address records are published and read (fleet-wide)
+  -h, --help  Print help
+swoosh speed  Measure throughput to a machine
+  <machine>  me/<name>, <person>/<name>, a person, key or link
+  --up <UP>  Measure the upload direction (this machine sends)
+  --down <DOWN>  Measure the download direction (this machine receives)
+  --bidir <BIDIR>  Measure upload and download at once
+  -t, --secs <s>  How long to run, in seconds (5 unless -n is given)
+  -n, --bytes <bytes>  Transfer this many bytes, not a fixed time
+  --local <LOCAL> [hidden] [env: SWOOSH_LOCAL]  no internet discovery or relays: local mDNS or a direct --peer hint
+  --peer <key=address> [hidden] [env: SWOOSH_PEER]  direct address hint for a peer, `<key>=<address>` (repeatable; the variable takes several, comma-separated)
+  --relay <url> [hidden] [env: SWOOSH_RELAY]  the relay peers reach this node through (per node)
+  --resolver <url> [hidden] [env: SWOOSH_RESOLVER]  where address records are published and read (fleet-wide)
+  -h, --help  Print help
+swoosh status  Show this machine, or how you reach another machine
+  [<machine>]  me/<name>, <person>/<name>, a person, key or link
+  --local <LOCAL> [hidden] [env: SWOOSH_LOCAL]  no internet discovery or relays: local mDNS or a direct --peer hint
+  --peer <key=address> [hidden] [env: SWOOSH_PEER]  direct address hint for a peer, `<key>=<address>` (repeatable; the variable takes several, comma-separated)
+  --relay <url> [hidden] [env: SWOOSH_RELAY]  the relay peers reach this node through (per node)
+  --resolver <url> [hidden] [env: SWOOSH_RESOLVER]  where address records are published and read (fleet-wide)
+  -h, --help  Print help
+swoosh forward  Forward a machine's service to a local port or stdout
+  <machine>  me/<name>, <person>/<name>, a person, key or link
+  <service>  The service to reach, by its name on that machine
+  <port | unix:<path> | ->  A local port, unix:<path>, or - for stdout
+  --local <LOCAL> [hidden] [env: SWOOSH_LOCAL]  no internet discovery or relays: local mDNS or a direct --peer hint
+  --peer <key=address> [hidden] [env: SWOOSH_PEER]  direct address hint for a peer, `<key>=<address>` (repeatable; the variable takes several, comma-separated)
+  --relay <url> [hidden] [env: SWOOSH_RELAY]  the relay peers reach this node through (per node)
+  --resolver <url> [hidden] [env: SWOOSH_RESOLVER]  where address records are published and read (fleet-wide)
+  -h, --help  Print help
+swoosh proxy  Reach a website through a machine you name
+  <machine>  me/<name>, <person>/<name>, a person, key or link
+  <url>  The website's URL; request path and query go after it
+  --service <service> [hidden] [default: proxy]  which served service to reach
+  --port <n>  The local port to listen on (default: any free port)
+  --local <LOCAL> [hidden] [env: SWOOSH_LOCAL]  no internet discovery or relays: local mDNS or a direct --peer hint
+  --peer <key=address> [hidden] [env: SWOOSH_PEER]  direct address hint for a peer, `<key>=<address>` (repeatable; the variable takes several, comma-separated)
+  --relay <url> [hidden] [env: SWOOSH_RELAY]  the relay peers reach this node through (per node)
+  --resolver <url> [hidden] [env: SWOOSH_RESOLVER]  where address records are published and read (fleet-wide)
+  -h, --help  Print help
+swoosh send  Push a file or directory to a machine
+  <path>...  The files or directories to push
+  <machine>  me/<name>, <person>/<name>, a person, key or link
+  --service <service> [hidden] [default: recv]  the peer's file-receiving service
+  --local <LOCAL> [hidden] [env: SWOOSH_LOCAL]  no internet discovery or relays: local mDNS or a direct --peer hint
+  --peer <key=address> [hidden] [env: SWOOSH_PEER]  direct address hint for a peer, `<key>=<address>` (repeatable; the variable takes several, comma-separated)
+  --relay <url> [hidden] [env: SWOOSH_RELAY]  the relay peers reach this node through (per node)
+  --resolver <url> [hidden] [env: SWOOSH_RESOLVER]  where address records are published and read (fleet-wide)
+  -h, --help  Print help
+swoosh sync  Bring your device list up to date with your other devices, both ways
+  --local <LOCAL> [hidden] [env: SWOOSH_LOCAL]  no internet discovery or relays: local mDNS or a direct --peer hint
+  --peer <key=address> [hidden] [env: SWOOSH_PEER]  direct address hint for a peer, `<key>=<address>` (repeatable; the variable takes several, comma-separated)
+  --relay <url> [hidden] [env: SWOOSH_RELAY]  the relay peers reach this node through (per node)
+  --resolver <url> [hidden] [env: SWOOSH_RESOLVER]  where address records are published and read (fleet-wide)
+  -h, --help  Print help
+swoosh contact  Save or remove another person's key under a name
+  -h, --help  Print help
+swoosh contact add  Save a person's root, or one machine of theirs
+  <person | person/name>  A person, or one machine of theirs
+  <key | root key>  A person's root key, or that one machine's key
+  -h, --help  Print help
+swoosh contact rm  Remove a saved person, or one machine of theirs
+  <person | person/name>  A person, or one machine of theirs
+  -h, --help  Print help
+swoosh key  Show this machine's key, making it first if there is none
+  -h, --help  Print help (see more with '--help')
+swoosh lock  Lock this machine's key with a passphrase
+  [<method>] [values: passphrase]  The lock; omit to show them
+  --remove <REMOVE>  Take this lock off
+  -h, --help  Print help
+swoosh root  Copy, restore or forget your root, or change its locks
+  -h, --help  Print help
+swoosh root backup  Copy your root to a new directory
+  <dir>  The directory to copy your root into
+  -h, --help  Print help
+swoosh root forget  Remove your root from this machine, after checking the copy in <dir>
+  <dir>  The copy's own directory, which root backup made
+  -h, --help  Print help
+swoosh root restore  Put your root on this machine from a copy
+  <dir>  The copy's own directory, which root backup made
+  --local <LOCAL> [hidden] [env: SWOOSH_LOCAL]  no internet discovery or relays: local mDNS or a direct --peer hint
+  --peer <key=address> [hidden] [env: SWOOSH_PEER]  direct address hint for a peer, `<key>=<address>` (repeatable; the variable takes several, comma-separated)
+  --relay <url> [hidden] [env: SWOOSH_RELAY]  the relay peers reach this node through (per node)
+  --resolver <url> [hidden] [env: SWOOSH_RESOLVER]  where address records are published and read (fleet-wide)
+  -h, --help  Print help
+swoosh root lock  Show or change your root's locks, here or in <dir>
+  [<method>]  Passphrase to change; a copy's directory to show
+  [<dir>]  The copy to show or change; without it, your root here
+  --remove <REMOVE>  Take this lock off
+  -h, --help  Print help
+swoosh invite  Add one of your devices, or renew it; bare invite lists what is due
+  [<name>]  The device, as it is named among your devices (me/<name>)
+  [<key>]  The key the device made (swoosh key on it prints it)
+  --new-key <NEW_KEY>  Make a new key: inside the invite, or for this machine
+  --expires <d>  How long: `2h`, `90d`
+  --root <dir>  Use the copy of your root in <dir>
+  --local <LOCAL> [hidden] [env: SWOOSH_LOCAL]  no internet discovery or relays: local mDNS or a direct --peer hint
+  --peer <key=address> [hidden] [env: SWOOSH_PEER]  direct address hint for a peer, `<key>=<address>` (repeatable; the variable takes several, comma-separated)
+  --relay <url> [hidden] [env: SWOOSH_RELAY]  the relay peers reach this node through (per node)
+  --resolver <url> [hidden] [env: SWOOSH_RESOLVER]  where address records are published and read (fleet-wide)
+  -h, --help  Print help
+swoosh join  Make this machine one of your devices, from an invite
+  [<invite>]  The invite, or `-` to read it from stdin (the default)
+  --switch <SWITCH>  Join a different root than the one this machine is on
+  --local <LOCAL> [hidden] [env: SWOOSH_LOCAL]  no internet discovery or relays: local mDNS or a direct --peer hint
+  --peer <key=address> [hidden] [env: SWOOSH_PEER]  direct address hint for a peer, `<key>=<address>` (repeatable; the variable takes several, comma-separated)
+  --relay <url> [hidden] [env: SWOOSH_RELAY]  the relay peers reach this node through (per node)
+  --resolver <url> [hidden] [env: SWOOSH_RESOLVER]  where address records are published and read (fleet-wide)
+  -h, --help  Print help
+swoosh leave  Stop being one of your devices
+  --new-key <NEW_KEY>  Also give this machine a new key
+  -h, --help  Print help (see more with '--help')
+swoosh revoke  Take back a share or a device, or end a root for good
+  <what>  What to take back
+  --root <dir>  Use the copy of your root in <dir>
+  --local <LOCAL> [hidden] [env: SWOOSH_LOCAL]  no internet discovery or relays: local mDNS or a direct --peer hint
+  --peer <key=address> [hidden] [env: SWOOSH_PEER]  direct address hint for a peer, `<key>=<address>` (repeatable; the variable takes several, comma-separated)
+  --relay <url> [hidden] [env: SWOOSH_RELAY]  the relay peers reach this node through (per node)
+  --resolver <url> [hidden] [env: SWOOSH_RESOLVER]  where address records are published and read (fleet-wide)
+  -h, --help  Print help (see more with '--help')
+swoosh ssh  Reach a machine's sshd; runs the system ssh
+  <machine>  me/<name>, <person>/<name>, a person, key or link
+  --service <service> [hidden] [default: ssh]  The exposed service name to reach on the host
+  --peer <key=address> [hidden] [env: SWOOSH_PEER]  direct address hint for the peer, `<key>=<address>` (repeatable; the variable takes several, comma-separated)
+  [<ssh args>...]  Args forwarded verbatim to the system ssh, after `--`
+  -h, --help  Print help
+swoosh share  Make a link to a service for a person, a device, a key, or anyone
+  <service>  The service, or a link to copy (swoosh:…, a path or -)
+  [<who>]  Who it is for: person, person/name, key, root key or anyone
+  --expires <d>  How long: `2h`, `90d`
+  --save <file>  Save the link to a new private file; print only its path
+  -h, --help  Print help

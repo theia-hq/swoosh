@@ -986,7 +986,6 @@ async fn gate(home: &Home, entries: &[&str]) -> nauthy::Gate {
 }
 
 /// `share ssh anyone` refuses, exit 1, before anything is minted or recorded, and says what works instead.
-/// There is no one-use exception: `--once` is no flag, so clap refuses it, exit 2, before anything runs.
 #[tokio::test]
 async fn share_ssh_with_anyone_is_refused_and_mints_nothing() {
     let home = scratch("ssh-anyone").await;
@@ -1005,11 +1004,6 @@ async fn share_ssh_with_anyone_is_refused_and_mints_nothing() {
          person instead:\n    swoosh share ssh <person>"
     );
     assert!(ran.out.is_empty(), "no link prints: {}", ran.out);
-    let once = parse(&["ssh", "anyone", "--once"]).expect_err("--once is no flag");
-    assert_eq!(
-        (once.kind(), once.exit_code()),
-        (clap::error::ErrorKind::UnknownArgument, 2)
-    );
     assert!(rows(&home).await.is_empty(), "no row is written");
 }
 

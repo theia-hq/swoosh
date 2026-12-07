@@ -7,11 +7,11 @@
 //! A third, of the same kind: a lock comes off a key file only where a person asked for that by name, so
 //! every call that takes one off is counted, by file. And a fourth: the lock lines name the lock a removal
 //! takes off, and say Touch ID the way a person does. And a fifth: the Touch ID dialog takes only words fixed
-//! at build time. And a sixth: every command a shipped line or a help page names is one the binary has. And a
-//! seventh: a revoke's lines that say it landed here are written only where a read-back proof prints them.
-//! And an eighth: only the key file seam names the key store's file and error types, so every refusal of a
-//! key file is worded there. And a ninth: every shipped literal holds one sentence a line, its heads
-//! lowercase with no period.
+//! at build time. And a sixth: every command a shipped line or a help page names is one the binary has, with
+//! flags it has. And a seventh: a revoke's lines that say it landed here are written only where a read-back
+//! proof prints them. And an eighth: only the key file seam names the key store's file and error types, so
+//! every refusal of a key file is worded there. And a ninth: every shipped literal holds one sentence a
+//! line, its heads lowercase with no period.
 //!
 //! Test files, inline `mod tests` blocks and comments are skipped: only what ships is read.
 
@@ -618,12 +618,15 @@ fn the_dialog_takes_only_static_words() {
 }
 
 /// Every `swoosh <verb> [<leaf>]` a shipped literal or a rendered `-h` or `--help` names is a command the
-/// binary has, and every `swoosh root lock` a shipped literal names is a change, by its method, unless it is
-/// listed in [`ROOT_LOCK_READS`]: bare and with a directory alone, it only shows. Red when a line names a verb
-/// the binary lacks, as `swoosh tree` did once the verb was cut, or sends a change to the read.
+/// binary has, each `--flag` typed after it is one that command's help lists, a global included, and every
+/// `swoosh root lock` a shipped literal names is a change, by its method, unless it is listed in
+/// [`ROOT_LOCK_READS`]: bare and with a directory alone, it only shows. Red when a line names a verb the
+/// binary lacks, as `swoosh tree` did once the verb was cut, a flag its command lacks, as
+/// `swoosh share ssh anyone --once` would, or sends a change to the read.
 #[test]
 fn every_named_command_exists() {
     let (commands, pages) = command_tree();
+    let flags = long_flags(&pages);
     let mut missing = Vec::new();
     let texts = pages
         .iter()
@@ -660,22 +663,51 @@ fn every_named_command_exists() {
         .map(|(file, line, literal)| (format!("{file}:{line}"), literal));
     for (site, text) in texts.chain(literals) {
         for named in named_commands(&text) {
-            let verb = &named[0];
+            let verb = &named.path[0];
             // A group's next plain word must be one of its leaves; any other verb's is an argument.
             let group = commands
                 .iter()
                 .any(|path| path.starts_with(&format!("{verb} ")));
-            let exists = commands.contains(verb)
-                && match named.get(1) {
-                    Some(leaf) if group => commands.contains(&format!("{verb} {leaf}")),
-                    _ => true,
-                };
-            if !exists {
-                missing.push(format!("{site}: swoosh {}", named.join(" ")));
+            let command = match named.path.get(1) {
+                Some(leaf) if group => format!("{verb} {leaf}"),
+                _ => verb.clone(),
+            };
+            if !commands.contains(&command) {
+                missing.push(format!("{site}: swoosh {}", named.path.join(" ")));
+                continue;
+            }
+            // A global flag is listed on every command's page, so the command's own page is its whole set.
+            let page = format!("swoosh {command}");
+            for flag in named.flags {
+                if !flags.iter().any(|(at, name)| *at == page && *name == flag) {
+                    missing.push(format!("{site}: swoosh {command} {flag}"));
+                }
             }
         }
     }
     assert!(missing.is_empty(), "commands swoosh lacks: {missing:#?}");
+}
+
+/// Each long flag a page lists, by the page's command path: the `--word`s that open a row, before its value
+/// and its help. A hidden flag is on no page, so a line that tells a person to type one is red too.
+fn long_flags(pages: &[(String, String)]) -> Vec<(String, String)> {
+    let mut flags = Vec::new();
+    for (path, page) in pages {
+        let rows = page.lines().map(str::trim_start);
+        for row in rows.filter(|row| row.starts_with('-')) {
+            for word in row
+                .split_whitespace()
+                .take_while(|word| word.starts_with('-'))
+            {
+                let flag = word.trim_end_matches(',');
+                let flag = flag.split_once('=').map_or(flag, |(flag, _)| flag);
+                if flag.starts_with("--") {
+                    flags.push((path.clone(), flag.to_owned()));
+                }
+            }
+        }
+    }
+    flags
 }
 
 /// The shipped lines that name `swoosh root lock` as the read on purpose, by file and a phrase only that line
@@ -749,38 +781,71 @@ const PROSE: &[&str] = &[
     "will",
 ];
 
-/// The words after `swoosh` a text names as a command, up to two: a verb, and the plain word after it
-/// unless the verb ends a clause (`swoosh serve's` names `serve`). `swoosh` as a sentence's subject
-/// (`swoosh needs`), after an article (`the swoosh home`), or ending a clause names no command, and a
-/// placeholder (`{verb}`, `<service>`) is no word.
-fn named_commands(text: &str) -> Vec<Vec<String>> {
-    let words: Vec<&str> = text.split_whitespace().collect();
+/// A command a text names: the words after `swoosh` that reach it, and each `--flag` typed after them.
+struct Named {
+    path: Vec<String>,
+    flags: Vec<String>,
+}
+
+/// The commands a text names, a line at a time, so a page's rows are never read as one command's flags.
+/// The path is up to two words: a verb, and the plain word after it unless the verb ends a clause
+/// (`swoosh serve's` names `serve`). `swoosh` as a sentence's subject (`swoosh needs`), after an article
+/// (`the swoosh home`), or ending a clause names no command, and a placeholder (`{verb}`, `<service>`) is no
+/// word. The flags run to where the command as typed ends: the line's end, a clause's end, the next
+/// `swoosh`, or a `|`, `;`, `>` or `<`.
+fn named_commands(text: &str) -> Vec<Named> {
     let bare = |word: &str| {
         let word = word.trim_matches(|c: char| !c.is_alphanumeric() && c != '-');
         word.strip_suffix("'s").unwrap_or(word).to_owned()
     };
     let plain = |word: &&&str| word.starts_with(|c: char| c.is_ascii_lowercase());
     let ends = |word: &str| word.ends_with([',', '.', ':', ';', ')', '`', '\'']);
+    let flag = |word: &str| -> Option<String> {
+        let name = word
+            .trim_start_matches(['`', '(', '[', '\'', '"'])
+            .strip_prefix("--")?;
+        let end = name
+            .find(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+            .unwrap_or(name.len());
+        let name = &name[..end];
+        name.starts_with(|c: char| c.is_ascii_lowercase())
+            .then(|| format!("--{name}"))
+    };
     let mut named = Vec::new();
-    for (at, word) in words.iter().enumerate() {
-        if word.trim_start_matches(['`', '(', '\'']) != "swoosh" {
-            continue;
+    for line in text.lines() {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        for (at, word) in words.iter().enumerate() {
+            if word.trim_start_matches(['`', '(', '\'']) != "swoosh" {
+                continue;
+            }
+            let after_article = at
+                .checked_sub(1)
+                .and_then(|before| words.get(before))
+                .is_some_and(|before| ["the", "a", "The", "A"].contains(before));
+            let Some(verb) = words.get(at + 1) else {
+                continue;
+            };
+            if after_article || PROSE.contains(&bare(verb).as_str()) || !plain(&verb) {
+                continue;
+            }
+            let mut path = vec![bare(verb)];
+            if let Some(leaf) = words.get(at + 2).filter(plain).filter(|_| !ends(verb)) {
+                path.push(bare(leaf));
+            }
+            // A leaf or an argument is a plain word, never a flag, so the flags are read from the word after
+            // the verb whichever it is.
+            let mut flags = Vec::new();
+            for word in words[at + 2..].iter().filter(|_| !ends(verb)) {
+                if bare(word) == "swoosh" || word.starts_with(['|', ';', '>']) || *word == "<" {
+                    break;
+                }
+                flags.extend(flag(word));
+                if ends(word) {
+                    break;
+                }
+            }
+            named.push(Named { path, flags });
         }
-        let after_article = at
-            .checked_sub(1)
-            .and_then(|before| words.get(before))
-            .is_some_and(|before| ["the", "a", "The", "A"].contains(before));
-        let Some(verb) = words.get(at + 1) else {
-            continue;
-        };
-        if after_article || PROSE.contains(&bare(verb).as_str()) || !plain(&verb) {
-            continue;
-        }
-        let mut path = vec![bare(verb)];
-        if let Some(leaf) = words.get(at + 2).filter(plain).filter(|_| !ends(verb)) {
-            path.push(bare(leaf));
-        }
-        named.push(path);
     }
     named
 }

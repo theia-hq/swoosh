@@ -1,8 +1,8 @@
 //! The help a person reads, held over the real command tree: every verb once under its heading, every row
-//! one capitalized phrase that fits 80 columns, no retired word, `tree` gone, and swoosh's own sentences in
-//! it held to the screen law.
+//! one capitalized phrase that fits 80 columns, no retired word, swoosh's own sentences in it held to the
+//! screen law, and the whole tree, hidden parts included, held to `tests/tree.txt`.
 
-use clap::{CommandFactory as _, Parser as _};
+use clap::CommandFactory as _;
 
 use super::GROUPS;
 use crate::Cli;
@@ -229,18 +229,183 @@ fn help_names_no_retired_word() {
     assert!(found.is_empty(), "retired words in help: {found:#?}");
 }
 
-/// `tree` is no verb: typed, it is clap's unknown-command refusal, exit 2. Red when `tree` returns.
+/// The whole command tree renders exactly as `tests/tree.txt` holds it: every command, hidden or not, and
+/// every argument and flag with its form, its aliases and its first help line. A verb, flag, alias, value
+/// or help line that changes, or a retired one that comes back, is a diff here before anyone types it.
+/// The file is the Linux render; CI checks it. On a difference the whole render prints, unchanged, between
+/// two marker lines, to copy into the file; `SWOOSH_BLESS=1` writes it there.
+// The lock commands offer Touch ID on macOS only, so a Mac renders a different tree.
+#[cfg(target_os = "linux")]
 #[test]
-fn tree_is_not_a_verb() {
-    let refused = Cli::try_parse_from(["swoosh", "tree"]).unwrap_err();
-    assert_eq!(refused.kind(), clap::error::ErrorKind::InvalidSubcommand);
-    assert_eq!(refused.exit_code(), 2);
+fn the_rendered_tree_matches_the_file() {
+    const FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/tree.txt");
+    let mut root = Cli::command();
+    root.build();
+    let mut rendered = String::new();
+    render(&root, "swoosh", &mut rendered);
+    if std::env::var_os("SWOOSH_BLESS").is_some_and(|bless| bless == "1") {
+        std::fs::write(FILE, &rendered).unwrap();
+        return;
+    }
+    let file = std::fs::read_to_string(FILE).unwrap();
     assert!(
-        refused
-            .to_string()
-            .starts_with("error: unrecognized subcommand 'tree'"),
-        "{refused}"
+        file == rendered,
+        "{}\n-----BEGIN RENDERED TREE-----\n{rendered}-----END RENDERED TREE-----",
+        hunk(&file, &rendered)
     );
+}
+
+/// `command`'s line, then a line per argument it declares, then each subcommand's the same way, hidden ones
+/// included, in the order they are declared. Plain text with no width in it, so the render is the same on
+/// any terminal. The `help` command is clap's own and repeats the tree, so it is left out, and a global
+/// argument is rendered once, where it is declared.
+#[cfg(target_os = "linux")]
+fn render(command: &clap::Command, path: &str, out: &mut String) {
+    let mut notes = Vec::new();
+    if command.is_hide_set() {
+        notes.push("[hidden]".to_owned());
+    }
+    let aliases: Vec<&str> = command.get_all_aliases().collect();
+    if !aliases.is_empty() {
+        notes.push(format!("[aliases: {}]", aliases.join(", ")));
+    }
+    let about = command.get_about().or(command.get_long_about());
+    out.push_str(&row(path, &notes, about));
+    let declared = |arg: &&clap::Arg| path == "swoosh" || !arg.is_global_set();
+    for arg in command.get_arguments().filter(declared) {
+        let (form, notes) = argument(arg);
+        let help = arg.get_help().or(arg.get_long_help());
+        out.push_str(&row(&format!("  {form}"), &notes, help));
+    }
+    for sub in command
+        .get_subcommands()
+        .filter(|sub| sub.get_name() != "help")
+    {
+        render(sub, &format!("{path} {}", sub.get_name()), out);
+    }
+}
+
+/// An argument's form as it is typed (`-c, --count <n>`, `<machine>`, `[<dir>]`, `<path>...`), and its notes:
+/// hidden, required, its variable, its default, the values it takes and its aliases.
+#[cfg(target_os = "linux")]
+fn argument(arg: &clap::Arg) -> (String, Vec<String>) {
+    let range = arg.get_num_args().unwrap_or_default();
+    let mut values: Vec<String> = match arg.get_value_names() {
+        Some(names) => names.iter().map(|name| format!("<{name}>")).collect(),
+        None if range.takes_values() => vec![format!("<{}>", arg.get_id())],
+        None => Vec::new(),
+    };
+    if range.max_values() > values.len()
+        && let Some(last) = values.last_mut()
+    {
+        last.push_str("...");
+    }
+    let values = values.join(" ");
+    let form = if arg.is_positional() {
+        if arg.is_required_set() {
+            values
+        } else {
+            format!("[{values}]")
+        }
+    } else {
+        let short = arg.get_short().map(|short| format!("-{short}"));
+        let long = arg.get_long().map(|long| format!("--{long}"));
+        let names: Vec<String> = short.into_iter().chain(long).collect();
+        format!("{} {values}", names.join(", "))
+            .trim_end()
+            .to_owned()
+    };
+    let defaults: Vec<_> = arg
+        .get_default_values()
+        .iter()
+        .map(|value| value.as_os_str().to_string_lossy())
+        .collect();
+    let mut notes = Vec::new();
+    if arg.is_hide_set() {
+        notes.push("[hidden]".to_owned());
+    }
+    if arg.is_required_set() && !arg.is_positional() {
+        notes.push("[required]".to_owned());
+    }
+    if let Some(env) = arg.get_env() {
+        notes.push(format!("[env: {}]", env.to_string_lossy()));
+    }
+    if range.takes_values() && !defaults.is_empty() {
+        notes.push(format!("[default: {}]", defaults.join(", ")));
+    }
+    let possible: Vec<String> = arg
+        .get_possible_values()
+        .iter()
+        .map(|value| {
+            let hidden = if value.is_hide_set() { " (hidden)" } else { "" };
+            format!("{}{hidden}", value.get_name())
+        })
+        .collect();
+    if range.takes_values() && !possible.is_empty() {
+        notes.push(format!("[values: {}]", possible.join(", ")));
+    }
+    let long = arg.get_all_aliases().unwrap_or_default();
+    let short = arg.get_all_short_aliases().unwrap_or_default();
+    let aliases: Vec<String> = long
+        .iter()
+        .map(|alias| format!("--{alias}"))
+        .chain(short.iter().map(|alias| format!("-{alias}")))
+        .collect();
+    if !aliases.is_empty() {
+        notes.push(format!("[aliases: {}]", aliases.join(", ")));
+    }
+    (form, notes)
+}
+
+/// One line of the tree: `head`, each note a space after it, and the help's first line two spaces after.
+#[cfg(target_os = "linux")]
+fn row(head: &str, notes: &[String], help: Option<&clap::builder::StyledStr>) -> String {
+    let mut line = head.to_owned();
+    for note in notes {
+        line.push(' ');
+        line.push_str(note);
+    }
+    let help = help.map(ToString::to_string).unwrap_or_default();
+    if let Some(first) = help
+        .lines()
+        .next()
+        .map(str::trim_end)
+        .filter(|first| !first.is_empty())
+    {
+        line.push_str("  ");
+        line.push_str(first);
+    }
+    line.push('\n');
+    line
+}
+
+/// Where `file` and `rendered` differ, as one unified-diff hunk: the lines both share at the start and the
+/// end are dropped, and what is left of each follows, `-` from the file and `+` from the render.
+#[cfg(target_os = "linux")]
+fn hunk(file: &str, rendered: &str) -> String {
+    let (old, new): (Vec<&str>, Vec<&str>) = (file.lines().collect(), rendered.lines().collect());
+    let head = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+    let tail = old[head..]
+        .iter()
+        .rev()
+        .zip(new[head..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let (old, new) = (&old[head..old.len() - tail], &new[head..new.len() - tail]);
+    let mut out = format!(
+        "--- tests/tree.txt\n+++ the render\n@@ -{},{} +{},{} @@\n",
+        head + 1,
+        old.len(),
+        head + 1,
+        new.len()
+    );
+    for line in old {
+        out.push_str(&format!("-{line}\n"));
+    }
+    for line in new {
+        out.push_str(&format!("+{line}\n"));
+    }
+    out
 }
 
 /// Help is held as rows: clap's frame (each page's about line, its `Usage:` line and its headings) is held
