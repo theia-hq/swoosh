@@ -171,14 +171,15 @@ impl JoinCmd {
         }
         if until <= io.now {
             eyre::bail!(
-                "this invite ended on {}. With your root: swoosh invite {name} (for a device that starts from \
-                 its invite each time: swoosh invite {name} --new-key), then join what it prints.",
+                "this invite ended on {}\n  With your root, run:\n    swoosh invite {name}\n  For a device that \
+                 starts from its invite each time, run:\n    swoosh invite {name} --new-key\n  Then join what \
+                 it prints.",
                 Date(unix(until)),
                 name = invite.name
             );
         }
         if swoosh::config::is_revoked(home, root)? {
-            eyre::bail!("root:{root} was revoked on this machine; recovery is a new root.");
+            eyre::bail!("root:{root} was revoked on this machine\n  Recovery is a new root.");
         }
         let locked = matches!(stored, Some(Stored::Locked(_)));
         if locked && invite.seed.is_none() && !io.prompt.terminal() {
@@ -436,7 +437,7 @@ fn fields(text: &str) -> usize {
 /// no other root's devices.
 fn refuse_if_admitting(home_lock: &HomeWrite, home: &Home) -> eyre::Result<()> {
     if ServeLock::admitting(home_lock, home)?.is_some() {
-        eyre::bail!("swoosh serve is running; stop it first: swoosh stop");
+        eyre::bail!("swoosh serve is running\n  Stop it first:\n    swoosh stop");
     }
     Ok(())
 }

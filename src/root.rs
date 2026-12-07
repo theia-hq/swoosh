@@ -81,11 +81,12 @@ const SYNC_BOUND: Duration = Duration::from_secs(10);
 const OFFER_BOUND: Duration = Duration::from_secs(20);
 
 /// The refusal when a root is to be made with nobody at a terminal to choose its passphrase.
-pub(crate) const MINT_NEEDS_TERMINAL: &str = "making your root asks you to choose its passphrase, which needs a terminal once: run this at one.";
+pub(crate) const MINT_NEEDS_TERMINAL: &str =
+    "making your root needs a terminal once, to choose its passphrase\n  Run it at a terminal.";
 
 /// The refusal when a root is to be used with nobody at a terminal to type its passphrase.
 pub(crate) const UNLOCK_NEEDS_TERMINAL: &str =
-    "using your root asks for its passphrase, which needs a terminal: run this at one.";
+    "using your root asks for its passphrase, which needs a terminal\n  Run it at a terminal.";
 
 /// The refusal of an act that only a machine keeping no root may run (`join`, `leave`), where a root is kept:
 /// the two commands that take it off this machine, each alone under the step it takes.
@@ -219,13 +220,13 @@ pub enum RootError {
     #[error("a key stored on this machine is not a usable key: refusing to use it")]
     Key(#[from] nauthy::KeyError),
     /// The root's key file is plain.
-    #[error(
-        "this root key is not sealed, and swoosh never writes one that way: it was changed outside swoosh. \
-        Use another copy."
-    )]
+    #[error("this root key is not sealed\n  It was changed outside swoosh.\n  Use another copy.")]
     Plain,
     /// The root's key file opens with a method this build does not know.
-    #[error("this root opens with method {found}, which this build does not support.")]
+    #[error(
+        "this root opens with method {found}, which this build does not support\n  Open it with a swoosh that \
+         supports method {found}."
+    )]
     Method {
         /// The method byte.
         found: u8,
@@ -246,7 +247,8 @@ pub enum RootError {
     },
     /// The copy cannot be written, and the act records what it signs there.
     #[error(
-        "this copy of your root cannot be written ({}); using your root must record what it signs.",
+        "this copy of your root cannot be written\n  The copy is in:\n  {}\n  Using your root records what it \
+         signs there.",
         EscapedPath(.dir)
     )]
     ReadOnly {
@@ -275,8 +277,9 @@ pub enum RootError {
     },
     /// The root has revoked as many unexpired ids as one update can carry.
     #[error(
-        "your root has revoked {count} links and devices that have not ended yet, the most it can publish at \
-        once. The oldest end on {oldest}; or replace your root (swoosh revoke --help)."
+        "your root has revoked {count} links and devices that have not ended\n  That is the most it can publish \
+         at once.\n  The oldest ends on {oldest}.\n  To read how to replace your root:\n    swoosh revoke \
+         --help"
     )]
     TooManyRevoked {
         /// The unexpired revoked ids.
@@ -328,8 +331,8 @@ pub enum RootError {
     },
     /// A new key was asked for a device that holds the most renewals in force.
     #[error(
-        "me/{name} has {MAX_IDS} renewals in force until {earliest}. To hand it a new key now: swoosh \
-        revoke me/{name}, then swoosh invite {name} --new-key."
+        "me/{name} has {MAX_IDS} renewals in force\n  The earliest ends on {earliest}.\n  To hand it a new key \
+         now:\n    swoosh revoke me/{name}\n  Then invite a new key:\n    swoosh invite {name} --new-key"
     )]
     RenewalsInForce {
         /// The device.
@@ -345,7 +348,7 @@ pub enum RootError {
     },
     /// A live device already has this name, under another key.
     #[error(
-        "me/{name} is {}. To replace it: swoosh revoke me/{name}, then invite the new key.",
+        "me/{name} is taken by {}\n  To replace it:\n    swoosh revoke me/{name}\n  Then invite the new key.",
         crate::credential::short(.key)
     )]
     NameTaken {
@@ -436,14 +439,15 @@ pub enum RootError {
     /// revoked a device the act added, renewed or handed a new key, gave a device it added's name away, or
     /// already listed a key it added; or its own cut did not fold here as the newest update. Nothing was
     /// offered.
-    #[error("your devices' list changed while this ran: run it again.")]
+    #[error("the list of your devices changed while this ran\n  Run it again.")]
     ListChanged,
     /// A device the act revokes is listed, since its caller resolved it, under a key the caller never saw:
     /// the device got a new key, or its name passed to another device. Revoking the key the caller found
     /// would leave the device live, and running the revoke again would take whatever the name holds now,
-    /// so the refusal names no command. Nothing was cut or offered.
+    /// so the refusal names no command that revokes. Nothing was cut or offered.
     #[error(
-        "me/{name} is now listed under a key this revoke did not see, so your root did not revoke it"
+        "me/{name} is listed under another key now\n  Your root did not revoke it.\n  To see what is \
+         listed:\n    swoosh status"
     )]
     NameMoved {
         /// The device's name.

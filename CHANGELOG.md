@@ -33,6 +33,8 @@ All notable changes to swoosh, newest first.
   it with a person instead.
 
 ### Changed
+- **A date prints as `25 Feb 2027`, in your local time.** It printed `2027-02-25`, the UTC day. Where the system cannot say the local time, the UTC day prints in the same form.
+- **Refusals and results about your root, key and home put one sentence on each line, and each command alone.** This covers `root backup`, `root forget`, `root lock`, `root restore` and `sync`; the refusals of root acts for a name that is taken or moved, a device that keeps its own key, a root at its limit of devices, keys, renewals or revoked ids, a list that changed meanwhile, an unsealed or unsupported root key, a copy that cannot be written, and no terminal for the passphrase; `join` refusing an ended invite or a revoked root; `serve` refusing a key as a root or a runtime directory; and `join` or a key replacement refusing while `swoosh serve` runs.
 - **A file or folder swoosh could not open, read, write or lock is named with a short reason.** `swoosh send` skips a
   file with `skip a.txt: could not open it: permission denied`, not `skip a.txt: open: Permission denied (os error
   13)`. The reasons are `not found`, `permission denied`, `not a directory`, `is a directory`, `already exists`, `the

@@ -153,8 +153,8 @@ async fn sync_refuses_each_standing_that_is_not_a_device() {
     assert!(
         line.starts_with("this machine's records disagree (")
             && line.ends_with(
-                "): swoosh cannot tell which root it trusts. A root kept on this machine stays. To \
-                 start over: swoosh leave"
+                ")\n  This machine cannot tell which root to trust.\n  A root kept on this machine \
+                 stays.\n  To start over:\n    swoosh leave"
             ),
         "{line}"
     );

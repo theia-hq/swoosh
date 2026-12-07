@@ -284,11 +284,11 @@ pub fn damaged_line(what: &Disagreement) -> String {
         }
         Disagreement::PinWithoutStanding { .. } => UNFINISHED_LEAVE.to_owned(),
         what @ Disagreement::UnreadableRoot { .. } => format!(
-            "this machine's records disagree ({what}); swoosh cannot tell which root it trusts"
+            "this machine's records disagree ({what})\n  This machine cannot tell which root to trust."
         ),
         what => format!(
-            "this machine's records disagree ({what}): swoosh cannot tell which root it trusts. A root \
-             kept on this machine stays. To start over: swoosh leave"
+            "this machine's records disagree ({what})\n  This machine cannot tell which root to trust.\n  A \
+             root kept on this machine stays.\n  To start over:\n    swoosh leave"
         ),
     }
 }

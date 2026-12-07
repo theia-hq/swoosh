@@ -1419,7 +1419,7 @@ async fn a_root_act_with_no_terminal_refuses_before_the_prompt() {
     );
     assert_eq!(
         refused.to_string(),
-        "using your root asks for its passphrase, which needs a terminal: run this at one."
+        "using your root asks for its passphrase, which needs a terminal\n  Run it at a terminal."
     );
     assert_eq!(prompt.0.events(), 0);
 }
@@ -1605,7 +1605,8 @@ async fn the_device_refusals_print_their_lines() {
     assert_eq!(
         line,
         format!(
-            "me/phone is {}. To replace it: swoosh revoke me/phone, then invite the new key.",
+            "me/phone is taken by {}\n  To replace it:\n    swoosh revoke me/phone\n  Then invite the new \
+             key.",
             short(PHONE)
         )
     );
@@ -2503,7 +2504,7 @@ async fn a_device_added_whose_name_the_list_gave_away_meanwhile_stops_the_act() 
     assert!(matches!(error, RootError::ListChanged), "{error:?}");
     assert_eq!(
         error.to_string(),
-        "your devices' list changed while this ran: run it again."
+        "the list of your devices changed while this ran\n  Run it again."
     );
 }
 
@@ -2596,8 +2597,9 @@ async fn a_device_the_list_handed_a_new_key_meanwhile_is_never_left_live_by_a_re
     assert!(matches!(error, RootError::NameMoved { .. }), "{error:?}");
     assert_eq!(
         error.to_string(),
-        "me/laptop is now listed under a key this revoke did not see, so your root did not revoke it",
-        "the refusal names no command: running the revoke again would take the name's new key"
+        "me/laptop is listed under another key now\n  Your root did not revoke it.\n  To see what is \
+         listed:\n    swoosh status",
+        "the refusal names no revoke: running the revoke again would take the name's new key"
     );
     assert!(
         out.is_empty(),

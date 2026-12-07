@@ -161,7 +161,8 @@ fn leave_new_key_refuses_while_serve_runs() {
     assert!(!leave.status.success());
     assert_eq!(
         stderr.trim_end(),
-        "error: swoosh serve is running; stop it first: swoosh stop",
+        "error: swoosh serve is running, or this machine's key is being replaced\n  If it is serve, stop it:\n    \
+         swoosh stop\n  If it is a key replacement, wait for it to finish.",
         "the serving node's lock refuses the new key"
     );
     assert!(leave.stdout.is_empty(), "no new key is printed");
@@ -208,7 +209,7 @@ fn join_refuses_while_an_admitting_serve_runs() {
     assert!(!join.status.success(), "refused: {stderr}");
     assert_eq!(
         stderr.trim_end(),
-        "error: swoosh serve is running; stop it first: swoosh stop"
+        "error: swoosh serve is running\n  Stop it first:\n    swoosh stop"
     );
     for file in ["key.cert", "root.pub", "invited-by"] {
         assert!(!scratch.home.join(file).exists(), "{file} is not written");

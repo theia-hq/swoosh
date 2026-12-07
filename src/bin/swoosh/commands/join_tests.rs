@@ -1042,8 +1042,9 @@ async fn join_refuses_an_invite_whose_standing_has_passed() {
     refused_before_writing(
         &ran,
         &format!(
-            "this invite ended on {}. With your root: swoosh invite laptop (for a device that starts from its \
-             invite each time: swoosh invite laptop --new-key), then join what it prints.",
+            "this invite ended on {}\n  With your root, run:\n    swoosh invite laptop\n  For a device that \
+             starts from its invite each time, run:\n    swoosh invite laptop --new-key\n  Then join what it \
+             prints.",
             swoosh::root::Date(until)
         ),
         &home,
@@ -1083,7 +1084,7 @@ async fn join_refuses_while_serve_admit_runs() {
     let ran = join(&home, &for_me()).await;
     refused_before_writing(
         &ran,
-        "swoosh serve is running; stop it first: swoosh stop",
+        "swoosh serve is running\n  Stop it first:\n    swoosh stop",
         &home,
         &before,
     );
@@ -1305,7 +1306,7 @@ async fn join_refuses_a_root_revoked_here() {
     refused_before_writing(
         &ran,
         &format!(
-            "root:{} was revoked on this machine; recovery is a new root.",
+            "root:{} was revoked on this machine\n  Recovery is a new root.",
             root(ROOT)
         ),
         &home,

@@ -103,7 +103,10 @@ impl HomeWrite {
 #[derive(Debug, thiserror::Error)]
 pub enum ServeLockError {
     /// A running `serve` holds it, or a command replacing this machine's key does.
-    #[error("swoosh serve is running; stop it first: swoosh stop")]
+    #[error(
+        "swoosh serve is running, or this machine's key is being replaced\n  If it is serve, stop it:\n    \
+         swoosh stop\n  If it is a key replacement, wait for it to finish."
+    )]
     Held,
     /// It could not be opened or taken.
     #[error(transparent)]

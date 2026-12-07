@@ -4425,7 +4425,7 @@ async fn serve_admit_refuses_what_it_must_not_admit() {
     let held = serving(home.clone()).await;
     assert_eq!(
         refusal(super::admitting(&held, &home, own, own).await),
-        "that is this machine's key, not a root."
+        "that is this machine's key, not a root\n  Give the key of your root."
     );
 
     let home = scratch("revoked");

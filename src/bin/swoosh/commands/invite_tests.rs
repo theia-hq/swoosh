@@ -593,7 +593,8 @@ async fn invite_live_label_other_key_refuses() {
     refused_before_writing(
         &ran,
         &format!(
-            "me/laptop is {}. To replace it: swoosh revoke me/laptop, then invite the new key.",
+            "me/laptop is taken by {}\n  To replace it:\n    swoosh revoke me/laptop\n  Then invite the new \
+             key.",
             swoosh::credential::short(&key(LAPTOP))
         ),
         &home,
@@ -1669,8 +1670,8 @@ async fn invite_new_key_refuses_a_row_at_four_renewals() {
     refused_before_writing(
         &ran,
         &format!(
-            "me/ci has 4 renewals in force until {}. To hand it a new key now: swoosh revoke me/ci, then \
-             swoosh invite ci --new-key.",
+            "me/ci has 4 renewals in force\n  The earliest ends on {}.\n  To hand it a new key now:\n    \
+             swoosh revoke me/ci\n  Then invite a new key:\n    swoosh invite ci --new-key",
             Date(ends[0])
         ),
         &home,

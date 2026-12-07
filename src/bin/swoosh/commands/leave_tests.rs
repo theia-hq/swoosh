@@ -451,11 +451,10 @@ async fn after_leave_a_torn_root_key_names_no_command() {
         .await
         .unwrap();
     let out = String::from_utf8(out).unwrap();
-    assert_eq!(
-        out.lines().last(),
-        Some(
-            "this machine's records disagree (root.key is not a root key); swoosh cannot \
-             tell which root it trusts"
+    assert!(
+        out.trim_end().ends_with(
+            "\nthis machine's records disagree (root.key is not a root key)\n  This machine cannot \
+             tell which root to trust."
         ),
         "{out}"
     );
@@ -671,7 +670,7 @@ async fn leave_new_key_refuses_while_serve_runs() {
     let ran = leave(&home, &["--new-key"]).await;
     assert_eq!(
         ran.refusal(),
-        "swoosh serve is running; stop it first: swoosh stop"
+        "swoosh serve is running, or this machine's key is being replaced\n  If it is serve, stop it:\n    swoosh stop\n  If it is a key replacement, wait for it to finish."
     );
     assert!(ran.out.is_empty());
     assert!(snapshot(home.dir()) == before, "nothing is written");

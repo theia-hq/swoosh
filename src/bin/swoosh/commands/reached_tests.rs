@@ -247,7 +247,7 @@ fn the_partial_landing_gives_one_reason_per_cause() {
         ),
         (
             RootError::ListChanged,
-            "not told\n\n  your devices' list changed while this ran: run it again.",
+            "not told\n\n  the list of your devices changed while this ran\n    Run it again.",
         ),
     ];
     let mut reasons = Vec::new();

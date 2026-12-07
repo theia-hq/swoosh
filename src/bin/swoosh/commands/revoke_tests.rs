@@ -1142,9 +1142,10 @@ async fn a_revoke_never_leaves_live_a_device_its_own_sync_rekeyed() {
         ran.refusal(),
         partial(
             "not told",
-            "  me/laptop is now listed under a key this revoke did not see, so your root did not revoke it"
+            "  me/laptop is listed under another key now\n    Your root did not revoke it.\n    To see what is \
+             listed:\n      swoosh status"
         ),
-        "the rows, then the cause, which names no command: running the revoke again would take the name's new key"
+        "the rows, then the cause, which names no revoke: running the revoke again would take the name's new key"
     );
     assert!(!ran.tape.text().contains("<offer>"), "nothing is offered");
     assert!(
@@ -2596,7 +2597,7 @@ async fn revoke_a_device_whose_root_step_stops_prints_the_partway_line_then_its_
         "me/laptop is blocked on this machine only\n  this machine   blocks it now\n  your devices   not told"
     );
     assert!(
-        cause.starts_with("  this copy of your root cannot be written ("),
+        cause.starts_with("  this copy of your root cannot be written\n"),
         "{refusal}"
     );
     assert!(!ran.err.contains("revoked"), "{}", ran.err);
