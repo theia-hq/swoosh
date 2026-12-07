@@ -33,7 +33,7 @@ use crate::screen::{Block, Cell, Paint, Screen, Style};
 )]
 #[derive(Debug, Args)]
 pub struct LockCmd {
-    /// The lock; omit to show them
+    /// A method; omit to show them
     #[arg(value_name = "method")]
     method: Option<LockMethod>,
     /// Take this lock off

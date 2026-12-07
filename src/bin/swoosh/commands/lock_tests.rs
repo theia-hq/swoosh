@@ -502,7 +502,10 @@ fn lock_remove_help_names_this_lock() {
         .render_help()
         .to_string();
     assert!(help.contains("Take this lock off"), "{help}");
-    assert!(help.contains("The lock; omit to show them"), "{help}");
+    assert!(
+        help.contains("A method; omit to show them"),
+        "{help}"
+    );
 }
 
 /// What a write that landed and could not be read back prints, under the act's own first line at `{act}`.

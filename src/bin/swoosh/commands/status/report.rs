@@ -857,7 +857,7 @@ fn who(admits: control::Admits) -> &'static str {
 fn what(route: &str) -> &'static str {
     match route {
         CONTROL_SERVE_SERVICE => "stops it, lists its services",
-        SYNC_SERVICE => "syncs your device list",
+        SYNC_SERVICE => "syncs the list of your devices",
         RENEWAL_SERVICE => "renews your devices",
         LOOKUP_ROOT_SERVICE => "says which root vouches for it",
         _ => "",

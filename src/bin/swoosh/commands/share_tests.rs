@@ -616,7 +616,7 @@ async fn every_share_states_what_it_gives() {
             "{args:?}: the end is a clock time: {clock:?}"
         );
         let mut rest = vec![format!(
-            "the link dials this machine: it works while this machine serves {}.",
+            "The link works while this machine serves {}.",
             args[0]
         ), "This link is for the next bare swoosh serve.".to_owned(),
             format!("Saved policy does not mark {} off.", args[0])];

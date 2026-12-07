@@ -223,14 +223,22 @@ const RETIRED: Retired = Retired {
             grant, revoke-root, passphrase",
 };
 
-/// What a line may print though a word of it is retired: the flags and variables the product has, and the
-/// prompt for the root's passphrase.
-const ALLOWED: [&str; 5] = [
+/// What a line may print though a word of it is retired, each a name the product ships, blanked before
+/// the scan so the word stays caught anywhere else: the flags and variables the product has, the prompt
+/// for the root's passphrase, the internal routes `status` lists, ssh's own file, and the ssh entry as
+/// `serve.toml` writes it (a bare `sshd:` stays caught).
+const ALLOWED: [&str; 11] = [
     "--home",
     "--peer",
     "SWOOSH_HOME",
     "SWOOSH_PEER",
     "root passphrase:",
+    "control.serve",
+    "control.sync",
+    "control.renewal",
+    "lookup.root",
+    "known_hosts",
+    "ssh=sshd:",
 ];
 
 /// The words before a relay's host, which the transport names and may spell an engine's.

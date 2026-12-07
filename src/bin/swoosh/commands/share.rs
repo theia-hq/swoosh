@@ -358,10 +358,7 @@ impl Issue {
                 writeln!(err, "{who} {gives}{before_until}until {until}:\n  {key}")?;
             }
         }
-        writeln!(
-            err,
-            "the link dials this machine: it works while this machine serves {service}."
-        )?;
+        writeln!(err, "The link works while this machine serves {service}.")?;
         match &self.target.basis {
             ShareBasis::Live { refused: false, .. } => {}
             ShareBasis::Live { refused: true, .. } => writeln!(

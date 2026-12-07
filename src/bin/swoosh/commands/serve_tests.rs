@@ -678,15 +678,15 @@ fn an_explicit_start_on_a_fresh_home_shows_no_defaults_as_saved() {
 fn serving_rows_keep_bound_only_and_adjacent_saved_alternatives() {
     use swoosh::serve::Started;
     let started = Started::Named(vec![
-        "web=tcp:bound:1".to_owned(),
-        "logs=file:/bound logs".to_owned(),
+        "web=tcp:one:1".to_owned(),
+        "logs=file:/some logs".to_owned(),
     ]);
-    let saved = Started::Resumed(vec!["web=tcp:saved:2".to_owned(), "ping=ping:".to_owned()]);
+    let saved = Started::Resumed(vec!["web=tcp:two:2".to_owned(), "ping=ping:".to_owned()]);
     let manifest = vec![entry_open("logs", TargetKind::RawStream, None)];
     let out = serving_block(&started, Some(&saved), &manifest).unwrap();
     assert_eq!(
         out,
-        "serving\n  selection       this run only (not saved)\n  web             your devices          tcp:bound:1\n  web             saved for bare start  tcp:saved:2\n  logs            anyone                file:/bound logs\n  ping            saved for bare start  ping:\n  saved services  apply to the next bare or --with/--without serve\n"
+        "serving\n  selection       this run only (not saved)\n  web             your devices          tcp:one:1\n  web             saved for bare start  tcp:two:2\n  logs            anyone                file:/some logs\n  ping            saved for bare start  ping:\n  saved services  apply to the next bare or --with/--without serve\n"
     );
     let values = [
         "this run only",
@@ -723,7 +723,7 @@ fn serving_rows_keep_bound_only_and_adjacent_saved_alternatives() {
     let unavailable = serving_block(&started, None, &manifest).unwrap();
     assert!(!unavailable.contains("saved for bare start"));
     assert!(!unavailable.contains("saved services  apply"));
-    assert!(unavailable.contains("file:/bound logs"));
+    assert!(unavailable.contains("file:/some logs"));
 }
 
 #[test]

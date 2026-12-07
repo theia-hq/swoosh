@@ -22,7 +22,7 @@ pub enum LocalDetailLimit {
 impl fmt::Display for LocalDetailLimit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::BoundCount => "256 bound services",
+            Self::BoundCount => "256 services",
             Self::NameBytes => "63 bytes per service name",
             Self::TargetBytes => "4096 bytes per target",
             Self::PayloadBytes => "8192 payload bytes",

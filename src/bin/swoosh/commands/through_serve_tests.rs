@@ -484,8 +484,8 @@ async fn an_ended_standing_names_the_own_binds_remedy_when_serve_says_who_it_is(
         contacts: &contacts,
     };
     let this = NodeId::from_ed25519_secret(&[0x62; 32]);
-    let head = "error: this device's standing has ended, so a machine that admits only your devices \
-                will refuse this dial";
+    let head = "error: this machine stopped being one of your devices\n  A machine that admits only your \
+                devices will refuse this connection.";
     let named = pipe
         .refused(OpenRefusal::StandingEnded, &Serve(Some(this)))
         .await;

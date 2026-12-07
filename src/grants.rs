@@ -749,22 +749,22 @@ pub enum LedgerError {
         source: std::io::Error,
     },
     /// A line has invalid fields or an expiry date that cannot be represented.
-    #[error("grants ledger has a malformed line")]
+    #[error("the links file has a malformed line")]
     Malformed,
     /// A line named a grant kind that is not `device`, `fleet`, or `bearer`.
-    #[error("grants ledger has an unknown grant kind {0:?}")]
+    #[error("the links file has an unknown kind of link {0:?}")]
     Kind(String),
     /// A line named a delegation that is not `delegable` or `sealed`.
-    #[error("grants ledger has an unknown delegation {0:?}")]
+    #[error("the links file has an unknown pass-on value {0:?}")]
     Delegation(String),
     /// A line's service field was not a valid service name.
-    #[error("a saved access entry has an invalid service name")]
+    #[error("the links file has an invalid service name")]
     Service(#[source] ServiceParseError),
     /// A line's served-target field was not a target: no scheme a `serve` binds, or a control character.
-    #[error("grants ledger has an invalid served target {0:?}")]
+    #[error("the links file has an invalid served target {0:?}")]
     Served(String),
     /// A line's expiry field was not a decimal number of seconds.
-    #[error("a saved access entry has an invalid expiry")]
+    #[error("the links file has an invalid end date")]
     Expiry(#[source] ParseIntError),
     /// A line's root-id field was not valid hex.
     #[error("the links file has an invalid root id")]

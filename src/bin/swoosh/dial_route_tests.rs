@@ -1331,8 +1331,8 @@ fn one_open_table_for_stop_through_serve() {
             // Its remedy renews this device by name, never by a key.
             (
                 || Reply::Refuse(OpenRefusal::StandingEnded),
-                "this device's standing has ended, so a machine that admits only your devices will \
-                 refuse this dial\n  Renew it where your root is kept:\n    swoosh invite <name>\n",
+                "this machine stopped being one of your devices\n  A machine that admits only your devices \
+                 will refuse this connection.\n  Renew it where your root is kept:\n    swoosh invite <name>\n",
             ),
             (
                 || Reply::Version,
