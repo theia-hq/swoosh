@@ -212,7 +212,9 @@ fn every_help_row_is_one_capitalized_phrase() {
 /// No rendered help names a word the glossary cut. Red when one comes back, in any row or paragraph.
 #[test]
 fn help_names_no_retired_word() {
-    const RETIRED: [&str; 6] = ["node", "petname", "overlay", "iperf", "peer", "peers"];
+    const RETIRED: [&str; 8] = [
+        "node", "petname", "overlay", "iperf", "peer", "peers", "mint", "origin",
+    ];
     let mut found = Vec::new();
     for (path, mut command) in every_command() {
         for page in pages(&mut command) {

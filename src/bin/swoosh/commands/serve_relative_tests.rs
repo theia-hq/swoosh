@@ -80,7 +80,8 @@ fn relative_help_and_running_refusal_keep_the_approved_words() {
         "Also serve this service, for this run",
         "Omit a saved/default service for this run",
         "With none named and no --with or --without, it serves the saved\n          services, or ping and speed if none are saved.",
-        "Repeat or combine these flags; positional definitions cannot be\n          used with them.",
+        "Repeat it to add more; it cannot be used with positional services.",
+        "Repeat it to omit more; it cannot be used with positional services.",
     ] {
         assert!(help.contains(words), "missing {words:?}: {help}");
     }

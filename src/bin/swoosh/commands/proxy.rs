@@ -39,14 +39,14 @@ use crate::commands::machine;
 use crate::commands::route::{Pipe, Route};
 use crate::commands::through_serve::{StandingEnded, raise_open_files};
 
-/// Mint a local URL that reaches an origin through a machine you name (your own exit, over the overlay).
+/// Reach a website through a machine you name
 #[derive(Debug, Args)]
 pub struct ProxyCmd {
     // Positional and first, like every verb's machine: the machine is never optional, and a flag that
     // is never optional is a positional.
     #[arg(value_name = "machine", help = machine::HELP)]
     pub peer: Peer,
-    /// The origin URL; request path and query go after it
+    /// The website's URL; request path and query go after it
     // Parsed here, so a URL that does not parse is a usage error before anything is dialed, and each
     // request joins onto the one parsed value instead of re-reading the text.
     #[arg(value_name = "url")]

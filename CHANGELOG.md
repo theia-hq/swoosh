@@ -38,6 +38,9 @@ All notable changes to swoosh, newest first.
 - **`ssh` says `First connection to me/nas; its key:` and prints the key whole on the next line,** where it printed `swoosh: pinning <key> on first connection (over the authenticated overlay)`. A machine with no name is `that machine`.
 - **`serve --local` prints `swoosh is serving, with relays off`, and the banner and `status` show a `relays` row of `on` or `off (--local)`,** where the row was `internet`. The row names the setting, not whether a relay is connected.
 - **`speed` puts `now` before the path, as `path   now direct` or `path   now relayed through <host>`, when the path changed during the run.**
+- **Help no longer says `mint` or `origin`.** `proxy` reads `Reach a website through a machine you name`, and `invite`'s key
+  argument points to `swoosh key`.
+- **`serve --help` drops the long notes under `--with` and `--without`.**
 - **A date prints as `25 Feb 2027`, in your local time.** It printed `2027-02-25`, the UTC day. Where the system cannot say the local time, the UTC day prints in the same form.
 - **Refusals and results about your root, key and home put one sentence on each line, and each command alone.** This covers `root backup`, `root forget`, `root lock`, `root restore` and `sync`; the refusals of root acts for a name that is taken or moved, a device that keeps its own key, a root at its limit of devices, keys, renewals or revoked ids, a list that changed meanwhile, an unsealed or unsupported root key, a copy that cannot be written, and no terminal for the passphrase; `join` refusing an ended invite or a revoked root; `serve` refusing a key as a root or a runtime directory; and `join` or a key replacement refusing while `swoosh serve` runs.
 - **A file or folder swoosh could not open, read, write or lock is named with a short reason.** `swoosh send` skips a
