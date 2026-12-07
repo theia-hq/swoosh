@@ -72,13 +72,18 @@ fn now() -> u64 {
         .as_secs()
 }
 
-/// A fresh home holding this machine's key, locked under [`PASS`] when `locked`.
-fn scratch_with(tag: &str, locked: bool) -> Home {
+/// A home with nothing in it: no key, no root.
+fn keyless(tag: &str) -> Home {
     let seq = SCRATCH_SEQ.fetch_add(1, Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!("swoosh-leave-{tag}-{}-{seq}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     config::create_store_dir(&dir).unwrap();
-    let home = Home::resolve(Some(dir)).unwrap();
+    Home::resolve(Some(dir)).unwrap()
+}
+
+/// A fresh home holding this machine's key, locked under [`PASS`] when `locked`.
+fn scratch_with(tag: &str, locked: bool) -> Home {
+    let home = keyless(tag);
     let passphrase = Passphrase::try_from(Zeroizing::new(PASS.to_owned())).unwrap();
     let protection = if locked {
         Protection::Passphrase(&passphrase)
@@ -372,11 +377,13 @@ async fn leave_removes_the_standing_and_the_pin_and_keeps_the_revocations() {
 
 #[tokio::test]
 async fn leave_refuses_on_a_machine_that_is_no_device() {
-    let home = scratch("unpinned");
-    let before = snapshot(home.dir());
-    let ran = leave(&home, &[]).await;
-    assert_eq!(ran.refusal(), "this machine is not one of your devices.");
-    assert!(snapshot(home.dir()) == before, "nothing is written");
+    // A lone key, and no key at all: nothing to leave, and no step to take.
+    for home in [scratch("unpinned"), keyless("unpinned-keyless")] {
+        let before = snapshot(home.dir());
+        let ran = leave(&home, &[]).await;
+        assert_eq!(ran.refusal(), "this machine is not one of your devices");
+        assert!(snapshot(home.dir()) == before, "nothing is written");
+    }
 }
 
 #[tokio::test]
@@ -469,20 +476,13 @@ async fn leave_new_key_on_an_unpinned_home_replaces_the_key() {
         node(OWN),
         "the old key is kept aside"
     );
-    assert!(
-        ran.err
-            .contains(&format!("kept the old key at {}", kept.display())),
-        "{}",
-        ran.err
-    );
-    assert!(
-        ran.err
-            .contains("links this machine made under its old key stop working.")
-    );
-    assert!(
-        !ran.err.contains("no longer trusts"),
-        "it only replaces the key: {}",
-        ran.err
+    // It only replaces the key: no root block, and no step to a root.
+    assert_eq!(
+        ran.err,
+        format!(
+            "The old key is kept at:\n  {}\nLinks made with the old key stop working.\n",
+            kept.display()
+        )
     );
     assert_eq!(ran.prompts, 0, "a plain key gets a plain key");
 }
@@ -508,9 +508,13 @@ async fn leave_new_key_on_a_device_leaves_and_keeps_the_old_key_and_links_aside(
         b"a link row\n"
     );
     assert!(!home.links().exists(), "the old key's links are set aside");
+    // The kept key a block below the root's, then the step that keeps this machine a device.
     assert!(
-        ran.err
-            .contains("Give the new key to the machine that keeps your root to invite it again."),
+        ran.err.contains(&format!(
+            "swoosh revoke me/laptop\n\nThe old key is kept at:\n  {}\nLinks made with the old key stop \
+             working.\n\nGive the new key to the machine that keeps your root to invite it again.\n",
+            home.machine().join("key.replaced-2026-09-25-1").display()
+        )),
         "{}",
         ran.err
     );
@@ -551,7 +555,11 @@ async fn leave_new_key_whose_passphrase_is_not_chosen_writes_nothing() {
         };
         let refusal = ran.refusal();
         if no_terminal {
-            assert_eq!(refusal, swoosh::identity::CHOOSE_NEEDS_TERMINAL);
+            assert_eq!(
+                refusal,
+                "the new key gets a passphrase, and choosing one needs a terminal\n  Over swoosh ssh, add -t \
+                 after --."
+            );
         }
         assert!(
             snapshot(home.dir()) == before,
@@ -714,24 +722,20 @@ async fn leave_under_a_running_serve_says_its_sessions_end() {
     assert!(!home.key().exists());
 }
 
-/// `leave --new-key` on a home with no key makes one, and says nothing of an old key's links: there was
-/// no old key.
+/// `leave --new-key` on a home with no key refuses and names `key`: it replaces a key, and never makes a first
+/// one. No file is written, a lock file neither.
 #[tokio::test]
-async fn leave_new_key_on_a_home_with_no_key_names_no_old_links() {
-    let seq = SCRATCH_SEQ.fetch_add(1, Ordering::Relaxed);
-    let dir =
-        std::env::temp_dir().join(format!("swoosh-leave-keyless-{}-{seq}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    config::create_store_dir(&dir).unwrap();
-    let home = Home::resolve(Some(dir)).unwrap();
+async fn leave_new_key_on_an_empty_home_refuses() {
+    let home = keyless("new-key-keyless");
+    let before = snapshot(home.dir());
     let ran = leave(&home, &["--new-key"]).await;
-    ran.left();
     assert_eq!(
-        ran.out,
-        format!("{}\n", stored_key(&home)),
-        "stdout is the new key alone"
+        ran.refusal(),
+        "this machine has no key to replace\n  To make one:\n    swoosh key"
     );
-    assert!(!ran.err.contains("old key"), "{}", ran.err);
+    assert!(snapshot(home.dir()) == before, "nothing is written");
+    assert!(!home.machine().exists(), "no key, no key directory");
+    assert!(ran.out.is_empty() && ran.err.is_empty());
 }
 
 /// Before a list of your devices lands, `leave` names no `revoke` command: the only name it has is the

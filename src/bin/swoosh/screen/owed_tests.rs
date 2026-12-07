@@ -18,16 +18,6 @@ pub(crate) struct Owed {
 
 /// Every owed line, by the phrase that finds it.
 pub(crate) const OWED: &[Owed] = &[
-    // The bare join's lines, owed new words (SW6): the key and the command end with no sentence end.
-    Owed {
-        phrase: "This machine's key: ",
-        printed: "This machine's key: ed01v4dkhyzjc4koj42wygojwfondfi6y3tgmkvhppqhkr7sre4dgqoq",
-    },
-    Owed {
-        phrase: "On the machine where your root is kept:  swoosh invite",
-        printed: "On the machine where your root is kept:  swoosh invite laptop \
-                  ed01v4dkhyzjc4koj42wygojwfondfi6y3tgmkvhppqhkr7sre4dgqoq",
-    },
     // The first root's lines, owed new words (SW6): each passes 80, or names its root after `root`.
     Owed {
         phrase: "This makes your root on this machine: a second key,",
@@ -98,11 +88,6 @@ pub(crate) const OWED: &[Owed] = &[
         phrase: "holds a different list of your devices.",
         printed: "me/nas holds a different list of your devices. Kept every revoked key from both; your next \
                   swoosh invite or swoosh revoke settles it.",
-    },
-    // `leave --new-key`'s path line passes 80 under a long home.
-    Owed {
-        phrase: "kept the old key at ",
-        printed: "kept the old key at /var/folders/nx/6whq7tfd2x7_zlsnj1q8w8g00000gn/T/home/machine/key.replaced-1",
     },
 ];
 

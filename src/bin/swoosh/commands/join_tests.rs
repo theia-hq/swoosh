@@ -147,6 +147,14 @@ const LISTS_IT: &str = "this machine's key came in an invite, and works only wit
                         To revoke it, run this where the invite's root is kept:\n    swoosh revoke me/laptop\n  \
                         To set this machine's key aside:\n    swoosh leave\n  Then:\n    swoosh join";
 
+/// What bare `join` prints at a terminal for a key it found, up to the line that says where `name` came from.
+fn invite_for(name: &str, key: NodeId) -> String {
+    format!(
+        "To get an invite for this machine, run this where your root is kept,\n\
+         or on your first machine if you have no root yet:\n\n  swoosh invite {name} {key}\n\n"
+    )
+}
+
 /// What a change of root prints while `serve` runs: what it cut, and what it did not.
 const SESSIONS: &str = "Sessions this machine admitted under the root it no longer trusts end now,\n\
                         including one you reached it through as a device of that root.\n\
@@ -291,8 +299,11 @@ async fn run(home: &Home, setup: Setup<'_>) -> Ran {
         )
         .await;
     let err = String::from_utf8(err).unwrap();
-    // Every screen a join prints holds the law, but the lines still owed theirs.
-    crate::screen::owed::hold_but_owed(&err);
+    // Every screen a join prints holds the law, but the lines still owed theirs. A person's paste ends the
+    // prompt's line at a terminal; the capture has no echo, so the prompt and what follows are held apart.
+    for part in err.split_inclusive("Invite: ") {
+        crate::screen::owed::hold_but_owed(part);
+    }
     Ran { result, err }
 }
 
@@ -443,39 +454,55 @@ async fn bare_join_at_a_terminal_prints_the_key_and_the_invite_command() {
     )
     .await;
     ran.joined();
-    let key = node(OWN);
-    let lines: Vec<&str> = ran.err.lines().collect();
-    assert_eq!(lines[0], format!("This machine's key: {key}"));
+    // A key it found: no made line, and the invite is read after the prompt.
+    let (prompt, result) = ran.err.split_once("Invite: ").unwrap();
     assert_eq!(
-        lines[1],
-        format!("On the machine where your root is kept:  swoosh invite laptop {key}")
+        prompt,
+        format!(
+            "{}The name comes from this machine's hostname.\n\nThen paste the invite it prints.\n",
+            invite_for("laptop", node(OWN))
+        )
     );
-    assert_eq!(lines[2], "Then paste the invite here:");
     assert!(
-        lines[3].starts_with("This machine is now me/laptop, a device of this root, until "),
-        "the invite is read after the lines: {}",
-        ran.err
-    );
-
-    // A hostname that leaves no name: the literal placeholder.
-    let home = scratch("bare-terminal-no-name");
-    let ran = run(
-        &home,
-        Setup {
-            stdin: &stdin,
-            terminal_stdin: true,
-            hostname: "...",
-            ..Setup::default()
-        },
-    )
-    .await;
-    ran.joined();
-    assert!(
-        ran.err
-            .contains(&format!("swoosh invite <name> {}", node(OWN))),
+        result.starts_with("This machine is now me/laptop, a device of this root, until "),
         "{}",
         ran.err
     );
+
+    // A hostname that leaves no name: the placeholder, and the line that says to replace it. A long one: the
+    // command stays whole on its line. Each prompt is held to the law as it runs.
+    for (hostname, name) in [
+        ("...", "<name>"),
+        (
+            "a-machine-whose-hostname-runs-on-well-past-the-width-of-any-line.local",
+            "a-machine-whose-hostname-runs-on-well-past-the-width-of-any-lin",
+        ),
+    ] {
+        let home = scratch("bare-terminal-named");
+        let ran = run(
+            &home,
+            Setup {
+                stdin: &stdin,
+                terminal_stdin: true,
+                hostname,
+                ..Setup::default()
+            },
+        )
+        .await;
+        ran.joined();
+        let named = match name {
+            "<name>" => "Choose a name for this machine in place of <name>.",
+            _ => "The name comes from this machine's hostname.",
+        };
+        assert!(
+            ran.err.starts_with(&format!(
+                "{}{named}\n\nThen paste the invite it prints.\nInvite: ",
+                invite_for(name, node(OWN))
+            )),
+            "{}",
+            ran.err
+        );
+    }
 }
 
 #[tokio::test]
@@ -495,9 +522,10 @@ async fn bare_join_at_a_terminal_on_a_fresh_home_takes_a_keyed_invite() {
     .await;
     ran.joined();
     let carried = NodeId::from_ed25519_secret(&seed);
-    let printed = ran.err.lines().next().unwrap();
+    let (printed, _) = ran.err.split_once("Invite: ").unwrap();
     assert!(
-        printed.starts_with("This machine's key: ") && !printed.contains(&carried.to_string()),
+        printed.starts_with(&format!("{}\n\n", super::key::MADE))
+            && !printed.contains(&carried.to_string()),
         "{}",
         ran.err
     );
@@ -525,9 +553,11 @@ async fn the_key_bare_join_prints_outlives_a_paste_that_never_comes() {
     let _ = first.refusal();
     let key = swoosh::testkit::stored_key(&swoosh::key_file::KeyFile::machine(&home));
     assert!(
-        first
-            .err
-            .starts_with(&format!("This machine's key: {key}\n")),
+        first.err.starts_with(&format!(
+            "{}\n\n{}",
+            super::key::MADE,
+            invite_for("laptop", key)
+        )),
         "{}",
         first.err
     );
@@ -542,10 +572,9 @@ async fn the_key_bare_join_prints_outlives_a_paste_that_never_comes() {
     )
     .await;
     second.joined();
+    // Made once: the second run finds the key, and prints the same command for it.
     assert!(
-        second
-            .err
-            .starts_with(&format!("This machine's key: {key}\n")),
+        second.err.starts_with(&invite_for("laptop", key)),
         "{}",
         second.err
     );
@@ -557,8 +586,10 @@ async fn piped_join_prints_no_key_lines() {
     let home = scratch("piped");
     let ran = join(&home, &for_me()).await;
     ran.joined();
-    // The key-made lines; the unlocked key's own line names the key too, and stays.
-    assert!(!ran.err.contains("This machine's key:"), "{}", ran.err);
+    // None of the prompt: no made line, no command, no `Invite: `.
+    for line in [super::key::MADE, "swoosh invite", "Invite: "] {
+        assert!(!ran.err.contains(line), "{line}: {}", ran.err);
+    }
 }
 
 // --- what the invite's hints can and cannot do ---

@@ -5,7 +5,7 @@
 //! ([`swoosh::joining::leave`]). It keeps every revocation this machine learned, and refuses where your
 //! root is kept. `--new-key` replaces the key too, keeping the old key and its links aside; it refuses while
 //! `serve` runs, since a running `serve` is this machine's old key. On a machine that is no root's device
-//! it only replaces the key.
+//! it only replaces the key, and refuses where there is none: `key` makes a first one.
 //!
 //! A key that came in an invite ([`InviteMark`]) may be held by whoever made the invite, so plain `leave` sets
 //! it aside once the root is left, with no key in its place and nothing asked. A running `serve` is that key:
@@ -43,6 +43,9 @@ pub struct LeaveCmd {
 /// The refusal of a key that came in an invite while a `serve` runs as it, once the root is left.
 const KEY_IN_USE: &str = "this machine's key is still in use by swoosh serve\n  This machine's key came in an \
                           invite.\n  To set it aside:\n    swoosh stop\n  Then:\n    swoosh leave";
+
+/// The refusal of `--new-key` on a machine that is no root's device and has no key to replace.
+const NO_KEY: &str = "this machine has no key to replace\n  To make one:\n    swoosh key";
 
 /// What became of a key that came in an invite, as plain `leave` left.
 enum Aside {
@@ -97,8 +100,13 @@ impl LeaveCmd {
                     root: pin,
                     until: unix(until),
                 },
-                Standing::Unpinned if self.new_key => Was::Unpinned,
-                Standing::Unpinned => eyre::bail!("this machine is not one of your devices."),
+                // `--new-key` replaces a key and never makes a first one, which is `key`'s: refused before any
+                // lock file is taken.
+                Standing::Unpinned if self.new_key => match swoosh::identity::peek(home)? {
+                    Some(_) => Was::Unpinned,
+                    None => eyre::bail!("{NO_KEY}"),
+                },
+                Standing::Unpinned => eyre::bail!("this machine is not one of your devices"),
                 Standing::HoldsRoot { .. } => eyre::bail!("{}", swoosh::root::KEPT_HERE),
                 Standing::InterruptedMint { .. } => {
                     eyre::bail!(swoosh::standing::UNFINISHED_MINT)
@@ -250,20 +258,36 @@ impl LeaveCmd {
             }
             writeln!(out, "{}", replaced.key)?;
             out.flush()?;
-            // A home with no key had no old key, and no link made under one.
-            if let Some(kept) = &replaced.kept {
-                writeln!(err, "kept the old key at {}", EscapedPath(kept))?;
-                writeln!(
-                    err,
-                    "links this machine made under its old key stop working."
-                )?;
+            // The path alone on its row, as the root's key is above it. A damaged home can have had no old key,
+            // and so no link made under one.
+            let kept = replaced
+                .kept
+                .as_deref()
+                .map(|kept| EscapedPath(kept).to_string());
+            let mut after = Screen::default();
+            if let Some(kept) = &kept {
+                after = after.block(
+                    Block::default()
+                        .text("The old key is kept at:".to_owned())
+                        .row([Cell::Escaped(kept)])
+                        .text("Links made with the old key stop working.".to_owned()),
+                );
             }
             if matches!(was, Was::Device { .. }) {
-                writeln!(
-                    err,
-                    "Give the new key to the machine that keeps your root to invite it again."
-                )?;
+                after = after.block(
+                    Block::default().text(
+                        "Give the new key to the machine that keeps your root to invite it again."
+                            .to_owned(),
+                    ),
+                );
             }
+            let mut lines = Vec::new();
+            after.write(&mut lines)?;
+            // A blank line from the root's blocks, as between any two blocks.
+            if !printed.is_empty() && !lines.is_empty() {
+                writeln!(err)?;
+            }
+            err.write_all(&lines)?;
         }
         Ok(())
     }

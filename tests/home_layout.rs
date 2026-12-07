@@ -81,7 +81,7 @@ fn the_default_home_is_the_platform_state_place() {
     ] {
         let user = scratch.0.join(case);
         std::fs::create_dir_all(&user).unwrap();
-        let out = swoosh(&user, xdg, &["leave", "--new-key"]);
+        let out = swoosh(&user, xdg, &["key"]);
         assert!(out.status.success(), "{case}: {}", text(&out.stderr));
 
         #[cfg(target_os = "macos")]
@@ -159,7 +159,7 @@ fn time_machine_exclusion(path: &Path) -> Option<Vec<u8>> {
 fn machine_dir_carries_both_backup_markers() {
     let scratch = Scratch::new("markers");
     let home = scratch.0.join("home");
-    let out = swoosh_at(&home, &["leave", "--new-key"]);
+    let out = swoosh_at(&home, &["key"]);
     assert!(out.status.success(), "{}", text(&out.stderr));
     let machine = home.join("machine");
     assert!(machine.join("key").is_file(), "the key is in machine/");
@@ -230,7 +230,7 @@ fn a_loose_root_key_names_chmod_not_damage() {
 
     let scratch = Scratch::new("loose-root");
     let home = scratch.0.join("home");
-    let made = swoosh_at(&home, &["leave", "--new-key"]);
+    let made = swoosh_at(&home, &["key"]);
     assert!(made.status.success(), "{}", text(&made.stderr));
     let home = std::fs::canonicalize(&home).unwrap();
     let root = home.join("root.key");
