@@ -432,19 +432,6 @@ pub struct GrantRecord {
     pub expiry: SystemTime,
 }
 
-impl GrantRecord {
-    /// The one-word caveat the `ls` view shows for this grant: its theft/re-share posture. A bound grant is
-    /// tied to its device or fleet; a bearer slip is `delegable` or `non-delegable` by how it was issued.
-    pub fn caveat(&self) -> &'static str {
-        match (self.kind, self.delegation) {
-            (GrantKind::Device, _) => "device-bound",
-            (GrantKind::Fleet, _) => "fleet-bound",
-            (GrantKind::Bearer, Delegation::Delegable) => "delegable",
-            (GrantKind::Bearer, Delegation::Sealed) => "non-delegable",
-        }
-    }
-}
-
 /// The placeholder a bearer grant records for its holder: a bearer slip names no one (anyone holding it may
 /// present it), so there is no grantee to record.
 pub const ANYONE: &str = "-";
