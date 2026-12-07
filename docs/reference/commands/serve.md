@@ -112,7 +112,7 @@ with `--peer` can be anywhere.
 However `serve` ends (`--expires`, `swoosh stop`, ctrl-c, a service manager's stop), it prints a blank line
 and `Stopped serving.` on stderr.
 
-Your own devices reach every service this machine serves, a shell included. Everyone else gets in through a
+Your own devices reach every service this machine serves, a shell included where one is served. Everyone else gets in through a
 link this machine made ([`swoosh share`](share.md)), or through a service you open:
 
 - `--public <service>` opens that service to anyone, with no link. The shell and file receiving are never open

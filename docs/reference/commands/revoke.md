@@ -51,7 +51,7 @@ for the root's passphrase after the block is written, then offers it to your oth
 one that refused it may still admit the revoked one. A device that has not learned of it keeps admitting the
 revoked one, up to its date, and people who shared with your root keep admitting your devices until each
 one's date: tell them. Until then the revoked device still reaches everything that device serves, a shell
-included, and can stop its `swoosh serve`. From a device without your root, the revoke blocks the device on
+included where one is served, and can stop its `swoosh serve`. From a device without your root, the revoke blocks the device on
 this machine only:
 
 <!-- pending live-run: R7 -->
