@@ -130,7 +130,13 @@ async fn status(home: &Home) -> String {
 /// and holds each of these to breaking exactly its rule, so a change to one goes red here: fixed, it no
 /// longer breaks, and reworded, it no longer matches. [`every_unheld_line_still_breaks`] fails when one is
 /// no longer printed. The first match wins.
-const UNHELD: [(&str, &str, Rule); 1] = [
+const UNHELD: [(&str, &str, Rule); 2] = [
+    // `standing`'s head for a machine that keeps one root and trusts another names both, past 80.
+    (
+        "standing",
+        "this machine's records disagree (this machine keeps root:",
+        Rule::Width,
+    ),
     // A `serve.toml` that cannot be used is named on stderr by its whole path, then why.
     ("serve_toml", "/serve.toml", Rule::Width),
 ];
@@ -1042,14 +1048,15 @@ async fn status_prints_no_live_column() {
         .lines()
         .find(|line| names(line, "me/laptop", LAPTOP))
         .unwrap_or_else(|| panic!("the laptop is a row: {out}"));
+    // The date holds spaces, so it is split as the row is.
+    let until = Date(STANDING_UNTIL).to_string();
+    let key = short_key(LAPTOP);
     assert_eq!(
         laptop.split_whitespace().collect::<Vec<_>>(),
-        [
-            "me/laptop",
-            short_key(LAPTOP).as_str(),
-            "until",
-            Date(STANDING_UNTIL).to_string().as_str()
-        ],
+        ["me/laptop", key.as_str(), "until",]
+            .into_iter()
+            .chain(until.split_whitespace())
+            .collect::<Vec<_>>(),
         "{out}"
     );
 }

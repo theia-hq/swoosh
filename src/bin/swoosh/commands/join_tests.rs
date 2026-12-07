@@ -1383,7 +1383,7 @@ async fn join_refuses_a_damaged_home() {
     config::write_signet(&swoosh::testkit::lock(), &home, root(ROOT)).unwrap();
     let before = snapshot(home.dir());
     let ran = join_with(&home, &for_me(), &["--switch"]).await;
-    refused_before_writing(&ran, "To start over: swoosh leave", &home, &before);
+    refused_before_writing(&ran, "To start over:\n    swoosh leave", &home, &before);
 }
 
 #[tokio::test]
