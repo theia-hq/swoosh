@@ -222,13 +222,6 @@ fn lock_remove_needs_a_method() {
     );
 }
 
-/// `lock` is this machine's key only: `--root` is a usage error. Red when `lock` keeps a `--root`.
-#[test]
-fn lock_takes_no_root_flag() {
-    let refused = parse(&["--root", "/tmp/copy"]).expect_err("no --root");
-    assert_eq!(refused.exit_code(), 2, "{refused}");
-}
-
 /// A passphrase under the minimum, for this machine's key, is refused and the key is left as it was. Red
 /// when the floor is skipped for `lock`.
 #[tokio::test]

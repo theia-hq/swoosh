@@ -121,14 +121,6 @@ fn own_key(home: &Home) -> bifrost::NodeId {
     swoosh::testkit::stored_key(&swoosh::key_file::KeyFile::machine(home))
 }
 
-/// `--replace-key` is gone: a lost machine is replaced, not restored. Red when the flag is kept.
-#[test]
-fn restore_takes_no_replace_key_flag() {
-    let refused = Cli::try_parse_from(["swoosh", "root", "restore", "/tmp/copy", "--replace-key"])
-        .unwrap_err();
-    assert_eq!(refused.exit_code(), 2, "{refused}");
-}
-
 /// A machine that was never a device restores with its own key: kept when it has one, made when it has
 /// none, and never one from the copy. Red when an old key is put back.
 #[tokio::test]

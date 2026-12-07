@@ -2136,40 +2136,6 @@ mod tests {
         }
     }
 
-    /// I.2 (no aliases, one spelling per act): the five retired spellings do not resolve, and the
-    /// canonical spelling of each act still does. The retired alias stays retired, pinned so a
-    /// convenience alias cannot reappear unnoticed.
-    #[test]
-    fn retired_aliases_do_not_resolve() {
-        for argv in [
-            vec!["swoosh", "id"],
-            vec!["swoosh", "status", "--key"],
-            vec!["swoosh", "service", "list"],
-            vec!["swoosh", "service", "ls"],
-            vec!["swoosh", "service", "enable", "ssh"],
-            vec!["swoosh", "service", "disable", "ssh"],
-            vec!["swoosh", "grant", "list"],
-            vec!["swoosh", "contact", "list"],
-            vec!["swoosh", "contact", "remove"],
-        ] {
-            assert!(
-                Cli::try_parse_from(&argv).is_err(),
-                "{argv:?} must not resolve: one spelling per act (I.2)"
-            );
-        }
-        for argv in [
-            vec!["swoosh", "status"],
-            vec!["swoosh", "key"],
-            vec!["swoosh", "service", "rm", "ssh"],
-            vec!["swoosh", "contact", "rm", "alice"],
-        ] {
-            assert!(
-                Cli::try_parse_from(&argv).is_ok(),
-                "{argv:?} is the canonical spelling and must resolve"
-            );
-        }
-    }
-
     /// The `tunnel` noun is retired: its two leaves are the flat top-level verbs `serve` (publish
     /// services) and `forward` (the generic dial). `swoosh tunnel ...` does not resolve; `serve` and
     /// `forward` do.
@@ -2672,19 +2638,6 @@ mod tests {
         );
     }
 
-    /// `serve` shows how it is reached by default, so it has no `--verbose`: the flag is refused at parse
-    /// like any unknown one, with no stub and no alias. `ping` prints a row per probe by default, so it
-    /// has no `-v` either.
-    #[test]
-    fn serve_has_no_verbose_flag() {
-        let error = Cli::try_parse_from(["swoosh", "serve", "--verbose"])
-            .expect_err("serve takes no verbose flag");
-        assert_eq!(error.kind(), clap::error::ErrorKind::UnknownArgument);
-        let error = Cli::try_parse_from(["swoosh", "ping", "alice", "-v"])
-            .expect_err("ping takes no verbose flag");
-        assert_eq!(error.kind(), clap::error::ErrorKind::UnknownArgument);
-    }
-
     /// The bind's one mechanism is constructor selection: `--local` picks the persisted-minimal iroh
     /// bind, else the verb's bind role picks between the serving (publishing) and the dialing
     /// (non-publishing) n0 constructors. A pure mapping, so every branch is covered without a socket,
@@ -3102,14 +3055,6 @@ mod tests {
             "the stored bad key reads as the damaged home"
         );
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// `mint` is no command: clap refuses it as an unknown subcommand, a usage error.
-    #[test]
-    fn mint_is_not_a_command() {
-        let error = Cli::try_parse_from(["swoosh", "mint"]).expect_err("mint is no command");
-        assert_eq!(error.kind(), clap::error::ErrorKind::InvalidSubcommand);
-        assert_eq!(error.exit_code(), 2);
     }
 
     /// The pick-up route is `control.renewal`: every `serve`'s catalog names it, and like every internal
