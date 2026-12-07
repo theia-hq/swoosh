@@ -36,7 +36,6 @@ pub mod revoked;
 pub mod root;
 pub mod root_key;
 pub mod roster;
-pub mod secret;
 pub mod serve;
 pub mod serve_toml;
 pub mod size;
