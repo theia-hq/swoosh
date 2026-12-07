@@ -1,12 +1,12 @@
-# Run a node at login
+# Run swoosh at login
 
 A machine that should be reachable whenever it is on (a home server, a media box, a relative's desktop)
 is unreachable after every reboot until someone starts `swoosh serve` again. Point the OS service manager
 at a bare `swoosh serve`, and it starts at login and restarts on its own.
 
 Everything below runs on the machine that should stay reachable. A bare `swoosh serve` serves this
-machine's saved list of services, so add what it should serve first. The examples serve a
-[gated](../keys.md#the-gate) shell ([serve](../reference/commands/serve.md) covers every service form):
+machine's saved list of services, so add what it should serve first. The examples serve a shell that only your
+devices can reach ([serve](../reference/commands/serve.md) covers every service form):
 
 <!-- live-run: run on a throwaway home; the service manager steps below are not run here -->
 ```console
@@ -20,7 +20,7 @@ Save the unit as `~/.config/systemd/user/swoosh.service`:
 
 ```ini
 [Unit]
-Description=swoosh node
+Description=swoosh serve
 [Service]
 ExecStart=%h/.local/bin/swoosh serve
 Restart=always
@@ -69,8 +69,8 @@ $ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.theia.swoosh.plist
 
 ## The limit
 
-The service manager keeps the node up: it starts it at login or boot and restarts it when the process
-exits, so after `kill` or `swoosh stop` it starts again. Disable it for good with
+The service manager keeps `swoosh serve` running: it starts it at login or boot and restarts it when the
+process exits, so after `kill` or `swoosh stop` it starts again. Disable it for good with
 `systemctl --user disable --now swoosh` (Linux) or
 `launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.theia.swoosh.plist` (macOS).
 A service added with `swoosh service add` is served from the next start, so follow it with `swoosh stop`;
@@ -79,5 +79,5 @@ the manager starts `swoosh serve` again with the new list.
 ## Next
 
 - [Remote IT for a relative](grandma-it.md) the same service on a machine you run for someone else.
-- [Family media center](family-media-center.md) a box that has to stay up for the household.
+- [Family media center](family-media-center.md) a machine that has to stay up for several people.
 - [Commands](../reference/commands.md#serve) serve, and every service form.
