@@ -398,7 +398,8 @@ fn join_refuses_to_replace_a_key_this_machine_already_has() {
     );
     let message = stderr(&refused);
     assert!(
-        message.contains(&format!("this machine already has one ({held})")),
+        message.contains("this machine already has one\n")
+            && message.contains(&format!(" {held}\n")),
         "the refusal names the key this machine already has: {message}"
     );
     assert!(
