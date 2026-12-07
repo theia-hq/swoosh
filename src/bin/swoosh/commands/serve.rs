@@ -49,7 +49,7 @@ use swoosh::renewal::PickUp;
 use swoosh::serve::{
     Activity, BoundTargets, InstanceLock, Internet, Lan, Network, ProxyScope, ReachSource,
     Reachable, RecvService, Resident, SingleError, Started, StopKind, StopSource, acquire_single,
-    bind_entry, bind_recv, control, extract_recv_services, refuse_recv_into_home,
+    bind_entry, bind_recv, control, engine, extract_recv_services, refuse_recv_into_home,
 };
 use swoosh::serve_toml::{LiveServeToml, ServeToml};
 use swoosh::standing::{Standing, StandingError};
@@ -678,7 +678,7 @@ impl ServeCmd {
             // origin (`ProxyScope::extract` refuses one that does not), so each is the OPT-IN engine, which
             // applies the 16 MiB/30s responder bounds by construction.
             let name = scoped.name().parse()?;
-            let scoped_fetch = ::fetch::ScopedFetch::new(scoped.allow().clone())
+            let scoped_fetch = engine::ScopedProxy::new(scoped.allow().clone())
                 .map_err(|error| eyre::eyre!(error))?;
             router = router.service(name, scoped_fetch)?;
         }

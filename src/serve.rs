@@ -23,6 +23,7 @@ use crate::home::{Home, canonical_to_be};
 mod activity;
 pub mod control;
 mod definition;
+pub mod engine;
 pub mod lookup;
 mod observing;
 mod opening;
@@ -66,7 +67,7 @@ pub use transfer::Recv;
 pub use self::definition::{DefinitionCause, DefinitionError, Operand};
 #[cfg(test)]
 pub(crate) use self::lookup::answer as lookup_answer;
-pub use self::scheme::{BoundTargets, NotATarget, Scheme, ServedTarget};
+pub use self::scheme::{BoundTargets, Ceiling, NotATarget, Scheme, ServedTarget};
 pub use self::serving::{Added, EditError, MissingFile, Mistyped, ServingError, Started};
 
 /// The node's own control route: every `serve` binds it, member-only, and answers one request per stream on
@@ -170,7 +171,7 @@ pub fn bind_entry(
         Target::Ping => bind_ping(router, name, public),
         Target::Speed => bind_speed(router, name, public),
         #[cfg(feature = "ssh")]
-        Target::Sshd => router.service(name, sshh::Sshd::new(host_seed)),
+        Target::Sshd => router.service(name, engine::Shell::new(host_seed)),
         Target::Receive(_) | Target::Proxy { .. } => Err(DefinitionError {
             operand: Operand::Positional,
             index: 1,
@@ -188,10 +189,9 @@ fn bind_ping(router: Router, name: Service, public: &[Service]) -> eyre::Result<
     if public.contains(&name) {
         router.service(name, measure::server::MeteredPing::new())
     } else {
-        router.service(
-            name,
-            Serve(measure::server::Ping::new(&measure::server::Limits::owner())),
-        )
+        let owner: engine::OwnerPing =
+            Serve(measure::server::Ping::new(&measure::server::Limits::owner()));
+        router.service(name, owner)
     }
 }
 
@@ -200,12 +200,10 @@ fn bind_speed(router: Router, name: Service, public: &[Service]) -> eyre::Result
     if public.contains(&name) {
         router.service(name, measure::server::MeteredSpeed::new())
     } else {
-        router.service(
-            name,
-            Serve(measure::server::Speed::new(
-                &measure::server::Limits::owner(),
-            )),
-        )
+        let owner: engine::OwnerSpeed = Serve(measure::server::Speed::new(
+            &measure::server::Limits::owner(),
+        ));
+        router.service(name, owner)
     }
 }
 
@@ -372,12 +370,12 @@ pub fn bind_recv(
     out: PathBuf,
     activity: Option<&Activity>,
 ) -> eyre::Result<Router> {
-    let engine = Recv::new(out);
-    let engine = match activity {
-        Some(activity) => engine.with_sink(activity.recv()),
-        None => engine,
+    let receive = engine::Receive::new(out);
+    let receive = match activity {
+        Some(activity) => receive.with_sink(activity.recv()),
+        None => receive,
     };
-    router.service(name, engine)
+    router.service(name, receive)
 }
 
 /// De-merges the receive services out of the requested set: a `name=recv:<dir>` entry hands the router a
