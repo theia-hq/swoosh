@@ -242,8 +242,8 @@ const ALLOWED: [&str; 10] = [
 /// The words before a relay's host, which the transport names and may spell an engine's.
 const RELAYED: &str = "relayed through ";
 
-/// The first entry of [`RETIRED`] that `line` prints, past what [`ALLOWED`] allows and the host after
-/// [`RELAYED`].
+/// The first entry of [`RETIRED`] that `line` prints, past what [`ALLOWED`] allows, the host after
+/// [`RELAYED`], and any path.
 pub(crate) fn retired_in(line: &str) -> Option<&'static str> {
     let mut line = ALLOWED.iter().fold(line.to_owned(), |line, allowed| {
         line.replace(allowed, &" ".repeat(allowed.len()))
