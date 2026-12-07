@@ -287,11 +287,13 @@ fn render(command: &clap::Command, path: &str, out: &mut String) {
 /// hidden, required, its variable, its default, the values it takes and its aliases.
 #[cfg(target_os = "linux")]
 fn argument(arg: &clap::Arg) -> (String, Vec<String>) {
+    // A flag that only sets a value takes none, whatever its value count reads before a parse.
+    let takes = arg.get_action().takes_values();
     let range = arg.get_num_args().unwrap_or_default();
     let mut values: Vec<String> = match arg.get_value_names() {
-        Some(names) => names.iter().map(|name| format!("<{name}>")).collect(),
-        None if range.takes_values() => vec![format!("<{}>", arg.get_id())],
-        None => Vec::new(),
+        Some(names) if takes => names.iter().map(|name| format!("<{name}>")).collect(),
+        None if takes => vec![format!("<{}>", arg.get_id())],
+        _ => Vec::new(),
     };
     if range.max_values() > values.len()
         && let Some(last) = values.last_mut()
