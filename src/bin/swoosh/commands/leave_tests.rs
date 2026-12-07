@@ -399,7 +399,7 @@ async fn leave_refuses_where_the_root_is_kept() {
         let ran = leave(&home, args).await;
         assert_eq!(
             ran.refusal(),
-            "your root is on this machine, and this runs only where no root is kept. Back it up: swoosh root backup <dir>\nthen remove it from this machine: swoosh root forget <dir>",
+            "your root is on this machine, and this runs only where no root is kept\n  To back it up:\n    swoosh root backup <dir>\n  Then remove it from this machine:\n    swoosh root forget <dir>",
             "{args:?}"
         );
         assert!(snapshot(home.dir()) == before, "{args:?} writes nothing");
@@ -653,7 +653,7 @@ async fn a_join_during_leaves_prompt_stops_the_leave() {
     assert_eq!(ran.prompts, 1);
     assert_eq!(
         ran.refusal(),
-        "this machine's records changed while this ran: run it again."
+        "this machine's records changed while this ran\n  Run it again."
     );
     assert!(
         matches!(read(&home).await, Standing::Device { pin, .. } if pin == root(OTHER)),

@@ -1062,8 +1062,8 @@ async fn a_root_signed_link_refuses_when_your_devices_cannot_be_read() {
     let refusal = ran.refusal();
     assert!(
         refusal.contains(&format!(
-            "this root's devices list was changed outside swoosh ({}): refusing to sign from it. Use \
-             another copy.",
+            "the list of your devices was changed outside swoosh\n  file   {}\n  Nothing was signed.\n  \
+             Use another copy.",
             home.devices().display()
         )),
         "the failed read is the refusal, naming the list's file: {refusal}"

@@ -61,7 +61,7 @@ async fn synced(home: &Home, dial: &impl swoosh::sync::Dial, source: &impl Strea
 }
 
 /// The line `sync` prints when its pick-up found no renewal.
-const MISSED: &str = "none of your devices had a renewal for this machine.";
+const MISSED: &str = "None of your devices had a renewal for this machine.";
 
 /// A badge past its date is refused before it is sent, by own bind, and by the resident through
 /// `serve`: on both paths the exchange reads it as not admitted, so `sync` reaches its pick-up and
@@ -662,7 +662,7 @@ fn reach_line(name: &str) -> &'static str {
     match name {
         "revoke" => "Revoked me/phone.",
         "invite" => "me/tv runs 90d from now",
-        "restore" => "restored root:",
+        "restore" => "Restored root:",
         _ => unreachable!("no such root act here"),
     }
 }

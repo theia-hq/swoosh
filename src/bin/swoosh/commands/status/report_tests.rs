@@ -706,7 +706,7 @@ fn an_invite_ending_within_a_day_says_the_time_left() {
 }
 
 /// A link's date column at its edges, at a fixed `now`: a day or less ahead is the time left, `1d` at
-/// exactly a day and `under 1m` below one; a second past a day, or further, is the UTC date; a date
+/// exactly a day and `under 1m` below one; a second past a day, or further, is the date; a date
 /// passed is `ended` and the date. Red on any byte.
 #[tokio::test]
 async fn a_link_row_prints_the_time_left_only_within_a_day() {

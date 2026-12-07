@@ -143,7 +143,7 @@ const ONLY_ITS_ROOT: &str = "this machine's key came in an invite, and works onl
 
 /// The refusal of another root's invite bound to a key that came in an invite: that root lists the key now.
 const LISTS_IT: &str = "this machine's key came in an invite, and works only with that root\n  \
-                        The root that made the invite you are joining lists this machine's key as me/laptop.\n  \
+                        The root that made your invite lists this machine's key as me/laptop.\n  \
                         To revoke it, run this where the invite's root is kept:\n    swoosh revoke me/laptop\n  \
                         To set this machine's key aside:\n    swoosh leave\n  Then:\n    swoosh join";
 
@@ -1097,9 +1097,9 @@ async fn join_refuses_a_key_carrying_invite_on_a_machine_with_a_key() {
     refused_before_writing(
         &ran,
         &format!(
-            "this invite carries its own key, and this machine already has one ({}). Use it on a fresh \
-             machine (an empty --home <dir>), or invite this machine's key: swoosh invite runner {}",
-            node(OWN),
+            "this invite carries its own key, and this machine already has one\n  Use the invite on a \
+             fresh machine, with an empty --home <dir>.\n  Or invite this machine's key:\n    swoosh invite \
+             runner {}",
             node(OWN)
         ),
         &home,
@@ -1154,8 +1154,8 @@ async fn join_refuses_a_bound_invite_on_a_machine_with_no_key() {
     let ran = join(&home, &for_me()).await;
     refused_before_writing(
         &ran,
-        "this invite is for an existing machine's key, and this machine has no key yet. Ask for an invite \
-         with its key inside: swoosh invite laptop --new-key",
+        "this invite is for a key this machine does not have yet\n  Ask for an invite with its key \
+         inside:\n    swoosh invite laptop --new-key",
         &home,
         &before,
     );
@@ -1176,9 +1176,9 @@ async fn join_refuses_where_the_root_is_kept() {
     );
 }
 
-/// The refusal of `join` and `leave` where a root is kept: the two commands that take the root off, one
-/// per line.
-const KEPT_HERE: &str = "your root is on this machine, and this runs only where no root is kept. Back it up: swoosh root backup <dir>\nthen remove it from this machine: swoosh root forget <dir>";
+/// The refusal of `join` and `leave` where a root is kept: the two commands that take the root off, each
+/// alone on its line.
+const KEPT_HERE: &str = "your root is on this machine, and this runs only where no root is kept\n  To back it up:\n    swoosh root backup <dir>\n  Then remove it from this machine:\n    swoosh root forget <dir>";
 
 /// No printed line tells a person to type a command that will not exist: the lines after a root is first
 /// made, `join` and `leave` where a root is kept, and the root's refusals on a machine that is no device of
@@ -1243,11 +1243,11 @@ async fn no_printed_line_names_a_retired_root_command() {
         }
     }
     assert!(
-        lines[3].1.ends_with(": swoosh root restore <dir>"),
+        lines[3].1.ends_with(":\n    swoosh root restore <dir>"),
         "{}",
         lines[3].1
     );
-    assert_eq!(lines[4].1, "your root is on this machine, so drop --root.");
+    assert_eq!(lines[4].1, "your root is on this machine, so drop --root");
 }
 
 #[tokio::test]

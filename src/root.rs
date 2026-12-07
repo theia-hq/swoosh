@@ -88,8 +88,8 @@ pub(crate) const UNLOCK_NEEDS_TERMINAL: &str =
     "using your root asks for its passphrase, which needs a terminal: run this at one.";
 
 /// The refusal of an act that only a machine keeping no root may run (`join`, `leave`), where a root is kept:
-/// the two commands that take it off this machine, one per line.
-pub const KEPT_HERE: &str = "your root is on this machine, and this runs only where no root is kept. Back it up: swoosh root backup <dir>\nthen remove it from this machine: swoosh root forget <dir>";
+/// the two commands that take it off this machine, each alone under the step it takes.
+pub const KEPT_HERE: &str = "your root is on this machine, and this runs only where no root is kept\n  To back it up:\n    swoosh root backup <dir>\n  Then remove it from this machine:\n    swoosh root forget <dir>";
 
 /// The warning before the prompt of an act that cuts on the root kept here, when this machine's key is revoked:
 /// the act goes on, since the root's authority does not depend on this machine being one of your devices, and
@@ -179,15 +179,15 @@ pub enum RootError {
     Standing(#[from] StandingError),
     /// An act that cuts, on a machine that is not a device of the root.
     #[error(
-        "this machine is not a device of your root, so nothing it signs reaches your devices. Run this on \
-        one of your devices, or make this one a device: swoosh root restore <dir>"
+        "this machine is not a device of your root\n  Nothing it signs reaches your devices.\n  Run this on one \
+         of your devices, or make this one a device:\n    swoosh root restore <dir>"
     )]
     NotADevice,
     /// A copy presented where a root is already kept.
-    #[error("your root is on this machine, so drop --root.")]
+    #[error("your root is on this machine, so drop --root")]
     HeldHere,
     /// A root to be made or finished here while a `serve --admit` admits another root's devices.
-    #[error("swoosh serve is running; stop it first: swoosh stop")]
+    #[error("swoosh serve is running\n  Stop it first:\n    swoosh stop")]
     Admitting,
     /// This machine's standing moved between the check before the prompt and the write under `home.lock`:
     /// a `join`, `leave` or another mint ran meanwhile. Nothing was written.
@@ -199,7 +199,9 @@ pub enum RootError {
     )]
     NoRootHere,
     /// No root is kept on this device of one.
-    #[error("your root is not on this machine: run this where it is, or add --root <dir>.")]
+    #[error(
+        "your root is not on this machine\n  Run this where it is kept, or give a copy with --root <dir>."
+    )]
     NotOnThisMachine,
     /// A root is here, and making it did not finish.
     #[error("{}", crate::standing::UNFINISHED_MINT)]
@@ -254,7 +256,8 @@ pub enum RootError {
     /// The list beside the root's key is not one this root signed. Names the list's own file, never the
     /// directory: for the root kept here that is the whole home.
     #[error(
-        "this root's devices list was changed outside swoosh ({}): refusing to sign from it. Use another copy.",
+        "the list of your devices was changed outside swoosh\n  file   {}\n  Nothing was signed.\n  Use another \
+         copy.",
         EscapedPath(.path)
     )]
     Damaged {
@@ -263,8 +266,8 @@ pub enum RootError {
     },
     /// The root lists as many devices as one update can carry.
     #[error(
-        "your root lists {count} devices, the most one root can publish. Revoke some first: swoosh revoke \
-        me/<name>"
+        "your root lists {count} devices, the most one root can publish\n  Revoke some first:\n    swoosh \
+         revoke me/<name>"
     )]
     TooManyDevices {
         /// The live devices.
@@ -283,15 +286,17 @@ pub enum RootError {
     },
     /// The root has revoked as many device keys as one update can carry.
     #[error(
-        "your root has revoked {count} device keys, the most it can publish at once, and a revoked key never \
-        ends. Replace your root (swoosh revoke --help)."
+        "your root has revoked {count} device keys, the most it can publish at once\n  A revoked key never \
+         ends.\n  To read how to replace your root:\n    swoosh revoke --help"
     )]
     TooManyKeys {
         /// The revoked keys.
         count: usize,
     },
     /// The update's number cannot move past the last one.
-    #[error("this root can sign no more lists of your devices: replace it (swoosh revoke --help).")]
+    #[error(
+        "this root can sign no more lists of your devices\n  To read how to replace it:\n    swoosh revoke --help"
+    )]
     Exhausted,
     /// Making a root needs a terminal to choose its passphrase at.
     #[error("{}", MINT_NEEDS_TERMINAL)]
@@ -304,8 +309,8 @@ pub enum RootError {
     NotMintable,
     /// A renewal named a device the root does not have.
     #[error(
-        "you have no device {name}. For a machine with no console: swoosh invite {name} --new-key. \
-        Otherwise: swoosh invite {name} <its key>."
+        "you have no device {name}\n  For a machine with no console:\n    swoosh invite {name} --new-key\n  \
+         Otherwise:\n    swoosh invite {name} <its key>"
     )]
     NoDeviceToRenew {
         /// The name asked for.
@@ -313,8 +318,9 @@ pub enum RootError {
     },
     /// A new key was asked for a device that made its own.
     #[error(
-        "me/{name} keeps its own key; renew it without --new-key. For a new key: on it, swoosh leave \
-        --new-key; then here, swoosh revoke me/{name} and invite the new key."
+        "me/{name} keeps its own key, so --new-key does not apply\n  Renew it without --new-key.\n  For a new \
+         key, run this on it:\n    swoosh leave --new-key\n  Then run this here:\n    swoosh revoke \
+         me/{name}\n  Then invite the new key:\n    swoosh invite {name} <key>"
     )]
     KeepsOwnKey {
         /// The device.
@@ -386,8 +392,8 @@ pub enum RootError {
     },
     /// The key is already a live device.
     #[error(
-        "{} is already your device me/{name} (until {until}). To renew it: swoosh invite {name}. A \
-        machine has one name.",
+        "{} is already your device me/{name}\n  It runs until {until}.\n  To renew it:\n    swoosh invite \
+         {name}\n  A machine has one name.",
         crate::credential::short(.key)
     )]
     AlreadyDevice {
@@ -400,8 +406,8 @@ pub enum RootError {
     },
     /// The key is revoked, and a revoked key is never admitted again.
     #[error(
-        "{} was me/{name}'s key and is revoked; a revoked key is not re-admitted. Give that machine a new \
-        key and invite that one. On that machine: swoosh leave --new-key",
+        "{} was me/{name}'s key and is revoked\n  A revoked key is not admitted again.\n  Give that machine a \
+         new key and invite that one.\n  On that machine, run:\n    swoosh leave --new-key",
         crate::credential::short(.key)
     )]
     RevokedKey {
@@ -466,13 +472,32 @@ impl From<eyre::Report> for RootError {
     }
 }
 
-/// A date, printed as `YYYY-MM-DD` (UTC).
+/// A date, printed as `25 Feb 2027`: its day in this machine's time zone, or its UTC day when the system cannot
+/// say the local time. No zone is printed: a line whose date is a day or less ahead prints the time left in
+/// its place ([`Date::left`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Date(pub u64);
 
 impl fmt::Display for Date {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // Howard Hinnant's days-to-civil, over days since 0000-03-01.
+        let day = local_time(self.0)
+            .as_ref()
+            .and_then(Day::local)
+            .unwrap_or_else(|| self.utc());
+        fmt::Display::fmt(&day, f)
+    }
+}
+
+impl Date {
+    /// The UTC day as a file name carries it, `2027-02-25`. Apart from `Display`, so the form a screen prints
+    /// never reaches a name on disk, and the name does not move with the machine's time zone.
+    pub fn iso(self) -> String {
+        let Day { day, month, year } = self.utc();
+        format!("{year:04}-{:02}-{day:02}", month + 1)
+    }
+
+    /// The UTC day, by Howard Hinnant's days-to-civil over days since 0000-03-01.
+    fn utc(self) -> Day {
         let days = self.0 / DAY + 719_468;
         let era = days / 146_097;
         let day_of_era = days - era * 146_097;
@@ -481,20 +506,15 @@ impl fmt::Display for Date {
         let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
         let shifted_month = (5 * day_of_year + 2) / 153;
         let day = day_of_year - (153 * shifted_month + 2) / 5 + 1;
-        let month = if shifted_month < 10 {
-            shifted_month + 3
-        } else {
-            shifted_month - 9
-        };
-        let year = year_of_era + era * 400 + u64::from(month <= 2);
-        write!(f, "{year:04}-{month:02}-{day:02}")
+        // March is 0 in the shifted year; January is 0 in `MONTHS`.
+        let month = (shifted_month + 2) % 12;
+        let year = year_of_era + era * 400 + u64::from(month <= 1);
+        Day { day, month, year }
     }
-}
 
-impl Date {
     /// The time left from `now` to this date, when it is ahead by a day or less: a line prints that in the
-    /// date's place, since a UTC date that close can name a day other than the reader's. `None` for a date
-    /// further off or already passed, which prints as the date.
+    /// date's place, since a day that close says less than the hours left. `None` for a date further off or
+    /// already passed, which prints as the date.
     pub fn left(self, now: u64) -> Option<Left> {
         let left = self
             .0
@@ -532,6 +552,46 @@ impl Left {
 impl fmt::Display for Left {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.units().as_deref().unwrap_or("under 1m"))
+    }
+}
+
+/// The months as a date line names them.
+pub const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+/// A calendar day as a line prints it, `5 Jan 2027`. Apart from the clock read, so its shape is tested on a
+/// day made by hand whatever the machine's time zone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Day {
+    day: u64,
+    /// 0 is January.
+    month: u64,
+    year: u64,
+}
+
+impl Day {
+    /// The day a broken-down local time names, or `None` for one outside the calendar `Date` prints.
+    fn local(local: &libc::tm) -> Option<Self> {
+        Some(Self {
+            day: u64::try_from(local.tm_mday).ok()?,
+            month: u64::try_from(local.tm_mon)
+                .ok()
+                .filter(|month| *month < 12)?,
+            year: u64::try_from(i64::from(local.tm_year) + 1900).ok()?,
+        })
+    }
+}
+
+impl fmt::Display for Day {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Every `Day` is made with a month under 12, so the `?` never prints.
+        let month = usize::try_from(self.month)
+            .ok()
+            .and_then(|month| MONTHS.get(month))
+            .copied()
+            .unwrap_or("?");
+        write!(f, "{} {month} {}", self.day, self.year)
     }
 }
 
@@ -1436,8 +1496,8 @@ impl Act {
         if !checked {
             let _ = writeln!(
                 out,
-                "could not check this root against your devices (last synced {}). If another copy of it \
-                has been used since, a device will report two copies.",
+                "warning: could not check this root against your devices\n  last sync   {}\n  If another copy \
+                 of it has been used since, a device will report two copies.",
                 crate::sync::ago(&self.home)
             );
         }

@@ -87,7 +87,7 @@ All notable changes to swoosh, newest first.
   `-v` is gone: every probe has a row.
   `speed` prints the rate for each second, then a result under the path: `download   18.7 MiB/s   93.6 MiB in 5.0 s`.
 - **A date within 24 hours prints as the time left.** `status`, `invite`, `join`, `leave` and `revoke` say
-  `ends in 1h 30m` or `for 2h` where they said `until`, `ends on` and a date. Further off, or past, the UTC date stays.
+  `ends in 1h 30m` or `for 2h` where they said `until`, `ends on` and a date. Further off, or past, the date prints as `25 Feb 2027`.
 - **Touch ID messages say whether the command goes on.** A message starts with `error:` where the command stops, and with `warning:` where swoosh asks for the passphrase instead.
 - **`swoosh serve` ends on one line, `Stopped serving.`, and refuses a missing `file:` path.** Every end prints it
   on stderr after a blank line, with `--quiet` too; it printed `node stopped` on stdout, and `--quiet` withheld it.

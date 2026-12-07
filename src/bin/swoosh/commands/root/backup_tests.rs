@@ -144,8 +144,8 @@ async fn root_backup_with_no_root_here_names_invite() {
     let (refused, _) = backup(&home, &stick(&home)).await;
     assert_eq!(
         format!("{:#}", refused.unwrap_err()),
-        "this machine holds no root, so there is nothing to back up. A lost device is replaced, not \
-         restored: invite a new one."
+        "this machine holds no root, so there is nothing to back up\n  A lost device is replaced, not \
+         restored.\n  Invite a new one."
     );
 
     // On a device of a root kept elsewhere: back it up where it is kept.
@@ -153,7 +153,7 @@ async fn root_backup_with_no_root_here_names_invite() {
     let (refused, _) = backup(&home, &stick(&home)).await;
     assert_eq!(
         format!("{:#}", refused.unwrap_err()),
-        "your root is not on this machine; back it up on the machine that keeps it."
+        "your root is not on this machine\n  Back it up on the machine that keeps it."
     );
 }
 

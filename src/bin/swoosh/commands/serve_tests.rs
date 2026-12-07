@@ -2560,9 +2560,9 @@ fn serve_without_a_runtime_dir_refuses_before_binding() {
         assert_eq!(output.status.code(), Some(1), "{xdg:?}: {stderr}");
         assert!(
             stderr.contains(
-                "swoosh serve needs a private runtime directory. Set XDG_RUNTIME_DIR to a directory \
-                 only you can use (for example /run/user/$(id -u)), or run it as a systemd --user \
-                 service."
+                "swoosh serve needs a private runtime directory\n  Set XDG_RUNTIME_DIR to a directory \
+                 only you can use.\n  For example:\n    export XDG_RUNTIME_DIR=/run/user/$(id -u)\n  Or \
+                 run it as a systemd --user service."
             ),
             "{xdg:?}: {stderr}"
         );

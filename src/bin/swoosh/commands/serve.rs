@@ -293,7 +293,7 @@ pub(crate) async fn admitting(
         eyre::bail!("that is this machine's key, not a root.");
     }
     if swoosh::config::is_revoked(home, root)? {
-        eyre::bail!("root:{root} was revoked on this machine; recovery is a new root.");
+        eyre::bail!("that root was revoked on this machine\n  Recovery is a new root.");
     }
     let store = ContactsStore::open(home).await?;
     let contacts = store.contacts();

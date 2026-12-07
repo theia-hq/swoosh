@@ -26,8 +26,8 @@ use crate::commands::learning;
 const TOTAL: Duration = Duration::from_secs(20);
 
 /// The refusal on a machine that is not a device of any root.
-const NOT_A_DEVICE: &str =
-    "this machine is not one of your devices yet: nothing to sync. To join yours: swoosh join";
+const NOT_A_DEVICE: &str = "this machine is not one of your devices yet\n  There is nothing to sync.\n  To join \
+                            yours:\n    swoosh join";
 
 /// Bring your device list up to date with your other devices, both ways.
 #[derive(Debug, Args)]
@@ -131,13 +131,13 @@ pub(crate) fn took(renewed: &Renewed) -> String {
     )
 }
 
-/// The line `sync` prints when none of your devices had a renewal for this machine, naming the renewal
-/// to make where your root is kept.
+/// The lines `sync` prints when none of your devices had a renewal for this machine, the command that
+/// makes it alone on the last, to run where your root is kept.
 pub(crate) fn missed(label: Option<&DeviceLabel>) -> String {
     let name = label.map_or_else(|| "<name>".to_owned(), ToString::to_string);
     format!(
-        "none of your devices had a renewal for this machine. Where your root is kept: swoosh invite \
-         {name}."
+        "None of your devices had a renewal for this machine.\nWhere your root is kept, run:\n  swoosh \
+         invite {name}"
     )
 }
 

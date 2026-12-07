@@ -37,17 +37,17 @@ impl ForgetCmd {
     ) -> eyre::Result<()> {
         let forgot = swoosh::root::forget(home, &self.dir, prompt, disk, err).await?;
         let dir = EscapedPath(&self.dir);
-        let kept = if forgot.synced {
-            format!(
-                "Your root is now kept in {dir}, in the cloud; its passphrase is all that protects it there."
-            )
+        // The directory on a row of its own: a path can run long, and the sentence around it past 80.
+        let cloud = if forgot.synced {
+            "It is in the cloud; its passphrase is all that protects it there.\n"
         } else {
-            format!("Your root is now kept in {dir}.")
+            ""
         };
-        writeln!(
+        write!(
             err,
-            "removed your root from this machine. {kept} Keep it away from this machine. Use it with --root \
-             {dir}. System backups made before now still hold it, locked with its passphrase."
+            "Removed your root from this machine.\nYour root is now kept in:\n  {dir}\n{cloud}Keep it away from \
+             this machine, and use it with --root.\nSystem backups made before now still hold it, locked with \
+             its passphrase.\n"
         )?;
         Ok(())
     }

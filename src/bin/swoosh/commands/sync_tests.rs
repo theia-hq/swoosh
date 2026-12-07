@@ -124,7 +124,8 @@ async fn sync_refuses_each_standing_that_is_not_a_device() {
     let error = refuse_unless_device(&unpinned).await.unwrap_err();
     assert_eq!(
         error.to_string(),
-        "this machine is not one of your devices yet: nothing to sync. To join yours: swoosh join"
+        "this machine is not one of your devices yet\n  There is nothing to sync.\n  To join yours:\n    \
+         swoosh join"
     );
 
     let interrupted = home("interrupted");

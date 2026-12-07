@@ -75,12 +75,12 @@ impl RestoreSync {
         match &synced.from {
             Some(from) => write!(
                 err,
-                "restored root:{short}, your root, on this machine; brought up to date from {from}."
+                "Restored root:{short} on this machine.\nIt was brought up to date from {from}."
             )?,
             None => write!(
                 err,
-                "restored root:{short}, your root, on this machine. No device answered: your other devices \
-                 learn of this machine the next time you use your root."
+                "Restored root:{short} on this machine.\nNo device answered.\nYour other devices learn of this \
+                 machine the next time you use your root."
             )?,
         }
         // A rename follows whichever line printed, on lines of its own.
@@ -91,8 +91,9 @@ impl RestoreSync {
         if !was_device {
             writeln!(
                 err,
-                "a copy of your root, locked with its passphrase, is wherever the lost copy is. A strong \
-                 passphrase holds; a weak or seen one does not: then replace your root: swoosh revoke --help"
+                "A copy of your root, locked with its passphrase, is wherever the lost copy is.\nA strong \
+                 passphrase holds; a weak or seen one does not.\nTo read how to replace your root:\n  swoosh \
+                 revoke --help"
             )?;
         }
         // The copy's bytes are kept whole, a lock that does not open here included; these say what to do.

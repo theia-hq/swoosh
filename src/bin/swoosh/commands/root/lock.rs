@@ -179,12 +179,12 @@ impl RootLockCmd {
                 match dir {
                     Some(dir) if !here(relocked) => writeln!(
                         err,
-                        "changed your root's passphrase in {}. Other copies keep the old one.",
+                        "Changed your root's passphrase in:\n  {}\nOther copies keep the old one.",
                         EscapedPath(dir)
                     )?,
                     _ => writeln!(
                         err,
-                        "changed your root's passphrase on this machine. Other copies keep the old one."
+                        "Changed your root's passphrase on this machine.\nOther copies keep the old one."
                     )?,
                 }
             }

@@ -572,8 +572,8 @@ async fn invite_unknown_label_without_key_or_new_key_refuses_and_writes_nothing(
     let ran = invite(&home, &["phone"]).await;
     refused_before_writing(
         &ran,
-        "you have no device phone. For a machine with no console: swoosh invite phone --new-key. \
-         Otherwise: swoosh invite phone <its key>.",
+        "you have no device phone\n  For a machine with no console:\n    swoosh invite phone --new-key\n  \
+         Otherwise:\n    swoosh invite phone <its key>",
         &home,
         &before,
     );
@@ -649,8 +649,9 @@ async fn invite_new_key_on_a_self_keyed_device_refuses() {
     let ran = invite(&home, &["laptop", "--new-key"]).await;
     refused_before_writing(
         &ran,
-        "me/laptop keeps its own key; renew it without --new-key. For a new key: on it, swoosh leave \
-         --new-key; then here, swoosh revoke me/laptop and invite the new key.",
+        "me/laptop keeps its own key, so --new-key does not apply\n  Renew it without --new-key.\n  For a \
+         new key, run this on it:\n    swoosh leave --new-key\n  Then run this here:\n    swoosh revoke \
+         me/laptop\n  Then invite the new key:\n    swoosh invite laptop <key>",
         &home,
         &before,
     );
@@ -761,7 +762,7 @@ async fn invite_refuses_to_make_a_root_while_serve_admit_runs() {
     let ran = invite(&home, &["tv", &node(0x44).to_string()]).await;
     refused_before_writing(
         &ran,
-        "swoosh serve is running; stop it first: swoosh stop",
+        "swoosh serve is running\n  Stop it first:\n    swoosh stop",
         &home,
         &before,
     );
@@ -883,7 +884,7 @@ async fn invite_refuses_on_a_device_without_the_root() {
     let ran = invite(&home, &["tv", &node(TV).to_string()]).await;
     refused_before_writing(
         &ran,
-        "your root is not on this machine: run this where it is, or add --root <dir>.",
+        "your root is not on this machine\n  Run this where it is kept, or give a copy with --root <dir>.",
         &home,
         &before,
     );
@@ -906,7 +907,7 @@ async fn invite_refuses_on_a_half_made_root_before_the_prompt() {
     );
     let before = snapshot(home.dir());
     let ran = invite(&home, &["phone"]).await;
-    refused_before_writing(&ran, "you have no device phone.", &home, &before);
+    refused_before_writing(&ran, "you have no device phone\n", &home, &before);
     let ran = invite(&home, &["tv", &node(OWN).to_string()]).await;
     refused_before_writing(
         &ran,
@@ -1641,7 +1642,7 @@ async fn invite_new_key_refuses_a_row_that_keeps_its_key() {
     let ran = invite(&home, &["laptop", "--new-key"]).await;
     refused_before_writing(
         &ran,
-        "me/laptop keeps its own key; renew it without --new-key.",
+        "me/laptop keeps its own key, so --new-key does not apply\n  Renew it without --new-key.",
         &home,
         &before,
     );
@@ -1766,8 +1767,8 @@ async fn a_revoked_key_is_not_re_admitted() {
     refused_before_writing(
         &ran,
         &format!(
-            "{} was me/old's key and is revoked; a revoked key is not re-admitted. Give that machine a \
-             new key and invite that one. On that machine: swoosh leave --new-key",
+            "{} was me/old's key and is revoked\n  A revoked key is not admitted again.\n  Give that \
+             machine a new key and invite that one.\n  On that machine, run:\n    swoosh leave --new-key",
             swoosh::credential::short(&key(OLD)),
         ),
         &home,
@@ -1800,7 +1801,7 @@ async fn a_key_in_revoked_keys_is_not_re_admitted() {
     let refusal = ran.refusal();
     assert!(
         refusal.contains(&format!(
-            "{} was me/laptop's key and is revoked; a revoked key is not re-admitted.",
+            "{} was me/laptop's key and is revoked\n  A revoked key is not admitted again.",
             swoosh::credential::short(&key(LAPTOP)),
         )),
         "{refusal}"
@@ -1848,8 +1849,8 @@ async fn invite_for_a_key_under_another_name_is_refused() {
     refused_before_writing(
         &ran,
         &format!(
-            "{} is already your device me/laptop (until {}). To renew it: swoosh invite laptop. A machine \
-             has one name.",
+            "{} is already your device me/laptop\n  It runs until {}.\n  To renew it:\n    swoosh invite \
+             laptop\n  A machine has one name.",
             swoosh::credential::short(&key(LAPTOP)),
             Date(laptop.until)
         ),

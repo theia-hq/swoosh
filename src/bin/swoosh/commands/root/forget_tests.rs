@@ -268,7 +268,8 @@ async fn root_forget_passes_a_dataless_copy() {
     assert!(!home.root_key().exists());
     assert!(
         err.contains(&format!(
-            "Your root is now kept in {}, in the cloud; its passphrase is all that protects it there.",
+            "Your root is now kept in:\n  {}\nIt is in the cloud; its passphrase is all that protects it \
+             there.\n",
             dir.display()
         )),
         "{err}"
@@ -517,8 +518,8 @@ async fn root_forget_success_line_never_says_no_copy_is_left() {
     assert_eq!(
         err,
         format!(
-            "removed your root from this machine. Your root is now kept in {shown}. Keep it away from this \
-             machine. Use it with --root {shown}. System backups made before now still hold it, locked \
+            "Removed your root from this machine.\nYour root is now kept in:\n  {shown}\nKeep it away from \
+             this machine, and use it with --root.\nSystem backups made before now still hold it, locked \
              with its passphrase.\n"
         )
     );

@@ -232,7 +232,7 @@ fn a_failed_serve_still_says_it_made_the_key() {
     // Refused once the key is resolved, as a bind that fails is.
     let root = format!("root:{}", revoked.node_id());
     let args = ["serve", "--local", "--quiet", "--admit", &root, "ping"];
-    let refusal = format!("error: {root} was revoked on this machine; recovery is a new root.\n");
+    let refusal = "error: that root was revoked on this machine\n  Recovery is a new root.\n";
     let key = scratch.home.join("machine").join("key");
     assert!(!key.exists());
 
