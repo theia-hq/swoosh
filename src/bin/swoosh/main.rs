@@ -23,6 +23,7 @@ use std::path::PathBuf;
 
 use bifrost::{Discovery, Node, Transport};
 use clap::{CommandFactory, Parser, Subcommand};
+use eyre::WrapErr as _;
 use swoosh::contacts::{Contacts, ContactsStore};
 use swoosh::home::Home;
 use swoosh::identity::Identity;
@@ -1191,10 +1192,12 @@ async fn run() -> eyre::Result<()> {
     // is empty and iroh self-discovers exactly as before. The verb's bind role picks the n0 constructor
     // (serving publishes the address record, dialing does not); `--local` swaps in the persisted key
     // with no n0, no relays. The bind borrows the seed and returns a future that holds only what it
-    // derived, so the seed never leaves its wiping owner.
+    // derived, so the seed never leaves its wiping owner. The transport's own text is a cause, never
+    // the head: the head is swoosh's sentence.
     let endpoint = IrohBind::of(local, &bind_role)
         .bind(&secret, transport::Reach::clone(&bound.reach))
-        .await?;
+        .await
+        .wrap_err("could not open a network port")?;
     let composed = PeerHint::discovery(&endpoint, peers, &bind_role);
     let node = Node::new(endpoint, composed.discovery);
     let run = run.attach_bound_reach(&bound.reach);
