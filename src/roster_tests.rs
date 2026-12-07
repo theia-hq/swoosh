@@ -6,7 +6,7 @@
 
 use core::str::FromStr as _;
 
-use nauthy::{Link, RevocationId, SignError, VerifyKey};
+use nauthy::{Link, RevocationId, VerifyKey};
 
 use super::{
     ENVELOPE_LEN, Epoch, FormatError, HEADER_LEN, Id, MAX_BADGE, MAX_IDS, MAX_MEMBER_LEN,
@@ -179,13 +179,23 @@ fn a_cut_roster_verifies_against_its_signet() {
     assert_eq!(super::verify(&blob, id.verify_key()), Ok(doc));
 }
 
+/// A list signed by another key is refused as foreign, and its head says so: never the head of a list cut
+/// short, which reads as a fault.
 #[test]
 fn verify_rejects_a_foreign_signet() {
     let blob = identity(7).sign_update(&sample_doc());
     let stranger = identity(8).verify_key();
+    let foreign = super::verify(&blob, stranger);
+    assert_eq!(foreign, Err(RosterVerifyError::Foreign));
+    let cut = super::verify(&blob[..8], identity(7).verify_key());
+    assert_eq!(cut, Err(RosterVerifyError::Damaged(None)));
     assert_eq!(
-        super::verify(&blob, stranger),
-        Err(RosterVerifyError::Signature(SignError::ForeignSigner))
+        foreign.unwrap_err().to_string(),
+        "the list of your devices is signed by a key that is not your root"
+    );
+    assert_eq!(
+        cut.unwrap_err().to_string(),
+        "the list of your devices is damaged"
     );
 }
 
@@ -199,7 +209,7 @@ fn verify_rejects_a_tampered_payload() {
     blob[last] ^= 0xff;
     assert_eq!(
         super::verify(&blob, id.verify_key()),
-        Err(RosterVerifyError::Signature(SignError::BadSignature))
+        Err(RosterVerifyError::BadSignature)
     );
 }
 

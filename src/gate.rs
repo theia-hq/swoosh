@@ -69,7 +69,7 @@ pub enum GateError {
     #[error(transparent)]
     Revoked(#[from] RevokedError),
     /// This machine's own key is not a usable key.
-    #[error("this machine's key is not a usable key: {0}")]
+    #[error("this machine's key is not a usable key")]
     OwnKey(#[from] nauthy::KeyError),
 }
 

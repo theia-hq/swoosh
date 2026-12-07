@@ -521,8 +521,9 @@ async fn send_ends_on_a_refusal_every_file_would_repeat() {
     let ran = by_own_bind(&cmd, &peers, &home, node.node_id(), &peer).await;
     let _ = std::fs::remove_dir_all(dir);
     let report = ran.ended.expect_err("the run ended non-zero");
+    // The line is cut to its room, so it holds the head and only the start of the path.
     assert!(
-        format!("{report:#}").starts_with("could not read the revocations on this machine"),
+        format!("{report:#}").starts_with("could not use "),
         "{report:#}"
     );
     assert_eq!(ran.err, "", "no skip line");

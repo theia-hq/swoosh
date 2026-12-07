@@ -344,20 +344,42 @@ pub fn held(home: &crate::home::Home, root: VerifyKey) -> Option<RosterDoc> {
     read_held(&home.devices(), root).map(|(doc, _bytes)| doc)
 }
 
-/// Why a served roster blob could not be trusted: it failed the SIGNATURE seam (forged, foreign, or
-/// truncated at the envelope) or the PAYLOAD parse (not a roster, or a malformed member list).
+/// Why a served roster blob could not be trusted: it failed the SIGNATURE seam (foreign, forged, or not
+/// whole at the envelope) or the PAYLOAD parse (not a roster, or a malformed member list).
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum RosterVerifyError {
     /// The node served NO bytes: it has cut no roster yet. Distinct from a signature failure, because
     /// the fix is on the serving side (make one membership edit) and nothing is wrong with the key.
     #[error("the node served no roster")]
     Empty,
-    /// The signed envelope did not verify: foreign signer, bad signature, or a truncated envelope.
-    #[error("roster signature did not verify")]
-    Signature(#[from] SignError),
+    /// The list is signed by a key other than the root it is checked against. A list is only ever checked
+    /// against this home's own root, so this is something to suspect, and must never read as a fault.
+    #[error("the list of your devices is signed by a key that is not your root")]
+    Foreign,
+    /// The signature does not match the list under it: the case an attacker produces, so it is kept apart
+    /// from a list that is not whole, which `damaged` would call a fault.
+    #[error("the list of your devices does not match its signature")]
+    BadSignature,
+    /// The list is not whole: cut short before its signer and signature, or naming a signer that is no
+    /// key (that key's refusal, the source). The same to the person: the bytes are not whole.
+    #[error("the list of your devices is damaged")]
+    Damaged(#[source] Option<nauthy::KeyError>),
     /// The verified payload was not a well-formed roster.
-    #[error("roster payload is malformed")]
+    #[error("the list of your devices is malformed")]
     Payload(#[from] FormatError),
+}
+
+/// The signature seam's refusal, by its cause, each its own variant so a reader never folds a foreign
+/// signer into a fault.
+impl From<SignError> for RosterVerifyError {
+    fn from(error: SignError) -> Self {
+        match error {
+            SignError::ForeignSigner => Self::Foreign,
+            SignError::BadSignature => Self::BadSignature,
+            SignError::Truncated => Self::Damaged(None),
+            SignError::Signer(key) => Self::Damaged(Some(key)),
+        }
+    }
 }
 
 #[cfg(test)]

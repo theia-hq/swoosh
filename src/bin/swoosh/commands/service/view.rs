@@ -4,6 +4,7 @@ use std::io;
 use swoosh::escape::{Escaped, EscapedComplete, EscapedPath};
 use swoosh::home::Home;
 use swoosh::serve::control_codec::ControlError;
+use swoosh::serve_toml::ServeTomlError;
 
 use crate::commands::service_state::{ReadError, ReadMode, ResidentObservation, ServiceState};
 use crate::screen::{Span, StateLine, width};
@@ -40,10 +41,13 @@ fn read_report(home: &Home, error: ReadError) -> eyre::Report {
             error.into()
         }
         ReadError::Daemon(error) => eyre::eyre!("{}", Escaped(&error.to_string())),
-        error => eyre::Report::new(error).wrap_err(format!(
-            "could not read local service configuration from {}",
-            EscapedPath(&home.serve_toml())
-        )),
+        // A definition or list refusal names no file, so the line under it says where it is. Its text is
+        // swoosh's own, an operand's position and cause, never the file's.
+        error @ (ReadError::File(ServeTomlError::Definition(_)) | ReadError::List(_)) => {
+            eyre::eyre!("{error}\n  It is in {}.", EscapedPath(&home.serve_toml()))
+        }
+        // Every other refusal of the file names the file itself, so it is the head.
+        error => eyre::Report::new(error),
     }
 }
 

@@ -286,10 +286,10 @@ async fn service_refuses_a_damaged_serve_toml() {
         assert!(out.is_empty());
         assert!(!format!("{error:#}").contains("damaged\n"));
         assert!(!format!("{error:#}").contains('\u{1b}'));
-        assert!(format!("{error:#}").contains(&format!(
-            "could not read local service configuration from {}",
-            swoosh::escape::EscapedPath(&fixture.0.serve_toml())
-        )));
+        assert!(
+            format!("{error:#}")
+                .contains(&swoosh::escape::EscapedPath(&fixture.0.serve_toml()).to_string())
+        );
     }
 }
 

@@ -18,6 +18,7 @@ use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 
+use crate::escape::EscapedPath;
 use crate::home::{Home, HomeWrite, ServeLock, ServeLockError};
 
 /// Why a resident start was refused.
@@ -64,8 +65,14 @@ pub enum SingleError {
     #[error("the control socket did not answer a clean probe; refusing to steal it")]
     ProbeUnclassified,
     /// Binding the socket after a stale probe failed.
-    #[error("could not bind the control socket")]
-    BindFailed(#[source] std::io::Error),
+    #[error("could not open swoosh serve's socket at {}", EscapedPath(path))]
+    BindFailed {
+        /// The socket.
+        path: PathBuf,
+        /// Why.
+        #[source]
+        source: std::io::Error,
+    },
 }
 
 /// The held single-instance lock: `serve.lock` plus the socket it guards and that socket PATH's identity.
@@ -246,9 +253,12 @@ pub async fn acquire(
         Probe::Unknown => return Err(SingleError::ProbeUnclassified),
     }
     let _ = std::fs::remove_file(&socket_path);
-    let listener =
-        std::os::unix::net::UnixListener::bind(&socket_path).map_err(SingleError::BindFailed)?;
-    let socket_id = path_identity(&socket_path).map_err(SingleError::BindFailed)?;
+    let bind_failed = |source| SingleError::BindFailed {
+        path: socket_path.clone(),
+        source,
+    };
+    let listener = std::os::unix::net::UnixListener::bind(&socket_path).map_err(bind_failed)?;
+    let socket_id = path_identity(&socket_path).map_err(bind_failed)?;
     // Defense in depth: the dir + peer-cred carry the weight (the mode is moot on macOS), but a
     // 0600 socket costs nothing.
     {
