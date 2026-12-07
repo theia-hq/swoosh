@@ -1,17 +1,17 @@
 # Family media center
 
-You have a media box the whole household should reach: a shell to manage it, a media UI to watch. It
+You have a media box the whole family should reach: a shell to manage it, a media UI to watch. It
 belongs to no one person. One person sets it up and shares it with everyone else; nobody's phone becomes
 "the owner."
 
-One person is the box's **custodian**: they run it and make the links. Every family member reaches the box
-with a link, and runs nothing on their end beyond installing swoosh.
+One person is the box's **custodian**: they run it and make the links. Everyone else in the family reaches
+the box with a link, and needs nothing on their end beyond swoosh.
 
 ## On the box (the custodian runs this)
 
 List the services the box serves, then serve them:
 
-<!-- live-run: the key and the network address differ per run -->
+<!-- pending live-run: R1 -->
 ```console
 $ swoosh service add ssh tv=tcp:127.0.0.1:8096
 Added ssh to the saved list.
@@ -24,7 +24,7 @@ swoosh is serving
   key            ed016uhcii7rrh32jb76cdssftkzbdrlkfc7nad3veish26j5jtw54ua
 
 reach
-  internet       on
+  relays         on
   this network   172.20.10.3:55626
 
 serving
@@ -36,22 +36,22 @@ serving
 ```
 
 Sample output: `me/box` stands in for the machine's own name. At a terminal the banner ends with `Press
-ctrl-c to stop.`
+ctrl-c to stop.` Leave `serve` running and use a second terminal for the rest.
 
-Then, per family member, save their root and share the service they need. A person's root covers every
-device they own, now or later, so mum's new phone works with no new link. Mum reads her root once from the
-`key` row under `your root` in `swoosh status` on her own machine and sends it to you:
+Then, for each person, save their [root](../keys.md#root) and share the service they need. A person's
+root covers every device they own, now or later, so mum's new phone works with no new link. Mum reads her
+root once from the `key` row under `your root` in `swoosh status` on her own machine and sends it to you.
+`swoosh contact add` saves any key it is given, and the link then goes to whoever holds that key. Check the
+key with her by another channel, not the message it came in, before you save it:
 
-<!-- live-run: the root key, the end time and the link differ per run; the link is one long line, cut here with … -->
+<!-- pending live-run: R8 -->
 ```console
 $ swoosh contact add mum root:ed01zibx54izhzvodbuvdr73lm5ni5wogaogvwldra55m6r3m3dqomca
 Saved root:ed01zibx54iz… as mum's root.
 
-$ swoosh share tv mum
-All of mum's machines can reach tv (127.0.0.1:8096 on this machine) until 23:13 (1h).
-the link dials this machine: it works while this machine serves tv.
-This link is for the next bare swoosh serve.
-Saved policy does not mark tv off.
+$ swoosh share tv mum --expires 30d
+All of mum's machines can reach tv (127.0.0.1:8096 on this machine) until 6 Jan 2027 (30d).
+The link works while this machine serves tv.
 
 swoosh:ed016uhcii7rrh32jb76cdssftkzbdrlkfc7nad3veish26j5jtw54ua.clvqecx6aefa6ylvorug64tjor4v6ytpovxgicrymvsdaml2nfrhqnju…
 
@@ -59,32 +59,38 @@ To stop sharing with mum:
   swoosh revoke mum
 ```
 
-A link lasts 1h unless you pass `--expires` (up to 365d). Hand the `swoosh:` line to mum over any channel
-(chat, AirDrop, a QR code). Repeat the two commands per member. A member with one machine and no root can
-send its key instead (`swoosh key`): save it as `mum/phone` and share to that name.
+The `swoosh:` line is the [link](../keys.md#link), one long line, cut here with `…`. A link lasts 1h unless
+you pass `--expires` (1h to 365d). Hand it to mum over any channel (chat, AirDrop, a QR code). Repeat the
+two commands per person. A person with one machine and no root can send its key instead (`swoosh key`):
+save it as `mum/phone` and share to that name.
 
 ## On mum's end
 
 Her device presents the link when it reaches the box:
 
-<!-- live-run: the link is cut with …; the box's key and the local port differ per run -->
+<!-- pending live-run: R9 -->
 ```console
 $ swoosh forward swoosh:<the whole link> tv 9096
 Forwarding tv on ed016uhcii7rrh32jb76cdssftkzbdrlkfc7nad3veish26j5jtw54ua to 127.0.0.1:9096.
 ```
 
 Then she opens `http://127.0.0.1:9096` and watches. Any device her root vouches for can present that link,
-so her laptop and her phone both work.
+so her laptop and her phone both work. `tv` is a plain forward to the port, so once she is connected the
+app's own sign-in is all that stands between her and it.
 
-## No allowlist
+## What the box checks
 
-The box keeps no list of who is allowed. When a device dials, the gate checks the signature on the
-presented link, offline, against the box's own key, and admits on a valid signature. The only list it
-keeps is the list of revocations.
+When a device presents a link, the box checks the signature, that the box itself made the link and has not
+revoked it, that the link has not ended, and that the device is vouched for by the root the link names,
+with its date not passed. No server is asked. The box cannot see that mum has revoked a device on her side:
+it keeps admitting a lost phone until its date, or the link's end, unless you revoke mum here.
+`swoosh status` lists the links the box made under `links you shared`.
 
-Take mum's household off in one step:
+Take mum off in one step. This ends every link this box gave her, on all her machines. A link another
+machine of yours gave her ends only when you revoke there too. It ends the connection, not anything she
+copied:
 
-<!-- live-run: the contact's name here is mum -->
+<!-- pending live-run: R7 -->
 ```console
 $ swoosh revoke mum
 Revoked mum.
@@ -94,15 +100,16 @@ Revoked mum.
 
 ## The limits
 
-- **No family group yet.** You share with each member one by one. A named group that holds people (share
-  once, everyone in it is covered) is [planned](../roadmap.md).
-- **Revoking mum drops her whole household.** To cut one of her devices and keep the rest, share to that
-  device (`swoosh share tv mum/phone`) and revoke it (`swoosh revoke mum/phone`).
-- **A revoke needs no restart.** A running `swoosh serve` picks it up and ends the sessions open under the
-  revoked links. See [revocation](../keys.md#revocation).
+- **No group of people yet.** You share with each person one by one. A named group that holds people
+  (share once, everyone in it is covered) is [planned](../roadmap.md).
+- **Revoking mum cuts all her machines.** To be able to cut one of her devices and keep the rest, share
+  with each device (`swoosh share tv mum/phone`) instead of with mum. `swoosh revoke mum/phone` then ends
+  that device's links only.
+- **A revoke needs no restart.** A running `swoosh serve` refuses the revoked link from its next
+  connection and ends the sessions open under it. See [who gets in](../keys.md#who-gets-in).
 
 ## Next
 
 - [Keys](../keys.md) what a link and a device are.
 - [Contractor access](contractor-access.md) the same idea, one person, timed.
-- [Commands](../reference/commands.md#share) `share` makes a link and shorter copies; [revoke](../reference/commands.md#revoke) takes them back.
+- [`share`](../reference/commands/share.md) makes a link and shorter copies; [`revoke`](../reference/commands/revoke.md) takes them back.
