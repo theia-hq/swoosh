@@ -419,7 +419,7 @@ fn ended_remedy(error: &eyre::Report) -> Option<String> {
                 _ => None,
             }
         })
-        .map(swoosh::badge::remedy)
+        .map(|_| swoosh::badge::remedy().to_owned())
 }
 
 /// A detail block's first sentence as one clause after a head: lowercase, no closing mark, and the

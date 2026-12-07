@@ -1941,7 +1941,7 @@ async fn own_here(
 ) -> Result<VerifyKey, RootError> {
     same_own(home_lock, home, was)?;
     let read = crate::identity::find_or_make_held(home_lock, home, HalfMadeRoot::Allowed).await?;
-    // `join` can write a key with no `home.lock`, so one can land after the read above.
+    // Only a writer outside swoosh, which takes no `home.lock`, can land a key after the read above.
     if was.is_none() && read.made().is_none() {
         return Err(RootError::StandingChanged);
     }

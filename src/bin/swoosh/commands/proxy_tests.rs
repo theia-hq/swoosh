@@ -29,8 +29,8 @@ use super::{
 use crate::commands::connect::{Listener, Over, PipeFailures};
 use crate::commands::route::Route;
 use crate::commands::through_serve::tests::{
-    Answer, END, Heard, ROW_BOUND, Reply, Rig, Served, book, machine, on_a_big_stack, resident_key,
-    routed, scripted,
+    Answer, END, Heard, ROW_BOUND, Reply, Rig, Served, book, machine, on_a_big_stack, routed,
+    scripted,
 };
 use crate::commands::through_serve::{Dial, ServeStopped, StandingEnded, ThisMachine};
 
@@ -1201,21 +1201,18 @@ async fn an_ended_standing_with_serve_up_ends_the_proxy_after_a_502_with_its_rem
     .await;
     assert!(ended.is::<StandingEnded>(), "{ended:#}");
     assert!(
-        format!("{ended:#}").ends_with(&swoosh::badge::remedy(resident_key())),
+        format!("{ended:#}").ends_with(swoosh::badge::remedy()),
         "{ended:#}"
     );
     assert_eq!(heard.len(), 1);
-    let body = format!(
-        "proxy failed: this device's standing has ended, so a machine that admits only your devices will \
-         refuse this dial; renew it where your root is kept: swoosh invite <name> {}",
-        resident_key()
-    );
+    let body = "proxy failed: this device's standing has ended, so a machine that admits only your devices \
+                will refuse this dial; renew it where your root is kept: swoosh invite <name>";
     assert_eq!(
         responses
             .iter()
             .map(|r| status_and_body(r))
             .collect::<Vec<_>>(),
-        [("HTTP/1.1 502 Bad Gateway", body.as_str())]
+        [("HTTP/1.1 502 Bad Gateway", body)]
     );
 }
 

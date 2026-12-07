@@ -102,6 +102,10 @@ fn every_trust_file_is_refused_when_others_can_write_it() {
             .expect("set the mode");
     };
     for path in home.trust_files() {
+        // The mark lives in `machine/`, which only a key's first write makes.
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).expect("the file's directory");
+        }
         std::fs::write(&path, "").expect("the file");
         set(&path, 0o600);
     }

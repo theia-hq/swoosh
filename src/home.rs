@@ -127,6 +127,12 @@ impl Home {
         self.machine().join("key")
     }
 
+    /// `<home>/machine/key.invite`: the key an invite carried and the root whose invite it was, written by
+    /// `join` before that key. Beside the key, so a copy of the home that leaves the key out leaves it out too.
+    pub fn invite_mark(&self) -> PathBuf {
+        self.machine().join("key.invite")
+    }
+
     /// `<home>/home.lock`: held for a moment by every change to the home, as a [`HomeWrite`]. Never
     /// removed or replaced, so every holder locks one inode.
     pub fn home_lock(&self) -> PathBuf {
@@ -244,8 +250,8 @@ impl Home {
     /// The files whose contents decide whom this machine trusts: the pin, the links it signed and the
     /// one-use ones it spent, the contacts book, everything it refuses for good, what `serve` runs, and the
     /// host keys `swoosh ssh` pins (a writer who plants a host key there can sit between this machine and a
-    /// peer).
-    fn trust_files(&self) -> [PathBuf; 8] {
+    /// peer), and the mark of a key that came in an invite (a writer who removes it hands that key to any root).
+    fn trust_files(&self) -> [PathBuf; 9] {
         [
             self.root_pub(),
             self.links(),
@@ -255,6 +261,7 @@ impl Home {
             self.revoked_written(),
             self.serve_toml(),
             self.known_hosts(),
+            self.invite_mark(),
         ]
     }
 

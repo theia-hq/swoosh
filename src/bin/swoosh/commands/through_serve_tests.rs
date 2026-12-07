@@ -492,7 +492,7 @@ async fn an_ended_standing_names_the_own_binds_remedy_when_serve_says_who_it_is(
     assert!(named.is::<StandingEnded>());
     assert_eq!(
         printed(&named),
-        format!("{head}\n{}\n", swoosh::badge::remedy(this))
+        format!("{head}\n{}\n", swoosh::badge::remedy())
     );
     // `serve`'s status cannot be read: the head alone, never a remedy keyed to a guess.
     let alone = pipe.refused(OpenRefusal::StandingEnded, &Serve(None)).await;

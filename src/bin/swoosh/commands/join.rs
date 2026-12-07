@@ -5,9 +5,11 @@
 //! type where your root is kept, then waits for the paste. An invite that carries a key is a secret, so
 //! given as an argument it is refused before anything in it is decoded.
 //!
-//! The order is fixed: check the invite, then this machine's standing, then write. The writes are
-//! [`swoosh::joining::join`]'s, the pin last; then one exchange with the machine that made the invite, so
-//! this machine holds your root's list of devices from the start.
+//! The order is fixed: check the invite, then this machine's standing, then write, under one `home.lock`: an
+//! invite's key with its mark first ([`InviteMark`]), then [`swoosh::joining::join`]'s writes, the pin last;
+//! then one exchange with the machine that made the invite, so this machine holds your root's list of devices
+//! from the start. A key that came in an invite works only with that invite's root, so another root's invite
+//! is refused, and bare `join` never prints that key.
 
 use core::time::Duration;
 use std::io::{self, BufRead, IsTerminal as _, Read as _};
@@ -17,6 +19,7 @@ use bifrost::NodeId;
 use clap::Args;
 use keystore::Stored;
 use swoosh::home::{Home, HomeWrite, ServeLock};
+use swoosh::identity::{HalfMadeRoot, InviteMark};
 use swoosh::invite::{Invite, PREFIX};
 use swoosh::joining::Join;
 use swoosh::passphrase::{Prompt, Terminal};
@@ -33,6 +36,11 @@ use crate::screen::{Block, Cell, Paint, Screen};
 /// The most bytes of stdin read as an invite: far above any invite, far below anything that costs a read
 /// to hold.
 const READ_CAP: u64 = 4096;
+
+/// The refusal of an invite that would take a key that came in another invite elsewhere: from another root, or
+/// for another key. After `leave` sets the key aside, `join` makes one of this machine's own.
+const ONLY_ITS_ROOT: &str = "this machine's key came in an invite, and works only with that root\n  To set it \
+                             aside:\n    swoosh leave\n  Then:\n    swoosh join";
 
 /// Make this machine one of your devices, from an invite.
 #[derive(Debug, Args)]
@@ -71,7 +79,7 @@ impl JoinCmd {
         home: &Home,
         mut io: Io<'_, I, P, E>,
     ) -> eyre::Result<Option<NodeId>> {
-        let (text, made) = self.read_invite(home, &mut io)?;
+        let (text, made) = self.read_invite(home, &mut io).await?;
         let invite = Invite::parse(&text)?;
         drop(text);
 
@@ -83,6 +91,11 @@ impl JoinCmd {
             .as_ref()
             .map(|stored| swoosh::identity::key_of(&file, stored))
             .transpose()?;
+        // Whether an invite carried this machine's key, and from which root.
+        let from = match stored_key {
+            Some(key) => InviteMark::carried(home, key).await,
+            None => None,
+        };
         let own = match (&invite.seed, stored_key) {
             (Some(seed), stored) => {
                 let carried = NodeId::from_ed25519_secret(seed);
@@ -91,6 +104,9 @@ impl JoinCmd {
                     && stored != carried
                     && made != Some(stored)
                 {
+                    if from.is_some() {
+                        eyre::bail!("{ONLY_ITS_ROOT}");
+                    }
                     eyre::bail!(
                         "this invite carries its own key, and this machine already has one ({stored}). Use \
                          it on a fresh machine (an empty --home <dir>), or invite this machine's key: swoosh \
@@ -107,9 +123,6 @@ impl JoinCmd {
                 invite.name
             ),
         };
-        if own == root {
-            eyre::bail!("a machine cannot be its own root's device.");
-        }
         let until = match invite.standing.cap().expiry() {
             Ok(Some(until)) => until,
             Ok(None) | Err(_) => eyre::bail!("this is not a swoosh invite"),
@@ -121,9 +134,33 @@ impl JoinCmd {
             .cap()
             .verify_member_at_root_without_revocation(until, own.verify_key()?, root.verify_key()?)
             .is_ok();
+        // A key that came in an invite joins no other root, even in an invite that carries that same key: whoever
+        // made the first invite may hold it, and would be this device there too. A mark that cannot be read names
+        // no root, so it joins none. Another root that signed this key in an invite of its own lists it now, so the
+        // refusal says first where to revoke it.
+        if from.is_some_and(|from| from.root != Some(root)) {
+            if bound && invite.seed.is_none() {
+                eyre::bail!(
+                    "this machine's key came in an invite, and works only with that root\n  \
+                     The root that made the invite you are joining lists this machine's key as me/{name}.\n  \
+                     To revoke it, run this where the invite's root is kept:\n    \
+                     swoosh revoke me/{name}\n  \
+                     To set this machine's key aside:\n    \
+                     swoosh leave\n  \
+                     Then:\n    \
+                     swoosh join",
+                    name = invite.name
+                );
+            }
+            eyre::bail!("{ONLY_ITS_ROOT}");
+        }
+        if own == root {
+            eyre::bail!("a machine cannot be its own root's device.");
+        }
         if !bound {
             match invite.seed {
                 Some(_) => eyre::bail!("this is not a swoosh invite"),
+                None if from.is_some() => eyre::bail!("{ONLY_ITS_ROOT}"),
                 None => eyre::bail!(
                     "this invite is for another machine's key; this machine is {own}. Invite this machine: \
                      swoosh invite {} {own}",
@@ -177,24 +214,33 @@ impl JoinCmd {
             Standing::HoldsRoot { .. } => eyre::bail!("{}", swoosh::root::KEPT_HERE),
             Standing::InterruptedMint { .. } => eyre::bail!(swoosh::standing::UNFINISHED_MINT),
         };
-        // No `serve --admit` may run while this machine pins a root: asked under `home.lock` before any
-        // write, and again under it for the writes, which a `serve --admit` records its root under.
+        // No `serve --admit` may run while this machine pins a root: asked under `home.lock` before a sealed key
+        // is opened, and again under it for the writes, which a `serve --admit` records its root under.
         refuse_if_admitting(&HomeWrite::take(home).await?, home)?;
+        // A sealed copy of the invite's key is opened by its own lock now: `home.lock` is never held while a
+        // person is asked.
+        let opened = match &invite.seed {
+            Some(seed) => swoosh::identity::open_carried(seed, home, &mut Terminal)?,
+            None => None,
+        };
 
-        // Then write.
-        if let Some(seed) = &invite.seed {
-            match made.filter(|made| *made != own) {
-                Some(made) => {
-                    let home_lock = HomeWrite::take(home).await?;
-                    let serve_lock = ServeLock::take(&home_lock, home)?;
-                    swoosh::identity::replace_made(&serve_lock, &home_lock, seed, made, home)?;
-                }
-                None => swoosh::identity::write(seed, home).await?,
-            }
-        }
+        // Then write, under one `home.lock`, once what was checked is read again under it.
         let home_lock = HomeWrite::take(home).await?;
         refuse_if_admitting(&home_lock, home)?;
         still(&home_lock, home, standing, switching).await?;
+        let here = swoosh::identity::peek(home)?;
+        let here_from = match here {
+            Some(key) => InviteMark::carried(home, key).await,
+            None => None,
+        };
+        if (here, here_from) != (stored_key, from) {
+            eyre::bail!("{}", swoosh::standing::CHANGED);
+        }
+        // The mark before the key: a stop between leaves a mark for a key that is not here, which says nothing.
+        if let Some(seed) = &invite.seed {
+            InviteMark { key: own, root }.write(&home_lock, home)?;
+            swoosh::identity::put_carried(&home_lock, home, seed, made, opened.as_ref())?;
+        }
         // A root kept here is a revoked one, which every read takes as none: a revoke stopped after its
         // latch. It goes with the join, as it goes with a mint, so no later finish of that revoke can find
         // it beside this root's files.
@@ -264,14 +310,24 @@ impl JoinCmd {
         } else {
             Block::default().text(head)
         };
+        let check = Block::default().text("An invite alone does not prove who sent it.".to_owned());
+        // A key the invite carried is the invite maker's too, and `leave` sets it aside.
+        let (check, undo) = match invite.seed {
+            Some(_) => (
+                check
+                    .text("This machine's key came in that invite.".to_owned())
+                    .text(swoosh::standing::FROM_AN_INVITE[1].to_owned()),
+                "If it does not, leave this root and set this machine's key aside:",
+            ),
+            None => (check, "If it does not, leave this root:"),
+        };
         screen = screen.block(joined.row([Cell::Token(&key)])).block(
-            Block::default()
-                .text("An invite alone does not prove who sent it.".to_owned())
+            check
                 .text(
-                    "On the machine that keeps your root, check that swoosh status shows that key."
+                    "On the machine that keeps your root, check that swoosh status shows that root."
                         .to_owned(),
                 )
-                .text("If it does not, leave this root:".to_owned())
+                .text(undo.to_owned())
                 .command("swoosh leave".to_owned()),
         );
         if serving {
@@ -290,7 +346,7 @@ impl JoinCmd {
     /// The invite's text: the argument, or a line of stdin. An argument that carries a key is refused at its
     /// field count, before anything in it is decoded, and its text is never echoed. Beside it, the key this
     /// run made to print, when the home had none.
-    fn read_invite<I: BufRead, P: Prompt, E: Paint>(
+    async fn read_invite<I: BufRead, P: Prompt, E: Paint>(
         &self,
         home: &Home,
         io: &mut Io<'_, I, P, E>,
@@ -303,23 +359,31 @@ impl JoinCmd {
         }
         let mut made = None;
         if io.input_terminal {
-            // Made on disk, so the key printed here outlives a paste that never comes: the invite typed for
-            // it on the root's machine still joins it next time.
-            let key = match swoosh::identity::inspect(home)? {
-                swoosh::identity::Inspected::Found(key) => key,
-                swoosh::identity::Inspected::Made(swoosh::identity::Made { key, .. }) => {
-                    made = Some(key);
-                    key
-                }
-            };
-            let name = swoosh::names::suggested_from(io.hostname)
-                .map_or_else(|| "<name>".to_owned(), |name| name.as_str().to_owned());
-            writeln!(io.err, "This machine's key: {key}")?;
-            writeln!(
-                io.err,
-                "On the machine where your root is kept:  swoosh invite {name} {key}"
-            )?;
-            writeln!(io.err, "Then paste the invite here:")?;
+            // Made on disk, under `home.lock` and only where a key may be made, so the key printed here outlives a
+            // paste that never comes: the invite typed for it on the root's machine still joins it next time.
+            let read = swoosh::identity::find_or_make(home, HalfMadeRoot::Refused).await?;
+            made = read.made().map(|made| made.key);
+            let key = read.key();
+            // A key that came in an invite is never put in an `invite` command: typed where another root is
+            // kept, it would make that root's device a key whoever made the first invite may hold.
+            if InviteMark::carried(home, key).await.is_some() {
+                writeln!(
+                    io.err,
+                    "This machine's key came in an invite, so it works only with that invite's root."
+                )?;
+                writeln!(io.err, "To join another root, first run:")?;
+                writeln!(io.err, "  swoosh leave")?;
+                write!(io.err, "Invite: ")?;
+            } else {
+                let name = swoosh::names::suggested_from(io.hostname)
+                    .map_or_else(|| "<name>".to_owned(), |name| name.as_str().to_owned());
+                writeln!(io.err, "This machine's key: {key}")?;
+                writeln!(
+                    io.err,
+                    "On the machine where your root is kept:  swoosh invite {name} {key}"
+                )?;
+                writeln!(io.err, "Then paste the invite here:")?;
+            }
             io.err.flush()?;
         }
         let mut text = Zeroizing::new(String::new());
@@ -351,7 +415,8 @@ fn refuse_if_admitting(home_lock: &HomeWrite, home: &Home) -> eyre::Result<()> {
 /// This machine's standing as `join` reads it, and the root a stopped switch was leaving. A join that
 /// stopped after its standing and before its pin is no standing yet, so running `join` again finishes it:
 /// a first join reads as no standing, and a switch as no standing beside the root its pin still names.
-/// Every other damaged home refuses with its line.
+/// Every other damaged home refuses with its line: a key that came in an invite and stands under no root of
+/// that invite's among them, which `leave` sets aside.
 async fn standing(home: &Home) -> eyre::Result<(Standing, Option<NodeId>)> {
     match Standing::read(home).await {
         Ok(standing) => Ok((standing, None)),

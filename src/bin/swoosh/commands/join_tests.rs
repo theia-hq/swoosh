@@ -109,12 +109,17 @@ fn for_me() -> String {
 
 /// The key-carrying invite `swoosh invite <name> --new-key` prints where `ROOT` is kept.
 fn carrying(seed: [u8; 32], name: &str) -> String {
+    carrying_by(ROOT, seed, name)
+}
+
+/// The key-carrying invite `swoosh invite <name> --new-key` prints where the root `by` is kept.
+fn carrying_by(by: u8, seed: [u8; 32], name: &str) -> String {
     let device = NodeId::from_ed25519_secret(&seed);
     Invite::keyed(
         seed,
         node(FROM),
         name.parse().unwrap(),
-        standing(ROOT, device, now() + 90 * DAY),
+        standing(by, device, now() + 90 * DAY),
     )
     .to_string()
 }
@@ -122,8 +127,25 @@ fn carrying(seed: [u8; 32], name: &str) -> String {
 /// Every file under `dir`, with its bytes.
 /// The check every join prints after the root's key, ending in the command that undoes the join.
 const CHECK: &str = "An invite alone does not prove who sent it.\n\
-                     On the machine that keeps your root, check that swoosh status shows that key.\n\
+                     On the machine that keeps your root, check that swoosh status shows that root.\n\
                      If it does not, leave this root:\n  swoosh leave\n";
+
+/// The check after an invite that carried this machine's key: that key is the invite maker's too.
+const KEYED_CHECK: &str = "An invite alone does not prove who sent it.\n\
+                           This machine's key came in that invite.\n\
+                           Whoever made the invite may hold the key too.\n\
+                           On the machine that keeps your root, check that swoosh status shows that root.\n\
+                           If it does not, leave this root and set this machine's key aside:\n  swoosh leave\n";
+
+/// The refusal of an invite that would take a key that came in another invite elsewhere.
+const ONLY_ITS_ROOT: &str = "this machine's key came in an invite, and works only with that root\n  To set it \
+                             aside:\n    swoosh leave\n  Then:\n    swoosh join";
+
+/// The refusal of another root's invite bound to a key that came in an invite: that root lists the key now.
+const LISTS_IT: &str = "this machine's key came in an invite, and works only with that root\n  \
+                        The root that made the invite you are joining lists this machine's key as me/laptop.\n  \
+                        To revoke it, run this where the invite's root is kept:\n    swoosh revoke me/laptop\n  \
+                        To set this machine's key aside:\n    swoosh leave\n  Then:\n    swoosh join";
 
 /// What a change of root prints while `serve` runs: what it cut, and what it did not.
 const SESSIONS: &str = "Sessions this machine admitted under the root it no longer trusts end now,\n\
@@ -167,10 +189,15 @@ fn snapshot(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
 /// A passphrase prompt that can or cannot reach a person, and asks nothing.
 struct Asks {
     terminal: bool,
+    /// Run each time a command asks whether a person is there: another command's write, between its reads.
+    on_terminal: Option<Box<dyn Fn()>>,
 }
 
 impl Prompt for Asks {
     fn terminal(&self) -> bool {
+        if let Some(meanwhile) = &self.on_terminal {
+            meanwhile();
+        }
         self.terminal
     }
 
@@ -205,6 +232,7 @@ struct Setup<'a> {
     prompt_terminal: bool,
     hostname: &'a str,
     now: SystemTime,
+    on_terminal: Option<Box<dyn Fn()>>,
 }
 
 impl Default for Setup<'_> {
@@ -216,6 +244,7 @@ impl Default for Setup<'_> {
             prompt_terminal: true,
             hostname: "laptop.local",
             now: SystemTime::now(),
+            on_terminal: None,
         }
     }
 }
@@ -246,6 +275,7 @@ async fn run(home: &Home, setup: Setup<'_>) -> Ran {
     let mut err = Vec::new();
     let prompt = Asks {
         terminal: setup.prompt_terminal,
+        on_terminal: setup.on_terminal,
     };
     let result = parse(setup.args)
         .admit(
@@ -475,6 +505,8 @@ async fn bare_join_at_a_terminal_on_a_fresh_home_takes_a_keyed_invite() {
     assert_eq!(key, carried, "the invite's key is this machine's key");
     assert!(!home.machine().join("key.new").exists());
     assert!(matches!(read(&home).await, Standing::Device { pin, .. } if pin == root(ROOT)));
+    // The invite's key replaced the one printed, so the result says whose it is.
+    assert!(ran.err.contains(KEYED_CHECK), "{}", ran.err);
 }
 
 #[tokio::test]
@@ -1147,7 +1179,10 @@ async fn no_printed_line_names_a_retired_root_command() {
     let leave = LeaveCmd { new_key: false }
         .leave(
             &home,
-            &mut Asks { terminal: true },
+            &mut Asks {
+                terminal: true,
+                on_terminal: None,
+            },
             SystemTime::now(),
             &mut Vec::new(),
             &mut left,
@@ -1281,6 +1316,30 @@ async fn join_refuses_a_locked_key_over_pipes() {
     let ran = join(&home, &for_me()).await;
     ran.joined();
     assert!(!ran.err.contains("has no lock"), "{}", ran.err);
+
+    // A mark written for this key between the first read and `home.lock` (at the passphrase check) is read
+    // again under the lock: the join changes nothing.
+    let before = snapshot(home.dir());
+    let marks = home.clone();
+    let stdin = format!("{}\n", for_me());
+    let ran = run(
+        &home,
+        Setup {
+            stdin: &stdin,
+            on_terminal: Some(Box::new(move || {
+                swoosh::identity::InviteMark {
+                    key: node(OWN),
+                    root: root(ROOT),
+                }
+                .write(&swoosh::testkit::lock(), &marks)
+                .unwrap();
+            })),
+            ..Setup::default()
+        },
+    )
+    .await;
+    std::fs::remove_file(home.invite_mark()).unwrap();
+    refused_before_writing(&ran, swoosh::standing::CHANGED, &home, &before);
 }
 
 #[tokio::test]
@@ -1337,6 +1396,16 @@ async fn each_unfinished_act_is_finished_by_its_verb() {
     );
     join(&joining, &for_me()).await.joined();
     assert!(matches!(read(&joining).await, Standing::Device { pin, .. } if pin == root(ROOT)));
+
+    // The same under a key an invite carried: the same invite finishes it.
+    let seed = [0x7e; 32];
+    let keyed_join = carried_stopped("stopped-keyed-join", seed);
+    assert_eq!(
+        unfinished(&keyed_join).await,
+        "joining did not finish; to finish it: swoosh join"
+    );
+    join(&keyed_join, &carrying(seed, "runner")).await.joined();
+    assert!(matches!(read(&keyed_join).await, Standing::Device { pin, .. } if pin == root(ROOT)));
 
     // A switch from `OTHER` to `ROOT`, stopped after its standing and before its pin. `join` finishes it
     // without `--switch`: the switch was asked for when it began.
@@ -1484,4 +1553,141 @@ async fn an_invites_name_is_no_name_before_the_first_sync() {
     join(&home, &for_me()).await.joined();
     assert!(!home.devices().exists(), "no list has landed");
     assert_eq!(swoosh::renewal::own_label(&home).await, None);
+}
+
+// --- a key that came in an invite ---
+
+/// A first join under the key `seed` that `ROOT`'s invite carried, stopped after its standing and before its
+/// pin: the mark, the key and the standing.
+fn carried_stopped(tag: &str, seed: [u8; 32]) -> Home {
+    let home = empty(tag);
+    let carried = NodeId::from_ed25519_secret(&seed);
+    swoosh::identity::InviteMark {
+        key: carried,
+        root: root(ROOT),
+    }
+    .write(&swoosh::testkit::lock(), &home)
+    .unwrap();
+    KeyFile::new(home.key())
+        .write(&keystore::Secret::take(&mut { seed }), Protection::Plain)
+        .unwrap();
+    config::write_badge(
+        &swoosh::testkit::lock(),
+        &home,
+        &standing(ROOT, carried, now() + 90 * DAY),
+    )
+    .unwrap();
+    home
+}
+
+/// A device whose key came in `ROOT`'s invite, joined over a pipe, with its key.
+async fn invited(tag: &str, seed: [u8; 32]) -> Home {
+    let home = empty(tag);
+    join(&home, &carrying(seed, "runner")).await.joined();
+    home
+}
+
+/// A key that came in an invite is never put in an `invite` command and never joins another root: not by bare
+/// `join` at a terminal, not by an invite from another root, keyed or bound, with or without `--switch`, not by
+/// one from its own root for another key, and not after a join that stopped once its key was written. Red when
+/// any of them joins, or prints the key.
+#[tokio::test]
+async fn a_key_from_an_invite_is_never_offered_to_another_root() {
+    let seed = [0x7b; 32];
+    let carried = NodeId::from_ed25519_secret(&seed);
+    let home = invited("invite-key-offered", seed).await;
+    let before = snapshot(home.dir());
+    let elsewhere = bound(OTHER, carried, "laptop", now() + 90 * DAY);
+    let stdin = format!("{elsewhere}\n");
+    let bare = run(
+        &home,
+        Setup {
+            stdin: &stdin,
+            terminal_stdin: true,
+            ..Setup::default()
+        },
+    )
+    .await;
+    assert_eq!(
+        bare.err,
+        "This machine's key came in an invite, so it works only with that invite's root.\n\
+         To join another root, first run:\n  swoosh leave\nInvite: "
+    );
+    refused_before_writing(&bare, LISTS_IT, &home, &before);
+    for (invite, args, line) in [
+        (elsewhere.clone(), &[][..], LISTS_IT),
+        (elsewhere, &["--switch"][..], LISTS_IT),
+        (
+            carrying_by(OTHER, [0x7c; 32], "runner"),
+            &["--switch"][..],
+            ONLY_ITS_ROOT,
+        ),
+        // Another root's invite that carries this same key: whoever holds the first invite's key made it.
+        (
+            carrying_by(OTHER, seed, "runner"),
+            &["--switch"][..],
+            ONLY_ITS_ROOT,
+        ),
+        (carrying([0x7c; 32], "runner"), &[][..], ONLY_ITS_ROOT),
+        (
+            bound(ROOT, node(STRANGER), "laptop", now() + 90 * DAY),
+            &[][..],
+            ONLY_ITS_ROOT,
+        ),
+    ] {
+        let ran = join_with(&home, &invite, args).await;
+        refused_before_writing(&ran, line, &home, &before);
+        assert!(
+            !ran.refusal().contains(&carried.to_string()),
+            "{}",
+            ran.refusal()
+        );
+        assert!(!ran.err.contains(&carried.to_string()), "{}", ran.err);
+    }
+
+    // A join stopped after its standing, before its pin: another root's invite is refused.
+    let stopped = carried_stopped("invite-key-stopped", seed);
+    let before = snapshot(stopped.dir());
+    let ran = join_with(
+        &stopped,
+        &bound(OTHER, carried, "laptop", now() + 90 * DAY),
+        &["--switch"],
+    )
+    .await;
+    refused_before_writing(&ran, LISTS_IT, &stopped, &before);
+
+    // A mark that is not two keys names no root, so even its own root's invite is refused.
+    std::fs::write(home.invite_mark(), b"not a key\n").unwrap();
+    let before = snapshot(home.dir());
+    let ran = join(&home, &carrying(seed, "runner")).await;
+    refused_before_writing(&ran, ONLY_ITS_ROOT, &home, &before);
+    for home in [home, stopped] {
+        let _ = std::fs::remove_dir_all(home.dir());
+    }
+}
+
+/// `leave` sets a key that came in an invite aside, so the same invite joins again, over a pipe, and takes its
+/// key back: the links made with it are still in the home, and work again under it. Red when the second join is
+/// refused or the links moved.
+#[tokio::test]
+async fn a_left_keyed_invite_joins_again() {
+    use crate::commands::leave::leave_tests;
+
+    let seed = [0x7d; 32];
+    let invite = carrying(seed, "runner");
+    let home = invited("invite-key-again", seed).await;
+    std::fs::write(home.links(), b"links made with the carried key").unwrap();
+    leave_tests::leave(&home, &[]).await.left();
+    assert!(!home.key().exists(), "the key was set aside");
+    join(&home, &invite).await.joined();
+    assert_eq!(
+        swoosh::testkit::stored_key(&swoosh::key_file::KeyFile::machine(&home)),
+        NodeId::from_ed25519_secret(&seed)
+    );
+    assert!(matches!(read(&home).await, Standing::Device { pin, .. } if pin == root(ROOT)));
+    assert_eq!(
+        std::fs::read(home.links()).unwrap(),
+        b"links made with the carried key"
+    );
+    let _ = std::fs::remove_dir_all(home.dir());
 }

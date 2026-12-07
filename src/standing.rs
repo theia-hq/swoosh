@@ -13,6 +13,9 @@
 //! **Any other disagreement is refused** as [`StandingError::Damaged`], naming what disagrees. Among them
 //! is a home made before a root had its own key: its badge was signed by this machine's own key, with no
 //! pin or with a pin naming that same key, and either shape reads as damaged rather than as a standing.
+//!
+//! A key that came in an invite ([`InviteMark`](crate::identity::InviteMark)) stands only under the root whose
+//! invite carried it: whoever made that invite may hold the key too, so under no root, or another, it is damaged.
 
 use core::fmt;
 use std::io;
@@ -25,6 +28,7 @@ use tightbeam::identity::{AsNodeId as _, AsVerifyKey as _};
 
 use crate::escape::EscapedPath;
 use crate::home::Home;
+use crate::identity::Carried;
 use crate::key_file::{KeyFile, Kind};
 
 /// What this machine is to a root, classified from its home's records.
@@ -163,6 +167,13 @@ pub enum Disagreement {
         /// The key file.
         path: PathBuf,
     },
+    /// This machine's key came in an invite from `root`, and this machine is not that root's: it trusts no
+    /// root, or another. Whoever made the invite may hold the key too, so `leave` sets it aside.
+    KeyFromInvite {
+        /// The root whose invite carried the key, or `None` where its mark could not be read: then no root is
+        /// the key's.
+        root: Option<NodeId>,
+    },
 }
 
 impl fmt::Display for Disagreement {
@@ -216,6 +227,11 @@ impl fmt::Display for Disagreement {
             Self::UnreadableRoot { path } => {
                 write!(formatter, "{} is not a root key", file_name(path))
             }
+            Self::KeyFromInvite { root: Some(_) } => formatter
+                .write_str("this machine's key came in an invite from a root it does not trust"),
+            Self::KeyFromInvite { root: None } => formatter.write_str(
+                "this machine's key came in an invite, and the invite's root cannot be read",
+            ),
         }
     }
 }
@@ -243,13 +259,25 @@ pub const UNFINISHED_JOIN: &str = "joining did not finish; to finish it: swoosh 
 /// finishes it.
 pub const UNFINISHED_LEAVE: &str = "leaving did not finish; to finish it: swoosh leave";
 
+/// What `status` and `key` say beside a key that came in an invite, joined or not: whoever made the invite may hold
+/// it too. The second line is also said wherever the key is refused or taken.
+pub const FROM_AN_INVITE: [&str; 2] = [
+    "This machine's key came in an invite.",
+    "Whoever made the invite may hold the key too.",
+];
+
 /// The line for a home whose records disagree: `status`'s, and the refusal of every verb that needs to
 /// know which root this machine trusts. The shapes a stopped `join` (a first join or a switch) or a stopped
 /// `leave` leaves name the verb that finishes them. A `root.key` whose bytes are not a root key names no
 /// command: `leave` keeps a root kept here, so it would leave the same line behind, and no verb can tell a
-/// torn root key from one to throw away. Every other names `leave`, which starts over.
+/// torn root key from one to throw away. A key that came in an invite is a refusal's head and its one step,
+/// `leave`, which sets the key aside; `status` says it in its own lines. Every other names `leave`, which
+/// starts over.
 pub fn damaged_line(what: &Disagreement) -> String {
     match what {
+        what @ Disagreement::KeyFromInvite { .. } => {
+            format!("{what}\n  To set the key aside:\n    swoosh leave")
+        }
         Disagreement::StandingWithoutPin { .. } | Disagreement::StandingFromAnotherRoot { .. } => {
             UNFINISHED_JOIN.to_owned()
         }
@@ -379,7 +407,11 @@ impl Standing {
             Some(key) if is_revoked(&revoked, key) => None,
             pin => pin,
         };
-        classify(home, own, pin, held_root(home, &revoked).await?, &revoked).await
+        let standing = classify(home, own, pin, held_root(home, &revoked).await?, &revoked).await?;
+        match own {
+            Some(own) => from_invite(home, own, standing).await,
+            None => Ok(standing),
+        }
     }
 
     /// The root kept on this machine that this machine has revoked: its `root.key` stays until a `revoke`
@@ -442,6 +474,30 @@ async fn classify(
             None => damaged(Disagreement::PinWithoutStanding { pin }),
             Some(until) => Ok(Standing::Device { pin, until }),
         },
+    }
+}
+
+/// `standing`, where this machine's key `own` came in an invite: it stands only under the root whose invite
+/// carried it, as that root's device, as its holder, or beside its unfinished mint. With no root, a revoked one
+/// included, or under another, or where the mark cannot be read, the key is damaged, so every verb that joins,
+/// signs or admits refuses it and `leave` sets it aside. A key no invite carried is read as it is.
+async fn from_invite(
+    home: &Home,
+    own: NodeId,
+    standing: Standing,
+) -> Result<Standing, StandingError> {
+    let Some(Carried { root }) = crate::identity::InviteMark::carried(home, own).await else {
+        return Ok(standing);
+    };
+    let under = match standing {
+        Standing::Device { pin, .. } | Standing::HoldsRoot { pin, .. } => Some(pin),
+        Standing::InterruptedMint { root_key } => Some(root_key),
+        Standing::Unpinned => None,
+    };
+    if under.is_some() && under == root {
+        Ok(standing)
+    } else {
+        Err(StandingError::Damaged(Disagreement::KeyFromInvite { root }))
     }
 }
 

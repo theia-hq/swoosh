@@ -14,8 +14,9 @@
 //!
 //! Nothing here ever writes OVER a key that is already there. The file is a [`keystore`] key file, and
 //! that crate enforces the rule for every write: a key is minted only into the absence of one, a file
-//! that is not a key this build reads is refused rather than minted over, and [`write`] (the `join`
-//! path) refuses a home that already holds a different identity. The key is the one file in the store
+//! that is not a key this build reads is refused rather than minted over, and [`write`] and `join`'s
+//! [`put_carried`] refuse a home that already holds a different identity, but for the key `join` itself made
+//! to print, which the invite's key replaces. The key is the one file in the store
 //! with no issuer and no second copy: a signet roots every badge its owner ever signed, and there is
 //! nobody to cut another. So it is replaced only when the operator asks for it by name, by a restore ([`restore`]),
 //! which checks the identity it replaces, or by `leave --new-key` ([`replace`]), never as a side effect
@@ -44,11 +45,13 @@ use crate::key_file::{self, KeyFile, Kind, Refused};
 use crate::passphrase::{Asked, Prompt, Terminal};
 use crate::touch::{self, Touch, TouchAct, TouchHere};
 
+mod invite_mark;
 mod make;
 mod replace;
 
+pub use invite_mark::{Carried, InviteMark};
 pub use make::{HalfMadeRoot, MayMake, NotMade};
-pub use replace::{CHOOSE_NEEDS_TERMINAL, NewKey, Replaced};
+pub use replace::{CHOOSE_NEEDS_TERMINAL, NewKey, Replaced, set_aside};
 
 /// The ed25519 secret key a verb binds under: a [`keystore::Secret`], which wipes itself on drop and never
 /// hands its bytes out by value.
@@ -199,10 +202,11 @@ pub async fn load(home: &Home) -> eyre::Result<Option<Secret>> {
 
 /// Which key the home's key file is, WITHOUT unlocking it, minting a plain key first when the home has none.
 ///
-/// Bare `join` reads the key this way before it prints it, with no leave read ([`MayMake`]) and no `home.lock`,
-/// the one caller that asks for neither. For a sealed file the key is what its header claims, checked as a key
-/// at tightbeam's bridge ([`key_of`]); nothing here asks for a passphrase, so reading a key never blocks on a
-/// prompt.
+/// It reads with no leave read ([`MayMake`]) and no `home.lock`, so no verb makes its key this way: each takes
+/// [`find_or_make`], or [`resolve`], and only tests build it. For a sealed file the key is what its header claims,
+/// checked as a key at tightbeam's bridge ([`key_of`]); nothing here asks for a passphrase, so reading a key never
+/// blocks on a prompt.
+#[cfg(any(test, feature = "test-support"))]
 pub fn inspect(home: &Home) -> eyre::Result<Inspected> {
     if let Some(key) = peek(home)? {
         return Ok(Inspected::Found(key));
@@ -217,9 +221,10 @@ pub fn inspect(home: &Home) -> eyre::Result<Inspected> {
     }
 }
 
-/// [`inspect`], making a key only where this machine may be given one ([`MayMake`]), beside a root whose making
-/// did not finish only as `half_made` says. `home.lock` is taken only where there is no key, and held from the
-/// check to the write.
+/// Which key the home's key file is, WITHOUT unlocking it, making a plain key only where this machine may be given
+/// one ([`MayMake`]), beside a root whose making did not finish only as `half_made` says. `home.lock` is taken only
+/// where there is no key, and held from the check to the write. For a sealed file the key is what its header
+/// claims ([`key_of`]); nothing here asks for a passphrase.
 ///
 /// # Errors
 ///
@@ -287,7 +292,7 @@ pub fn locks(home: &Home, prompt: &impl Prompt) -> Result<Option<Locks>, Refused
         .map(|stored| Locks::of(&stored, prompt)))
 }
 
-/// The home's key as [`find_or_make`] or [`inspect`] read it: already there, or made by this read.
+/// The home's key as [`find_or_make`] read it: already there, or made by this read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Inspected {
     /// The key was already in the home.
@@ -1156,8 +1161,8 @@ enum Found {
     Mine(Methods),
     /// Nothing.
     Absent,
-    /// A key that is not this run's, read whole: another writer's, as `join` writes one with no
-    /// `home.lock`.
+    /// A key that is not this run's, read whole: another writer's, which only something outside swoosh, taking
+    /// no `home.lock`, can be.
     Theirs,
     /// A file that cannot be read, with the read's error, or this run's key under no lock this build knows.
     Unconfirmed(Option<Refused>),
@@ -1173,10 +1178,9 @@ impl<'lock> Drawn<'lock> {
         }
     }
 
-    /// What `file` holds now. `home.lock` keeps out every swoosh writer that takes it, but a `join`, bare or given
-    /// a key, writes a plain key with none, so a file there may be another's. A header is a claim anyone who can
-    /// write the file can set, but it cannot claim the key this run just drew, so only a match counts as this
-    /// run's. A file that cannot be read is neither.
+    /// What `file` holds now. `home.lock` keeps out every swoosh writer, but not a process outside swoosh, so a
+    /// file there may be another's. A header is a claim anyone who can write the file can set, but it cannot claim
+    /// the key this run just drew, so only a match counts as this run's. A file that cannot be read is neither.
     fn found(&self, file: &KeyFile) -> Found {
         match file.load() {
             Ok(None) => Found::Absent,
@@ -1597,13 +1601,13 @@ fn mark_for_no_backup(dir: &std::path::Path) -> std::io::Result<()> {
 /// Write `seed` as the persisted identity at `<home>/machine/key`, plain, mode 0600, creating the store
 /// dir, REFUSING a home that already holds a different one.
 ///
-/// This is how `join` provisions the device identity a later `serve` binds from an invite that carries a
-/// key: it MUST land in the same store [`resolve`] reads, so the node comes up AS the invited device.
+/// The key MUST land in the same store [`resolve`] reads, so a node that later binds comes up AS the key
+/// written. `join` takes an invite's key under `home.lock` instead ([`put_carried`]), beside its mark.
 ///
-/// The refusal is here, in the module that owns the file, and not at the one call site, because it is
-/// the FILE's rule: the key is the one file nobody can issue again. Writing the key ALREADY on disk is
-/// not a replacement, so joining the same invite again stays the silent no-op it should be; if its owner
-/// locked that key, opening it by its own lock (a touch or the passphrase) proves it is the same one.
+/// The refusal is here, in the module that owns the file, and not at a call site, because it is the FILE's
+/// rule: the key is the one file nobody can issue again. Writing the key ALREADY on disk is not a replacement,
+/// so it stays a silent no-op; if its owner locked that key, opening it by its own lock (a touch or the
+/// passphrase) proves it is the same one.
 pub async fn write(seed: &[u8; 32], home: &Home) -> eyre::Result<()> {
     write_with(seed, home, &mut Terminal)
 }
@@ -1613,73 +1617,137 @@ fn write_with(seed: &[u8; 32], home: &Home, prompt: &mut impl Prompt) -> eyre::R
     let file = key_file(home);
     let mut copy = Zeroizing::new(*seed);
     let secret = keystore::Secret::take(&mut copy);
-    let incoming = secret.with_bytes(NodeId::from_ed25519_secret);
-    // A sealed file's header only CLAIMS its node; opening it, by the route every open of this key takes,
-    // is what proves it holds this key. Once open it is proven, so nothing is written: adopting it again
-    // under a touch would ask a second dialog, with no bound.
-    if let Some(Stored::Locked(locked)) = file.load()?
-        && locked.public_key() == secret.public_key()
-    {
-        touch::open(
-            prompt,
-            &file,
-            &locked,
-            Asked::MachineKey,
-            touch::Reason::to_use(touch::USE_MACHINE_KEY),
-        )?;
+    if open_sealed(&file, &secret, prompt)?.is_some() {
         return Ok(());
     }
-    make_machine_dir(home)?;
-    match file.adopt(&secret, Protection::Plain) {
-        Ok(()) => Ok(()),
-        Err(error) => {
-            let Kind::Different(existing) = error.kind() else {
-                return Err(error.into());
-            };
-            // The key store names no key, so the existing one is spelled here, through the bridge: a sealed
-            // file's header is only a claim, and one no key could be is refused naming the file.
-            let path = file.path();
-            let existing = existing.node_id().map_err(|_| UnusableKey {
-                path: path.to_path_buf(),
-                whose: KeyFor::of(&file),
-            })?;
-            eyre::bail!(
-                "this machine is already {existing}; joining this would replace it with {incoming}. {} \
-             holds the only copy of that key: nobody can issue another. To replace it: swoosh leave \
-             --new-key",
-                EscapedPath(path),
-            )
-        }
-    }
+    adopt_plain(&file, &secret, home)
 }
 
-/// Write `seed` over `made`, the key [`inspect`] made earlier in this same run and nothing has used yet:
-/// bare `join` printed that key, and the invite pasted after it carries its own. Any other key at
-/// `<home>/machine/key` is refused. The caller holds `serve.lock` (`_serve_lock`), so no `serve` runs as
-/// `made` while it is replaced, and `home.lock` (`_home_lock`) for the write.
-pub fn replace_made(
-    _serve_lock: &crate::home::ServeLock,
-    _home_lock: &crate::home::HomeWrite,
+/// A sealed key file opened by its own lock and found to hold the key an invite carries. Opening may ask a
+/// person, so it happens before `home.lock`, which is never held while one is asked; [`put_carried`] takes it as
+/// the proof, under the lock, that the file is that key.
+#[derive(Debug)]
+pub struct Opened(NodeId);
+
+/// Open this machine's key where its file is sealed and claims the key `seed` makes, by the route every open of
+/// this key takes: `None` where the file is no such one, so there is nothing to prove.
+///
+/// # Errors
+///
+/// The key file could not be read, or did not open.
+pub fn open_carried(
     seed: &[u8; 32],
-    made: NodeId,
     home: &Home,
+    prompt: &mut impl Prompt,
+) -> eyre::Result<Option<Opened>> {
+    let mut copy = Zeroizing::new(*seed);
+    open_sealed(&key_file(home), &keystore::Secret::take(&mut copy), prompt)
+}
+
+/// Put the key `seed` makes in place as this machine's, for `join`, under `home.lock` (`home_lock`). The file is
+/// read again here, and one match decides. No key: it is written. The carried key already: kept, a sealed one only
+/// where [`open_carried`] opened it. `made`, the plain key this same run made to print, whose place the
+/// invite's key takes: replaced, under `serve.lock`, so no `serve` runs as it meanwhile. Anything else came while
+/// the invite was read, and is refused with nothing written.
+///
+/// # Errors
+///
+/// The key file could not be read or written, it is none of the above, or a `serve` runs as `made`.
+pub fn put_carried(
+    home_lock: &crate::home::HomeWrite,
+    home: &Home,
+    seed: &[u8; 32],
+    made: Option<NodeId>,
+    opened: Option<&Opened>,
 ) -> eyre::Result<()> {
     let file = key_file(home);
-    match file.load()? {
-        Some(Stored::Plain(stored)) if stored.with_bytes(NodeId::from_ed25519_secret) == made => {}
-        _ => eyre::bail!(
-            "{} changed while this waited for the invite; nothing was written",
-            EscapedPath(file.path())
-        ),
-    }
     let mut copy = Zeroizing::new(*seed);
     let secret = keystore::Secret::take(&mut copy);
+    let carried = secret.with_bytes(NodeId::from_ed25519_secret);
+    let stored = match file.load()? {
+        None => return adopt_plain(&file, &secret, home),
+        Some(Stored::Locked(locked)) => {
+            return match opened {
+                Some(Opened(key))
+                    if *key == carried && locked.public_key() == secret.public_key() =>
+                {
+                    Ok(())
+                }
+                _ => Err(changed(&file)),
+            };
+        }
+        Some(Stored::Plain(stored)) => stored.with_bytes(NodeId::from_ed25519_secret),
+    };
+    if stored == carried {
+        return Ok(());
+    }
+    if Some(stored) != made {
+        return Err(changed(&file));
+    }
+    let _serve_lock = crate::home::ServeLock::take(home_lock, home)?;
     let staged = file.beside(replace::STAGED);
     replace::remove(staged.path())?;
     staged.write(&secret, Protection::Plain)?;
     std::fs::rename(staged.path(), file.path())?;
     std::fs::File::open(home.machine())?.sync_all()?;
     Ok(())
+}
+
+/// The refusal of a key file that is not the one `join` read before it waited for the invite.
+fn changed(file: &KeyFile) -> eyre::Report {
+    eyre::eyre!(
+        "{} changed while this waited for the invite; nothing was written",
+        EscapedPath(file.path())
+    )
+}
+
+/// Open `file` where it is sealed and claims `secret`'s key. A sealed file's header only CLAIMS its node;
+/// opening it, by the route every open of this key takes, is what proves it holds this key. Once open it is
+/// proven, so nothing is written: adopting it again under a touch would ask a second dialog, with no bound.
+fn open_sealed(
+    file: &KeyFile,
+    secret: &keystore::Secret,
+    prompt: &mut impl Prompt,
+) -> eyre::Result<Option<Opened>> {
+    let Some(Stored::Locked(locked)) = file.load()? else {
+        return Ok(None);
+    };
+    if locked.public_key() != secret.public_key() {
+        return Ok(None);
+    }
+    touch::open(
+        prompt,
+        file,
+        &locked,
+        Asked::MachineKey,
+        touch::Reason::to_use(touch::USE_MACHINE_KEY),
+    )?;
+    Ok(Some(Opened(secret.with_bytes(NodeId::from_ed25519_secret))))
+}
+
+/// Write `secret` plain into `file`, creating `machine/` first, or find it already there. A different key there
+/// is refused, naming it: nobody can issue that key again.
+fn adopt_plain(file: &KeyFile, secret: &keystore::Secret, home: &Home) -> eyre::Result<()> {
+    make_machine_dir(home)?;
+    let Err(error) = file.adopt(secret, Protection::Plain) else {
+        return Ok(());
+    };
+    let Kind::Different(existing) = error.kind() else {
+        return Err(error.into());
+    };
+    // The key store names no key, so the existing one is spelled here, through the bridge: a sealed file's
+    // header is only a claim, and one no key could be is refused naming the file.
+    let path = file.path();
+    let existing = existing.node_id().map_err(|_| UnusableKey {
+        path: path.to_path_buf(),
+        whose: KeyFor::of(file),
+    })?;
+    eyre::bail!(
+        "this machine is already {existing}; joining this would replace it with {}. {} holds the only copy \
+         of that key: nobody can issue another. To replace it: swoosh leave --new-key",
+        secret.with_bytes(NodeId::from_ed25519_secret),
+        EscapedPath(path),
+    )
 }
 
 #[cfg(test)]

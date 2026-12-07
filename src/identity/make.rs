@@ -72,7 +72,8 @@ impl MayMake<'static> {
         }
     }
 
-    /// Leave with no read, for bare `join` (`inspect`), which does not ask yet.
+    /// Leave with no read, for `inspect`, which no verb makes its key by: built for tests only.
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) const fn ungated() -> Self {
         Self(PhantomData)
     }

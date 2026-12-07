@@ -18,6 +18,7 @@ use zeroize::Zeroizing;
 use super::{Disagreement, Standing, StandingError};
 use crate::config;
 use crate::home::Home;
+use crate::identity::InviteMark;
 use crate::testkit::{TestNode, TestRoot, hand_signed};
 
 /// This machine's key, in every home here.
@@ -673,4 +674,73 @@ async fn a_refused_own_key_file_prints_its_own_lines() {
     let shown = format!("{:#}", eyre::Report::new(StandingError::from(added)));
     assert_eq!(shown, expected);
     let _ = std::fs::remove_dir_all(home.dir());
+}
+
+/// A key that came in an invite stands only under the root whose invite carried it: as its device, as its holder,
+/// or beside its unfinished mint. With no root, a revoked one, or another, it is damaged and names `leave`; a mark
+/// for another key says nothing of this one; and a mark that is not two keys marks this key from no root, so even
+/// the device of the root it once named is damaged, never read as unmarked. Red when a hostile shape reads as a
+/// standing.
+#[tokio::test]
+async fn a_key_from_an_invite_stands_only_under_its_root() {
+    let marked = |tag: &str, key: NodeId| {
+        let home = home(tag);
+        InviteMark { key, root: root() }
+            .write(&crate::testkit::lock(), &home)
+            .expect("write the mark");
+        home
+    };
+    let device = marked("invite-device", own());
+    pin(&device, root()).await;
+    badge(&device, ROOT).await;
+    assert!(matches!(read(&device).await, Standing::Device { pin, .. } if pin == root()));
+    let holds = marked("invite-holds", own());
+    root_key(&holds, ROOT);
+    pin(&holds, root()).await;
+    badge(&holds, ROOT).await;
+    assert!(matches!(read(&holds).await, Standing::HoldsRoot { pin, .. } if pin == root()));
+    let mint = marked("invite-mint", own());
+    root_key(&mint, ROOT);
+    assert_eq!(
+        read(&mint).await,
+        Standing::InterruptedMint { root_key: root() }
+    );
+
+    let from = Disagreement::KeyFromInvite { root: Some(root()) };
+    let unpinned = marked("invite-unpinned", own());
+    assert_eq!(
+        damaged(&unpinned).await,
+        from,
+        "no root, or a join stopped before its pin"
+    );
+    let revoked = marked("invite-revoked", own());
+    pin(&revoked, root()).await;
+    badge(&revoked, ROOT).await;
+    revoke(&revoked, root()).await;
+    assert_eq!(damaged(&revoked).await, from, "its root revoked here");
+    let elsewhere = marked("invite-elsewhere", own());
+    pin(&elsewhere, other()).await;
+    badge(&elsewhere, OTHER).await;
+    assert_eq!(damaged(&elsewhere).await, from, "another root's device");
+    let other_mint = marked("invite-other-mint", own());
+    root_key(&other_mint, OTHER);
+    assert_eq!(damaged(&other_mint).await, from, "beside another root");
+    assert!(super::damaged_line(&from).ends_with("\n    swoosh leave"));
+
+    let another = marked("invite-another-key", TestNode::seeded(0x12).node_id());
+    assert_eq!(read(&another).await, Standing::Unpinned);
+    let garbled = marked("invite-garbled", own());
+    pin(&garbled, root()).await;
+    badge(&garbled, ROOT).await;
+    std::fs::write(garbled.invite_mark(), b"not a key\n").expect("garble the mark");
+    assert_eq!(
+        damaged(&garbled).await,
+        Disagreement::KeyFromInvite { root: None },
+        "a mark that is not two keys"
+    );
+    for home in [
+        device, holds, mint, unpinned, revoked, elsewhere, other_mint, another, garbled,
+    ] {
+        let _ = std::fs::remove_dir_all(home.dir());
+    }
 }
