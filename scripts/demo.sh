@@ -128,7 +128,7 @@ if SWOOSH_HOME="$MEMBER" "$BIN" ping "$SERVER_KEY" -c 5 -i 0.2; then
   fi
 else
   echo
-  echo "iroh unreachable (n0 discovery down). Documented caveat, not a defect:" >&2
+  echo "unreachable (n0 discovery down). Documented caveat, not a defect:" >&2
   echo "the member could not be reached, so there is nothing to check here." >&2
 fi
 
