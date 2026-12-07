@@ -50,7 +50,9 @@ use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 use crate::contacts::{ContactsStore, Petname};
 use crate::home::{Home, HomeWrite};
 use crate::peers::Hints;
-use crate::roster::{Epoch, FoldError, Folded, MAX_ROSTER_BLOB, fold, fold_fork, read_held};
+use crate::roster::{
+    Epoch, FoldError, Folded, MAX_ROSTER_BLOB, RosterVerifyError, fold, fold_fork, read_held,
+};
 use crate::serve::SYNC_SERVICE;
 use crate::serve::control_codec::{OpenLane, OpenRefusal, PeerRefusal};
 use crate::standing::Standing;
@@ -776,6 +778,10 @@ pub enum Reply {
     Answered(Answer),
     /// The device's gate did not admit this machine: the standing it presented was refused.
     NotAdmitted,
+    /// The device sent a list of your devices signed by a key that is not this machine's root: refused
+    /// and never folded, like any list that does not verify, but kept apart from [`Reply::Silent`] so the
+    /// one refusal that turns on which key signed reads as something to suspect, never as a fault.
+    Foreign,
     /// The device did not answer in time, or the exchange failed.
     Silent,
 }
@@ -785,7 +791,7 @@ impl Reply {
     pub fn answer(self) -> Option<Answer> {
         match self {
             Self::Answered(answer) => Some(answer),
-            Self::NotAdmitted | Self::Silent => None,
+            Self::NotAdmitted | Self::Foreign | Self::Silent => None,
         }
     }
 }
@@ -825,7 +831,17 @@ pub async fn round(
             }
             Ok(Err(error)) => {
                 tracing::debug!(device = %device.name, ?error, "an exchange failed");
-                Reply::Silent
+                // A fold checks a list only against this home's own pin (`roster::fold`), so a foreign
+                // signer here is a list some other root signed. A damaged list or a bad signature stays
+                // silent, as before.
+                if matches!(
+                    error,
+                    ExchangeError::Fold(FoldError::Verify(RosterVerifyError::Foreign))
+                ) {
+                    Reply::Foreign
+                } else {
+                    Reply::Silent
+                }
             }
             Err(_) => {
                 tracing::debug!(device = %device.name, "an exchange timed out");
