@@ -130,19 +130,12 @@ async fn status(home: &Home) -> String {
 /// and holds each of these to breaking exactly its rule, so a change to one goes red here: fixed, it no
 /// longer breaks, and reworded, it no longer matches. [`every_unheld_line_still_breaks`] fails when one is
 /// no longer printed. The first match wins.
-const UNHELD: [(&str, &str, Rule); 3] = [
-    // `standing`'s line for a torn root key runs past 80.
+const UNHELD: [(&str, &str, Rule); 2] = [
+    // `standing`'s head for a machine that keeps one root and trusts another names both, past 80.
     (
         "standing",
-        "this machine's records disagree (root.key is not a root key); swoosh cannot tell which root it \
-         trusts",
+        "this machine's records disagree (this machine keeps root:",
         Rule::Width,
-    ),
-    // `standing`'s line for any other disagreement is two sentences, then its command.
-    (
-        "standing",
-        "this machine's records disagree (",
-        Rule::TwoSentences,
     ),
     // A `serve.toml` that cannot be used is named on stderr by its whole path, then why.
     ("serve_toml", "/serve.toml", Rule::Width),
@@ -410,8 +403,12 @@ async fn status_prints_a_damaged_or_unfinished_root_last() {
             !lines.iter().any(|line| line.starts_with("your root")),
             "{out}"
         );
+        // The last block, which a damaged home's detail lines follow.
         assert!(
-            lines.last().is_some_and(|line| line.starts_with(start)),
+            out.trim_end()
+                .rsplit("\n\n")
+                .next()
+                .is_some_and(|last| last.starts_with(start)),
             "{out}"
         );
     }
@@ -706,7 +703,7 @@ fn an_invite_ending_within_a_day_says_the_time_left() {
 }
 
 /// A link's date column at its edges, at a fixed `now`: a day or less ahead is the time left, `1d` at
-/// exactly a day and `under 1m` below one; a second past a day, or further, is the UTC date; a date
+/// exactly a day and `under 1m` below one; a second past a day, or further, is the date; a date
 /// passed is `ended` and the date. Red on any byte.
 #[tokio::test]
 async fn a_link_row_prints_the_time_left_only_within_a_day() {
@@ -1051,14 +1048,15 @@ async fn status_prints_no_live_column() {
         .lines()
         .find(|line| names(line, "me/laptop", LAPTOP))
         .unwrap_or_else(|| panic!("the laptop is a row: {out}"));
+    // The date holds spaces, so it is split as the row is.
+    let until = Date(STANDING_UNTIL).to_string();
+    let key = short_key(LAPTOP);
     assert_eq!(
         laptop.split_whitespace().collect::<Vec<_>>(),
-        [
-            "me/laptop",
-            short_key(LAPTOP).as_str(),
-            "until",
-            Date(STANDING_UNTIL).to_string().as_str()
-        ],
+        ["me/laptop", key.as_str(), "until",]
+            .into_iter()
+            .chain(until.split_whitespace())
+            .collect::<Vec<_>>(),
         "{out}"
     );
 }
@@ -1175,9 +1173,10 @@ async fn status_prints_every_state_verbatim() {
 
     let missing = "This machine's key is not in this home, because system backups leave it out.";
     // A torn `root.key` names no command: `leave` keeps the root, so it would print the same line again.
-    let torn = "this machine's records disagree (root.key is not a root key); swoosh cannot \
-                tell which root it trusts"
-        .to_owned();
+    let torn =
+        "this machine's records disagree (root.key is not a root key)\n  This machine cannot \
+                tell which root to trust."
+            .to_owned();
     let restored: [(&str, String); 4] = [
         (
             "restored",
@@ -1212,8 +1211,8 @@ async fn status_prints_every_state_verbatim() {
     let ended = Date(now - DAY);
     let disagree = |what: &str| {
         format!(
-            "this machine's records disagree ({what}): swoosh cannot tell which root it trusts. A root \
-             kept on this machine stays. To start over: swoosh leave"
+            "this machine's records disagree ({what})\n  This machine cannot tell which root to trust.\n  \
+             A root kept on this machine stays.\n  To start over:\n    swoosh leave"
         )
     };
     let root_short = |seed: u8| {

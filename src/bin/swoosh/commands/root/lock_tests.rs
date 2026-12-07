@@ -97,7 +97,7 @@ async fn root_lock_rewrites_only_the_root_key_and_cuts_nothing() {
     assert_eq!(prompt.events(), 2, "the current one, then the new one");
     assert_eq!(
         err,
-        "changed your root's passphrase on this machine. Other copies keep the old one.\n"
+        "Changed your root's passphrase on this machine.\nOther copies keep the old one.\n"
     );
     assert!(opens(&home.root_key(), FRESH));
     let mut after = content(&home);
@@ -119,7 +119,7 @@ async fn root_lock_in_a_dir_changes_the_copy() {
     assert_eq!(
         err,
         format!(
-            "changed your root's passphrase in {}. Other copies keep the old one.\n",
+            "Changed your root's passphrase in:\n  {}\nOther copies keep the old one.\n",
             dir.display()
         )
     );
@@ -483,7 +483,7 @@ async fn root_lock_in_the_home_itself_is_root_lock() {
     result.unwrap();
     assert_eq!(
         err,
-        "changed your root's passphrase on this machine. Other copies keep the old one.\n"
+        "Changed your root's passphrase on this machine.\nOther copies keep the old one.\n"
     );
     assert!(opens(&home.root_key(), FRESH));
 }

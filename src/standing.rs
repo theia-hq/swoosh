@@ -284,11 +284,11 @@ pub fn damaged_line(what: &Disagreement) -> String {
         }
         Disagreement::PinWithoutStanding { .. } => UNFINISHED_LEAVE.to_owned(),
         what @ Disagreement::UnreadableRoot { .. } => format!(
-            "this machine's records disagree ({what}); swoosh cannot tell which root it trusts"
+            "this machine's records disagree ({what})\n  This machine cannot tell which root to trust."
         ),
         what => format!(
-            "this machine's records disagree ({what}): swoosh cannot tell which root it trusts. A root \
-             kept on this machine stays. To start over: swoosh leave"
+            "this machine's records disagree ({what})\n  This machine cannot tell which root to trust.\n  A \
+             root kept on this machine stays.\n  To start over:\n    swoosh leave"
         ),
     }
 }
@@ -366,7 +366,7 @@ impl Restored {
 
 /// The line a command prints when this machine's standing moved between its check and its write: a `join`,
 /// `leave` or mint ran meanwhile, and nothing was written.
-pub const CHANGED: &str = "this machine's records changed while this ran: run it again.";
+pub const CHANGED: &str = "this machine's records changed while this ran\n  Run it again.";
 
 impl Standing {
     /// Whether `other` is this standing to the same root, whatever either's end: what a command checked

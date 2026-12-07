@@ -151,7 +151,7 @@ impl LeaveCmd {
             Was::Device { .. } => own_name(home).await,
             Was::Damaged { .. } | Was::Unpinned => None,
         };
-        let day = Date(unix(now)).to_string();
+        let day = Date(unix(now)).iso();
         // Read before the first write, so a key or a mark that does not read stops `leave` with the home as it was:
         // a key that came in an invite goes once the root has, and `--new-key` replaces it anyway. A mark that cannot
         // be read marks any key here, and goes with the key set aside or replaced.

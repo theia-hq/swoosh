@@ -399,7 +399,7 @@ async fn leave_refuses_where_the_root_is_kept() {
         let ran = leave(&home, args).await;
         assert_eq!(
             ran.refusal(),
-            "your root is on this machine, and this runs only where no root is kept. Back it up: swoosh root backup <dir>\nthen remove it from this machine: swoosh root forget <dir>",
+            "your root is on this machine, and this runs only where no root is kept\n  To back it up:\n    swoosh root backup <dir>\n  Then remove it from this machine:\n    swoosh root forget <dir>",
             "{args:?}"
         );
         assert!(snapshot(home.dir()) == before, "{args:?} writes nothing");
@@ -451,11 +451,10 @@ async fn after_leave_a_torn_root_key_names_no_command() {
         .await
         .unwrap();
     let out = String::from_utf8(out).unwrap();
-    assert_eq!(
-        out.lines().last(),
-        Some(
-            "this machine's records disagree (root.key is not a root key); swoosh cannot \
-             tell which root it trusts"
+    assert!(
+        out.trim_end().ends_with(
+            "\nthis machine's records disagree (root.key is not a root key)\n  This machine cannot \
+             tell which root to trust."
         ),
         "{out}"
     );
@@ -653,7 +652,7 @@ async fn a_join_during_leaves_prompt_stops_the_leave() {
     assert_eq!(ran.prompts, 1);
     assert_eq!(
         ran.refusal(),
-        "this machine's records changed while this ran: run it again."
+        "this machine's records changed while this ran\n  Run it again."
     );
     assert!(
         matches!(read(&home).await, Standing::Device { pin, .. } if pin == root(OTHER)),
@@ -671,7 +670,7 @@ async fn leave_new_key_refuses_while_serve_runs() {
     let ran = leave(&home, &["--new-key"]).await;
     assert_eq!(
         ran.refusal(),
-        "swoosh serve is running; stop it first: swoosh stop"
+        "swoosh serve is running, or this machine's key is being replaced\n  If it is serve, stop it:\n    swoosh stop\n  If it is a key replacement, wait for it to finish."
     );
     assert!(ran.out.is_empty());
     assert!(snapshot(home.dir()) == before, "nothing is written");

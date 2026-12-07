@@ -127,8 +127,8 @@ const RESTORED: &str = "this machine's key is not in this home\n  System backups
 const RESTORED_KEEPER: &str = "this machine's key is not in this home\n  System backups leave it out.\n  \
                                A root kept on this machine stays.\n  To start over:\n    swoosh leave\n  \
                                Then:\n    swoosh invite <name> <key>";
-const TORN: &str = "this machine's records disagree (root.key is not a root key); swoosh cannot tell which \
-                    root it trusts";
+const TORN: &str = "this machine's records disagree (root.key is not a root key)\n  This machine cannot \
+                    tell which root to trust.";
 
 /// A home with no key makes one only where its records name no live root: `key` and `lock`, bare or not, refuse
 /// any other with the steps `status` prints, before anything is asked, and write nothing. A root whose making did not

@@ -23,12 +23,12 @@ use crate::standing::Standing;
 pub enum BackupError {
     /// This machine keeps no root and is no root's device.
     #[error(
-        "this machine holds no root, so there is nothing to back up. A lost device is replaced, not restored: \
-         invite a new one."
+        "this machine holds no root, so there is nothing to back up\n  A lost device is replaced, not \
+         restored.\n  Invite a new one."
     )]
     NoRoot,
     /// This machine is a device of a root kept elsewhere.
-    #[error("your root is not on this machine; back it up on the machine that keeps it.")]
+    #[error("your root is not on this machine\n  Back it up on the machine that keeps it.")]
     NotHere,
     /// `<dir>` holds something other than a copy of this root.
     #[error(
@@ -51,7 +51,8 @@ pub enum BackupError {
     },
     /// The copy, read back, is not this root's.
     #[error(
-        "the copy in {} does not read back as your root; do not rely on it. Your root is still on this machine.",
+        "the copy in {} does not read back as your root\n  Do not rely on it.\n  Your root is still on this \
+         machine.",
         EscapedPath(.dir)
     )]
     ReadBack {

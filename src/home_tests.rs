@@ -34,9 +34,9 @@ fn the_default_home_rule_holds_on_each_platform() {
 }
 
 /// The refusal a `serve` prints where no private runtime directory resolves.
-const NO_RUNTIME_DIR: &str = "swoosh serve needs a private runtime directory. Set XDG_RUNTIME_DIR to a \
-                              directory only you can use (for example /run/user/$(id -u)), or run it as \
-                              a systemd --user service.";
+const NO_RUNTIME_DIR: &str = "swoosh serve needs a private runtime directory\n  Set XDG_RUNTIME_DIR to a \
+                              directory only you can use.\n  For example:\n    export \
+                              XDG_RUNTIME_DIR=/run/user/$(id -u)\n  Or run it as a systemd --user service.";
 
 /// Unset or relative is refused, never rooted at the cwd, `/tmp` or the home; an absolute one roots at
 /// its `swoosh` child.

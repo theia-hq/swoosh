@@ -396,14 +396,16 @@ pub fn keeps_root_in(dir: &Path) -> std::io::Result<bool> {
 pub enum RuntimeRoot {
     /// Linux: `XDG_RUNTIME_DIR` is not set (or is empty).
     #[error(
-        "swoosh serve needs a private runtime directory. Set XDG_RUNTIME_DIR to a directory only you \
-         can use (for example /run/user/$(id -u)), or run it as a systemd --user service."
+        "swoosh serve needs a private runtime directory\n  Set XDG_RUNTIME_DIR to a directory only you can \
+         use.\n  For example:\n    export XDG_RUNTIME_DIR=/run/user/$(id -u)\n  Or run it as a systemd \
+         --user service."
     )]
     Unset,
     /// Linux: `XDG_RUNTIME_DIR` is set but not an absolute path.
     #[error(
-        "swoosh serve needs a private runtime directory. Set XDG_RUNTIME_DIR to a directory only you \
-         can use (for example /run/user/$(id -u)), or run it as a systemd --user service."
+        "swoosh serve needs a private runtime directory\n  Set XDG_RUNTIME_DIR to a directory only you can \
+         use.\n  For example:\n    export XDG_RUNTIME_DIR=/run/user/$(id -u)\n  Or run it as a systemd \
+         --user service."
     )]
     Relative,
     /// macOS: `confstr(_CS_DARWIN_USER_TEMP_DIR)` gave no usable per-user temp dir, with the line that

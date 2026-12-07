@@ -1419,7 +1419,7 @@ async fn a_root_act_with_no_terminal_refuses_before_the_prompt() {
     );
     assert_eq!(
         refused.to_string(),
-        "using your root asks for its passphrase, which needs a terminal: run this at one."
+        "using your root asks for its passphrase, which needs a terminal\n  Run it at a terminal."
     );
     assert_eq!(prompt.0.events(), 0);
 }
@@ -1567,8 +1567,8 @@ async fn the_device_refusals_print_their_lines() {
     let line = root.renew(&[name("nas")], None).unwrap_err().to_string();
     assert_eq!(
         line,
-        "you have no device nas. For a machine with no console: swoosh invite nas --new-key. Otherwise: \
-         swoosh invite nas <its key>."
+        "you have no device nas\n  For a machine with no console:\n    swoosh invite nas --new-key\n  \
+         Otherwise:\n    swoosh invite nas <its key>"
     );
     let line = root
         .revoke_device(&name("nas"), key(NAS), &[])
@@ -1583,8 +1583,8 @@ async fn the_device_refusals_print_their_lines() {
     assert_eq!(
         line,
         format!(
-            "{} was me/gone's key and is revoked; a revoked key is not re-admitted. Give that machine a \
-             new key and invite that one. On that machine: swoosh leave --new-key",
+            "{} was me/gone's key and is revoked\n  A revoked key is not admitted again.\n  Give that \
+             machine a new key and invite that one.\n  On that machine, run:\n    swoosh leave --new-key",
             short(LAPTOP)
         )
     );
@@ -1605,7 +1605,8 @@ async fn the_device_refusals_print_their_lines() {
     assert_eq!(
         line,
         format!(
-            "me/phone is {}. To replace it: swoosh revoke me/phone, then invite the new key.",
+            "me/phone is taken by {}\n  To replace it:\n    swoosh revoke me/phone\n  Then invite the new \
+             key.",
             short(PHONE)
         )
     );
@@ -1954,8 +1955,8 @@ async fn a_cutting_act_that_cannot_list_your_devices_says_it_could_not_check() {
     assert_eq!(
         String::from_utf8(log.0.borrow().clone()).unwrap(),
         "<prompt>\n\
-         could not check this root against your devices (last synced never). If another copy of it has \
-         been used since, a device will report two copies.\n",
+         warning: could not check this root against your devices\n  last sync   never\n  If another copy \
+         of it has been used since, a device will report two copies.\n",
         "the line prints after the prompt, which comes before the sync"
     );
 }
@@ -2503,7 +2504,7 @@ async fn a_device_added_whose_name_the_list_gave_away_meanwhile_stops_the_act() 
     assert!(matches!(error, RootError::ListChanged), "{error:?}");
     assert_eq!(
         error.to_string(),
-        "your devices' list changed while this ran: run it again."
+        "the list of your devices changed while this ran\n  Run it again."
     );
 }
 
@@ -2596,8 +2597,9 @@ async fn a_device_the_list_handed_a_new_key_meanwhile_is_never_left_live_by_a_re
     assert!(matches!(error, RootError::NameMoved { .. }), "{error:?}");
     assert_eq!(
         error.to_string(),
-        "me/laptop is now listed under a key this revoke did not see, so your root did not revoke it",
-        "the refusal names no command: running the revoke again would take the name's new key"
+        "me/laptop is listed under another key now\n  Your root did not revoke it.\n  To see what is \
+         listed:\n    swoosh status",
+        "the refusal names no revoke: running the revoke again would take the name's new key"
     );
     assert!(
         out.is_empty(),
@@ -2716,7 +2718,7 @@ async fn a_change_during_a_mints_or_finishs_prompt_stops_it() {
                 assert!(matches!(error, RootError::StandingChanged), "{error:?}");
                 assert_eq!(
                     error.to_string(),
-                    "this machine's records changed while this ran: run it again."
+                    "this machine's records changed while this ran\n  Run it again."
                 );
             }
             assert_eq!(
@@ -3360,8 +3362,28 @@ async fn a_finish_after_a_join_to_another_root_keeps_that_roots_files() {
 
 /// A date a day or less ahead of `now` gives the time left, a day exactly included; one further off or
 /// already passed gives none, and prints as the date. The span is its two coarsest units, never seconds.
+/// The date is `5 Jan 2027`, never ISO, which only a file name takes. Its day is checked on the UTC day and
+/// on a local time made by hand, so the machine's time zone does not move the expectation.
 #[test]
 fn a_date_within_a_day_gives_the_time_left() {
+    let fifth = super::Date(1_798_027_200 + 13 * DAY);
+    assert_eq!(fifth.utc().to_string(), "5 Jan 2027");
+    assert_eq!(fifth.iso(), "2027-01-05");
+    assert_eq!(super::Date(1_803_902_400).utc().to_string(), "1 Mar 2027");
+    // SAFETY: `tm` is plain C data, so all-zero is a valid value.
+    let mut local: libc::tm = unsafe { core::mem::zeroed() };
+    local.tm_mday = 25;
+    local.tm_mon = 1;
+    local.tm_year = 127;
+    assert_eq!(
+        super::Day::local(&local)
+            .map(|day| day.to_string())
+            .as_deref(),
+        Some("25 Feb 2027")
+    );
+    local.tm_mon = 12;
+    assert_eq!(super::Day::local(&local), None);
+
     let now = 1_798_027_200;
     let left = |ahead| {
         super::Date(now + ahead)

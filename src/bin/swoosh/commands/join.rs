@@ -109,9 +109,9 @@ impl JoinCmd {
                         eyre::bail!("{ONLY_ITS_ROOT}");
                     }
                     eyre::bail!(
-                        "this invite carries its own key, and this machine already has one ({stored}). Use \
-                         it on a fresh machine (an empty --home <dir>), or invite this machine's key: swoosh \
-                         invite {} {stored}",
+                        "this invite carries its own key, and this machine already has one\n  Use the invite \
+                         on a fresh machine, with an empty --home <dir>.\n  Or invite this machine's key:\n    \
+                         swoosh invite {} {stored}",
                         invite.name
                     );
                 }
@@ -119,8 +119,8 @@ impl JoinCmd {
             }
             (None, Some(stored)) => stored,
             (None, None) => eyre::bail!(
-                "this invite is for an existing machine's key, and this machine has no key yet. Ask for an \
-                 invite with its key inside: swoosh invite {} --new-key",
+                "this invite is for a key this machine does not have yet\n  Ask for an invite with its key \
+                 inside:\n    swoosh invite {} --new-key",
                 invite.name
             ),
         };
@@ -143,7 +143,7 @@ impl JoinCmd {
             if bound && invite.seed.is_none() {
                 eyre::bail!(
                     "this machine's key came in an invite, and works only with that root\n  \
-                     The root that made the invite you are joining lists this machine's key as me/{name}.\n  \
+                     The root that made your invite lists this machine's key as me/{name}.\n  \
                      To revoke it, run this where the invite's root is kept:\n    \
                      swoosh revoke me/{name}\n  \
                      To set this machine's key aside:\n    \
@@ -171,14 +171,15 @@ impl JoinCmd {
         }
         if until <= io.now {
             eyre::bail!(
-                "this invite ended on {}. With your root: swoosh invite {name} (for a device that starts from \
-                 its invite each time: swoosh invite {name} --new-key), then join what it prints.",
+                "this invite ended on {}\n  With your root, run:\n    swoosh invite {name}\n  For a device that \
+                 starts from its invite each time, run:\n    swoosh invite {name} --new-key\n  Then join what \
+                 it prints.",
                 Date(unix(until)),
                 name = invite.name
             );
         }
         if swoosh::config::is_revoked(home, root)? {
-            eyre::bail!("root:{root} was revoked on this machine; recovery is a new root.");
+            eyre::bail!("root:{root} was revoked on this machine\n  Recovery is a new root.");
         }
         let locked = matches!(stored, Some(Stored::Locked(_)));
         if locked && invite.seed.is_none() && !io.prompt.terminal() {
@@ -436,7 +437,7 @@ fn fields(text: &str) -> usize {
 /// no other root's devices.
 fn refuse_if_admitting(home_lock: &HomeWrite, home: &Home) -> eyre::Result<()> {
     if ServeLock::admitting(home_lock, home)?.is_some() {
-        eyre::bail!("swoosh serve is running; stop it first: swoosh stop");
+        eyre::bail!("swoosh serve is running\n  Stop it first:\n    swoosh stop");
     }
     Ok(())
 }

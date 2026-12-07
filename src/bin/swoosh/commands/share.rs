@@ -37,7 +37,7 @@ use swoosh::grants::{self, Delegation, GrantKind, GrantRecord, Grants};
 use swoosh::home::{Home, HomeWrite};
 use swoosh::names::NameError;
 use swoosh::node_signer::{Bind, NodeSigner};
-use swoosh::root::local_time;
+use swoosh::root::{MONTHS, local_time};
 use swoosh::root_key::RootKey;
 use swoosh::serve::{Scheme, ServedTarget};
 use tightbeam::identity::AsVerifyKey as _;
@@ -919,11 +919,6 @@ impl<'a> Until<'a> {
 
 /// A day, the bound under which an end prints as a clock time.
 pub(crate) const DAY: Duration = Duration::from_secs(24 * 60 * 60);
-
-/// The months as a date line names them.
-const MONTHS: [&str; 12] = [
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-];
 
 impl fmt::Display for Until<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

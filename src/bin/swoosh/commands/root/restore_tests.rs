@@ -148,7 +148,7 @@ async fn restore_on_a_new_machine_keeps_its_own_key() {
     );
     assert!(
         err.contains(
-            "a copy of your root, locked with its passphrase, is wherever the lost copy is."
+            "A copy of your root, locked with its passphrase, is wherever the lost copy is."
         ),
         "{err}"
     );
@@ -164,7 +164,7 @@ async fn restore_on_a_new_machine_keeps_its_own_key() {
         err.starts_with("Made this machine's key, with no lock.\nTo lock it with "),
         "{err}"
     );
-    assert!(err.contains("\n\nrestored root:"), "{err}");
+    assert!(err.contains("\n\nRestored root:"), "{err}");
     assert_ne!(made, node(LAPTOP));
     assert_ne!(made, root());
 }
@@ -328,7 +328,10 @@ async fn a_restored_backup_is_brought_forward_and_cuts_above_the_fleet() {
     let dial = Loopback::new(home.clone(), [(node(LAPTOP), laptop.clone())]);
     let (result, err) = restore(&home, &dir, &dial).await;
     result.unwrap();
-    assert!(err.contains("brought up to date from me/laptop."), "{err}");
+    assert!(
+        err.contains("It was brought up to date from me/laptop."),
+        "{err}"
+    );
     assert_eq!(held(&home).epoch(), swoosh::roster::Epoch(3));
 
     let mut root = swoosh::root::Root::present_to(
@@ -396,7 +399,7 @@ async fn restore_on_a_spare_machine_syncs_from_the_devices_in_the_copy() {
     assert_eq!(dial.dialed().first(), Some(&node(LAPTOP)));
     assert!(
         err.starts_with(&format!(
-            "restored root:{}, your root, on this machine; brought up to date from me/laptop.\n",
+            "Restored root:{} on this machine.\nIt was brought up to date from me/laptop.\n",
             swoosh::credential::short(&root())
         )),
         "{err}"
@@ -443,8 +446,8 @@ async fn restore_with_no_answer_publishes_nothing() {
     );
     assert!(
         err.starts_with(&format!(
-            "restored root:{}, your root, on this machine. No device answered: your other devices learn of \
-             this machine the next time you use your root.\n",
+            "Restored root:{} on this machine.\nNo device answered.\nYour other devices learn of this \
+             machine the next time you use your root.\n",
             swoosh::credential::short(&root())
         )),
         "{err}"
@@ -1050,10 +1053,10 @@ async fn a_restore_with_a_fork_naming_this_machines_name_says_the_new_name() {
     let renamed = row_for(&home, key(OWN)).expect("this machine's row").label;
     assert_ne!(renamed.as_str(), "desk");
     assert_eq!(
-        err.lines().take(3).collect::<Vec<_>>().join("\n"),
+        err.lines().take(5).collect::<Vec<_>>().join("\n"),
         format!(
-            "restored root:{}, your root, on this machine. No device answered: your other devices learn of \
-             this machine the next time you use your root.\nAnother device took the name me/desk.\nThis \
+            "Restored root:{} on this machine.\nNo device answered.\nYour other devices learn of this \
+             machine the next time you use your root.\nAnother device took the name me/desk.\nThis \
              machine is me/{renamed} now.",
             swoosh::credential::short(&root())
         )

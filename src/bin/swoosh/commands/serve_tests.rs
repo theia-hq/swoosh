@@ -2560,9 +2560,9 @@ fn serve_without_a_runtime_dir_refuses_before_binding() {
         assert_eq!(output.status.code(), Some(1), "{xdg:?}: {stderr}");
         assert!(
             stderr.contains(
-                "swoosh serve needs a private runtime directory. Set XDG_RUNTIME_DIR to a directory \
-                 only you can use (for example /run/user/$(id -u)), or run it as a systemd --user \
-                 service."
+                "swoosh serve needs a private runtime directory\n  Set XDG_RUNTIME_DIR to a directory \
+                 only you can use.\n  For example:\n    export XDG_RUNTIME_DIR=/run/user/$(id -u)\n  Or \
+                 run it as a systemd --user service."
             ),
             "{xdg:?}: {stderr}"
         );
@@ -4425,7 +4425,7 @@ async fn serve_admit_refuses_what_it_must_not_admit() {
     let held = serving(home.clone()).await;
     assert_eq!(
         refusal(super::admitting(&held, &home, own, own).await),
-        "that is this machine's key, not a root."
+        "that is this machine's key, not a root\n  Give the key of your root."
     );
 
     let home = scratch("revoked");
