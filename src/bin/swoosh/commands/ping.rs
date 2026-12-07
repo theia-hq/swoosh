@@ -36,7 +36,7 @@ use swoosh::transport::{self, ReachArgs};
 
 use crate::commands::route::Route;
 use crate::commands::{machine, through_serve};
-use crate::screen::Paint;
+use crate::screen::{self, Paint};
 
 /// Measure the round-trip time to a peer, addressed by a petname or their public key.
 #[derive(Debug, Args)]
@@ -115,7 +115,9 @@ impl PingCmd {
             lane: OpenLane::Main,
             slip: self.peer.self_present(),
         };
-        let (session, follow) = match source.observed(&ask).await {
+        let open = source.observed(&ask);
+        let opened = screen::waiting(&machine::named(machine), err.at_terminal(), err, open).await;
+        let (session, follow) = match opened {
             Ok(observed) => observed,
             Err(unopened) => {
                 return self.unopened(unopened, source, route, machine).await;

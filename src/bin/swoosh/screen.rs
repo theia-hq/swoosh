@@ -7,13 +7,15 @@
 //! a reader that closes early or a line logged beside it cannot tear it.
 
 use core::fmt::{self, Write as _};
+use core::pin::pin;
+use core::time::Duration;
 use std::borrow::Cow;
-use std::io;
+use std::io::{self, IsTerminal as _};
 use std::sync::OnceLock;
 
 use anstream::{AutoStream, ColorChoice};
 use clap::builder::styling::{self, AnsiColor, Color};
-use swoosh::escape::{EscapedComplete, LINE_WIDTH};
+use swoosh::escape::{EscapedComplete, LINE_WIDTH, columns, peer_cell, room};
 
 /// The widest line a screen prints, in escaped scalars.
 const WIDTH: usize = LINE_WIDTH;
@@ -75,6 +77,12 @@ pub(crate) trait Paint: io::Write {
     fn styled(&self) -> bool {
         false
     }
+
+    /// Whether this writer is a terminal, the only place a line redrawn in place reads as one: a pipe or a
+    /// file keeps every byte, so a line and its erase would both land in it.
+    fn at_terminal(&self) -> bool {
+        false
+    }
 }
 
 /// Whether stdout shows style, decided once per run: the environment and the handle do not change under
@@ -97,6 +105,13 @@ impl Paint for io::Stderr {
     fn styled(&self) -> bool {
         *STDERR.get_or_init(|| AutoStream::choice(&io::stderr()) != ColorChoice::Never)
     }
+
+    /// A terminal that names itself `dumb` (an editor's shell buffer, an IDE's run pane) draws an erase as
+    /// raw bytes, so it gets no line redrawn in place. Not the style decision: `NO_COLOR` asks for no
+    /// colour, and a line erased in place is not colour.
+    fn at_terminal(&self) -> bool {
+        self.is_terminal() && std::env::var_os("TERM").is_none_or(|term| term != "dumb")
+    }
 }
 
 /// A stream whose choice is already made, as a test forces one.
@@ -113,7 +128,58 @@ impl<W: Paint + ?Sized> Paint for &mut W {
     fn styled(&self) -> bool {
         (**self).styled()
     }
+
+    fn at_terminal(&self) -> bool {
+        (**self).at_terminal()
+    }
 }
+
+/// How long a first open runs before [`waiting`] says the machine is being reached: an open that takes
+/// less reads as instant, and a line drawn and erased at once would only flicker.
+const WAIT: Duration = Duration::from_secs(1);
+
+/// The ellipsis the waiting line ends in, two columns at most as [`columns`] counts any non-ASCII scalar.
+const ELLIPSIS: &str = "…";
+
+/// Await `open`, the first open of a run to the machine `named`, and at a terminal (`at_terminal`), once
+/// it has run [`WAIT`], draw `Reaching <named>…` on `err` until it resolves, then erase it with a return
+/// and an erase of the whole line, so the run's next line starts on a clean row. In a pipe, or for an open
+/// that resolves sooner, no byte is written.
+///
+/// `open` is pinned and awaited to the end across the draw: a select that dropped it at the sleep would
+/// restart the dial. `named` is the machine's name from this home's lists, so it is escaped and cut as a
+/// [`peer_cell`] to the room the line leaves: the line then fits one terminal row, the row the erase clears.
+/// A line that cannot be written is let go: it is a courtesy, and the run's own lines meet a broken stderr.
+pub(crate) async fn waiting<F: Future>(
+    named: &str,
+    at_terminal: bool,
+    err: &mut impl io::Write,
+    open: F,
+) -> F::Output {
+    if !at_terminal {
+        return open.await;
+    }
+    let mut open = pin!(open);
+    tokio::select! {
+        // Biased, so an open that resolves as the second ends is never a line drawn after it.
+        biased;
+        output = &mut open => return output,
+        () = tokio::time::sleep(WAIT) => {}
+    }
+    let room = room(columns(REACHING) + columns(ELLIPSIS));
+    let line = format!("{REACHING}{}{ELLIPSIS}", peer_cell(named, room));
+    let _ = err.write_all(line.as_bytes()).and_then(|()| err.flush());
+    let output = open.await;
+    let _ = err.write_all(ERASE).and_then(|()| err.flush());
+    output
+}
+
+/// The waiting line's words before the machine.
+const REACHING: &str = "Reaching ";
+
+/// A return to the line's start, then an erase of the whole line: the waiting line gone, the cursor where
+/// it began.
+const ERASE: &[u8] = b"\r\x1b[2K";
 
 /// One cell of a row.
 pub(crate) enum Cell<'a> {
