@@ -44,6 +44,7 @@
 //! derived key is not client-computable; node id not petname, so a rename never orphans a pin. The private
 //! file sits in a `0700` dir, and a loose one is refused rather than trusted.
 
+use std::io;
 use std::path::Path;
 
 use clap::Args;
@@ -292,19 +293,34 @@ fn known_hosts_path(path: &Path) -> eyre::Result<std::path::PathBuf> {
 fn prepare_known_hosts(path: &Path) -> eyre::Result<()> {
     use std::os::unix::fs::PermissionsExt as _;
 
+    use eyre::WrapErr as _;
+
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+        // A bare io error names no path, so the line says which directory and why it was being made.
+        std::fs::create_dir_all(dir)
+            .and_then(|()| std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)))
+            .wrap_err_with(|| known_hosts_unready(dir))?;
     }
     Ok(())
 }
 
 #[cfg(not(unix))]
 fn prepare_known_hosts(path: &Path) -> eyre::Result<()> {
+    use eyre::WrapErr as _;
+
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
+        std::fs::create_dir_all(dir).wrap_err_with(|| known_hosts_unready(dir))?;
     }
     Ok(())
+}
+
+/// The head for a known_hosts directory that could not be made or locked down, one wording for both
+/// platforms; the io error stays its cause, so its kind still reaches the screen.
+fn known_hosts_unready(dir: &Path) -> String {
+    format!(
+        "could not set up {} for ssh's known hosts",
+        EscapedPath(dir)
+    )
 }
 
 /// Whether `node_id` is already pinned in the private known_hosts (a line whose host field is the alias).
@@ -393,25 +409,33 @@ fn proxy_quote(s: &str) -> String {
 fn exec_ssh(argv: Vec<String>) -> eyre::Result<()> {
     use std::os::unix::process::CommandExt as _;
 
-    // `exec` only returns on failure (otherwise the image is replaced); the most common failure is `ssh`
-    // not being on PATH, so name that binary in the error, matching the launcher's other PATH errors.
+    // `exec` only returns on failure (otherwise the image is replaced).
     let error = std::process::Command::new(SSH).args(&argv).exec();
-    Err(eyre::Report::new(error).wrap_err(format!("could not run `{SSH}` (is it on PATH?)")))
+    Err(not_started(error))
 }
 
 #[cfg(not(unix))]
 fn exec_ssh(argv: Vec<String>) -> eyre::Result<()> {
-    use eyre::WrapErr as _;
-
     // No `exec` off unix: spawn ssh, wait, and mirror its exit status so a caller still sees ssh's result.
     let status = std::process::Command::new(SSH)
         .args(&argv)
         .status()
-        .wrap_err_with(|| format!("could not run `{SSH}` (is it on PATH?)"))?;
+        .map_err(not_started)?;
     match status.code() {
         Some(0) | None => Ok(()),
         Some(code) => Err(eyre::eyre!("ssh exited with status {code}")),
     }
+}
+
+/// The error for an `ssh` that did not start, judged by the io error's kind rather than guessed: only
+/// `NotFound` means the binary is missing, and that line names the fix whole, so it carries no cause
+/// (a cause would add its kind after a head that already says it). Any other failure keeps the io
+/// error as its cause, so the screen can say why.
+fn not_started(error: io::Error) -> eyre::Report {
+    if error.kind() == io::ErrorKind::NotFound {
+        return eyre::eyre!("{SSH} is not on your PATH");
+    }
+    eyre::Report::new(error).wrap_err(format!("could not run {SSH}"))
 }
 
 #[cfg(test)]

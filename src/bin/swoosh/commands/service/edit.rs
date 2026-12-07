@@ -14,6 +14,7 @@
 //! A name typed twice is a usage error, exit 2, before the home is read.
 
 use clap::Args;
+use eyre::WrapErr as _;
 use nauthy::Service;
 use swoosh::escape::EscapedComplete;
 use swoosh::home::{Home, HomeWrite};
@@ -49,7 +50,7 @@ impl ServiceAddCmd {
     /// cannot be read or written; the current directory cannot be read.
     pub async fn run(self, home: &Home) -> eyre::Result<()> {
         Mistyped::check(&self.entries).map_err(Usage::from)?;
-        let cwd = std::env::current_dir()?;
+        let cwd = std::env::current_dir().wrap_err("could not read the current directory")?;
         let home_lock = HomeWrite::take(home).await?;
         let added = ServeToml::try_update(&home_lock, home, |file| file.add(&self.entries, &cwd))?;
         drop(home_lock);
