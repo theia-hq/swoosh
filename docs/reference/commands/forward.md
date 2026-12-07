@@ -14,14 +14,14 @@ Usage: swoosh forward [OPTIONS] <machine> <service> <port | unix:<path> | ->
 
 **Example.** On `nas`, serve the database: `swoosh serve db=tcp:localhost:5432`. On your laptop (sample output):
 
-<!-- manual: long-running port bind; the first line is the bytes tests/reach_cut.rs pins, the second prints at a terminal only -->
+<!-- pending live-run: R12 -->
 ```console
 $ swoosh forward me/nas db 5432
 Forwarding db on me/nas to 127.0.0.1:5432.
 Press ctrl-c to stop.
 ```
 
-A client on the laptop connects to `127.0.0.1:5432`. If `swoosh serve` is running here, `forward` runs through it;
+Both lines are on stderr; the second prints at a terminal only. A client on the laptop connects to `127.0.0.1:5432`. If `swoosh serve` is running here, `forward` runs through it;
 if `serve` stops, `forward` ends with `error: swoosh serve stopped here and ended the connection to me/nas`. `swoosh forward me/nas logs - | less` puts the stream on
 stdout instead.
 
@@ -32,7 +32,8 @@ connection. It ends with an error when the machine refuses a new connection (the
 no longer admits you) or when `swoosh serve` stops. See [troubleshooting](../../troubleshooting.md#warning-a-connection-to-menas-failed).
 
 **Things to know.** The local end is required: nothing defaults to the terminal or to the served port.
-`unix:<path>` is not built yet. A [link you were given](../../keys.md#using-a-grant-you-were-given) goes where
+`unix:<path>` is accepted by the parser but not built yet: `forward` refuses it with
+`error: a unix:<path> local end is not built yet: use a port, or - for stdout`. A [link you were given](../../keys.md#using-a-link-you-were-given) goes where
 the machine goes: `swoosh forward swoosh:ed01… tv 8096`.
 
 The port is open to every account on this computer, not only yours. On a shared machine, another account can connect and reach the service as you, and can fill the streams `forward` allows to that machine, so your own clients wait or fail until they close.
