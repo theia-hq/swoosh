@@ -98,15 +98,7 @@ pub struct ServeCmd {
         long,
         value_name = "service",
         long_help = "Also serve this service, for this run\n\
-                     Repeat or combine these flags; positional definitions cannot be\n\
-                     used with them.\n\
-                     \n\
-                     Adding, removing or retargeting a saved service while this runs\n\
-                     does not change what it serves.\n\
-                     Turning one off does, for new connections; open ones may continue.\n\
-                     Each start, including one a service manager makes, reads the saved\n\
-                     or default services again.\n\
-                     This flag changes neither the saved services nor any off setting."
+                     Repeat it to add more; it cannot be used with positional services."
     )]
     pub with: Vec<String>,
     /// Omit a saved/default service for this run
@@ -114,11 +106,7 @@ pub struct ServeCmd {
         long,
         value_name = "service",
         long_help = "Omit a saved/default service for this run\n\
-                     Repeat or combine these flags; positional definitions cannot be\n\
-                     used with them.\n\
-                     \n\
-                     Saved changes made while this runs do not change what it serves;\n\
-                     see --with."
+                     Repeat it to omit more; it cannot be used with positional services."
     )]
     pub without: Vec<String>,
     /// Open these services to anyone, comma-separated

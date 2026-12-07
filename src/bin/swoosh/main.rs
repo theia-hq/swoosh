@@ -118,7 +118,7 @@ enum Command {
     Status(status::StatusCmd),
     /// Forward a machine's service to a local port or stdout
     Forward(forward::ForwardCmd),
-    /// Mint a local URL that reaches an origin through a machine you name
+    /// Reach a website through a machine you name
     Proxy(proxy::ProxyCmd),
     /// Push a file or directory to a machine
     #[command(name = "send")]

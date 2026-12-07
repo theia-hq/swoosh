@@ -62,7 +62,7 @@ pub struct InviteCmd {
     /// The device, as it is named among your devices (me/<name>)
     #[arg(value_name = "name", value_parser = device_name)]
     pub name: Option<DeviceLabel>,
-    /// The key the device made (`swoosh join` on it shows it)
+    /// The key the device made (swoosh key on it prints it)
     #[arg(value_name = "key", requires = "name", value_parser = typed_key)]
     pub key: Option<String>,
     /// Make a new key: inside the invite, or for this machine
