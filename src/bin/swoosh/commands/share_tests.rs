@@ -26,7 +26,7 @@ use tightbeam::tunnel::ServiceCatalog;
 use tokio::io::AsyncWriteExt as _;
 
 use super::super::service_state::ShareTarget;
-use super::{End, ONCE_ANYONE, ShareCmd, Span, Usage};
+use super::{End, ShareCmd, Span, Usage};
 
 /// This machine's key.
 const OWN: u8 = 0x11;
@@ -985,8 +985,8 @@ async fn gate(home: &Home, entries: &[&str]) -> nauthy::Gate {
     .0
 }
 
-/// `share ssh anyone` without `--once` refuses, exit 1, before anything is minted or recorded, and says
-/// both ways that work.
+/// `share ssh anyone` refuses, exit 1, before anything is minted or recorded, and says what works instead.
+/// There is no one-use exception: `--once` is no flag, so clap refuses it, exit 2, before anything runs.
 #[tokio::test]
 async fn share_ssh_with_anyone_is_refused_and_mints_nothing() {
     let home = scratch("ssh-anyone").await;
@@ -1005,6 +1005,11 @@ async fn share_ssh_with_anyone_is_refused_and_mints_nothing() {
          person instead:\n    swoosh share ssh <person>"
     );
     assert!(ran.out.is_empty(), "no link prints: {}", ran.out);
+    let once = parse(&["ssh", "anyone", "--once"]).expect_err("--once is no flag");
+    assert_eq!(
+        (once.kind(), once.exit_code()),
+        (clap::error::ErrorKind::UnknownArgument, 2)
+    );
     assert!(rows(&home).await.is_empty(), "no row is written");
 }
 
@@ -1034,140 +1039,10 @@ async fn an_anyone_link_to_an_engine_never_open_to_anyone_is_refused() {
                  times.\n  Share it with a person instead:\n    swoosh share {service} <person>"
             ),
         );
-        share(&home, &[service, "anyone", "--once"]).await.made();
     }
     for service in ["news", "db", "demo"] {
         share(&home, &[service, "anyone"]).await.made();
     }
-}
-
-/// `--once` names what a link to anyone gains, so with any other recipient, or on a copy of a link, it is a
-/// usage error before anything is written.
-#[tokio::test]
-async fn once_with_a_bound_recipient_or_a_link_is_a_usage_error() {
-    let home = scratch("once-who").await;
-    with_bob(&home).await;
-    let key = TestNode::seeded(BOB_LAPTOP).node_id().to_string();
-    for who in ["bob", "bob/laptop", key.as_str()] {
-        let ran = share(&home, &["ssh", who, "--once"]).await;
-        let error = ran.result.as_ref().expect_err(who);
-        assert_eq!(
-            error.downcast_ref::<Usage>().map(|usage| usage.0.as_str()),
-            Some(ONCE_ANYONE),
-            "{who}: exit 2"
-        );
-    }
-    assert!(rows(&home).await.is_empty(), "no row is written");
-    let source = share(&home, &["demo", "anyone"]).await.link();
-    let path = saved(&home, "s.link", &source);
-    let stdin = format!("{}\n", swoosh::link::Link::from(source.clone()));
-    for ran in [
-        share(&home, &[&path, "--once"]).await,
-        share_with(&home, &["-", "--once"], stdin.as_bytes()).await,
-    ] {
-        let error = ran.result.as_ref().expect_err("a copy is never once");
-        assert_eq!(
-            error.downcast_ref::<Usage>().map(|usage| usage.0.as_str()),
-            Some(ONCE_ANYONE),
-            "exit 2"
-        );
-        assert!(ran.out.is_empty(), "no link prints: {}", ran.out);
-    }
-}
-
-/// A one-use link to a service that runs no code admits once, then refuses, whoever presents it; its
-/// grant line carries ", once,".
-#[tokio::test]
-async fn once_on_a_service_that_runs_no_code_works_once() {
-    let home = scratch("once-db").await;
-    serving(&home, &["db=tcp:localhost:5432"]);
-    let ran = share(&home, &["db", "anyone", "--once"]).await;
-    let link = ran.link();
-    let lines: Vec<&str> = ran.err.lines().collect();
-    assert!(
-        lines[0].starts_with("anyone can reach db (localhost:5432 on this machine), once, until ")
-            && lines[0].ends_with(" (15m)."),
-        "{}",
-        ran.err
-    );
-    assert_eq!(
-        lines[1..],
-        [
-            "the link dials this machine: it works while this machine serves db.",
-            "This link is for the next bare swoosh serve.",
-            "Saved policy does not mark db off.",
-            "anyone holding this link can use it: send it privately.",
-            "",
-            "",
-            "To revoke only this link, save it to a file and run swoosh revoke <file>.",
-            "Or pipe it to swoosh revoke -.",
-        ]
-    );
-    let gate = gate(&home, &["db=tcp:localhost:5432"]).await;
-    assert!(admits(&gate, &link, "db", 0x51), "the first admission");
-    assert!(!admits(&gate, &link, "db", 0x51), "the same holder again");
-    assert!(!admits(&gate, &link, "db", 0x52), "anyone else after it");
-}
-
-/// `share ssh anyone --once` makes a sealed link the gate admits once, that ends in 15 minutes, and says
-/// that the shell reaches your other devices; `--expires` may only shorten it.
-#[tokio::test]
-async fn an_explicit_shell_link_works_once_and_expires_in_15_minutes() {
-    let home = scratch("once-ssh").await;
-    let ran = share(&home, &["ssh", "anyone", "--once"]).await;
-    let link = ran.link();
-    assert!(
-        ends(&link).abs_diff(from_now(Duration::from_secs(15 * 60))) <= 2,
-        "it ends in 15 minutes"
-    );
-    let lines: Vec<&str> = ran.err.lines().collect();
-    assert_eq!(lines.len(), 9, "{}", ran.err);
-    assert!(
-        lines[0].starts_with("anyone can open a shell on this machine, once, until ")
-            && lines[0].ends_with(" (15m)."),
-        "the end prints once, in the grant's line: {}",
-        ran.err
-    );
-    assert_eq!(
-        lines[1..],
-        [
-            "the link dials this machine: it works while this machine serves ssh.",
-            "This link is for the next bare swoosh serve.",
-            "Saved policy does not mark ssh off.",
-            "that shell can reach your other devices: send the link privately.",
-            "",
-            "",
-            "To revoke only this link, save it to a file and run swoosh revoke <file>.",
-            "Or pipe it to swoosh revoke -.",
-        ]
-    );
-    let [row] = rows(&home).await.try_into().ok().unwrap();
-    assert_eq!(
-        (row.kind, row.delegation),
-        (GrantKind::Once, Delegation::Sealed)
-    );
-
-    let gate = gate(&home, &["ssh=sshd:"]).await;
-    assert!(admits(&gate, &link, "ssh", 0x51), "the first admission");
-    assert!(!admits(&gate, &link, "ssh", 0x51), "the second is refused");
-
-    let shorter = share(&home, &["ssh", "anyone", "--once", "--expires", "5m"]).await;
-    assert!(
-        ends(&shorter.link()).abs_diff(from_now(Duration::from_secs(5 * 60))) <= 2,
-        "--expires shortens it"
-    );
-    let longer = share(&home, &["ssh", "anyone", "--once", "--expires", "16m"]).await;
-    let error = longer.result.as_ref().expect_err("longer than 15m refuses");
-    assert_eq!(
-        error.downcast_ref::<Usage>().map(|usage| usage.0.as_str()),
-        Some("with --once, --expires is 15m at most"),
-        "exit 2"
-    );
-    assert_eq!(
-        rows(&home).await.len(),
-        2,
-        "the refused share writes no row"
-    );
 }
 
 /// Complete R, not divergent or malformed P, supplies classification, disclosure and the target row.
@@ -1553,11 +1428,7 @@ async fn an_anyone_link_to_an_unknown_scheme_is_refused() {
     let home = scratch("unknown-scheme").await;
     serving(&home, &["odd=gopher:x"]);
     with_bob(&home).await;
-    for args in [
-        &["odd", "anyone"][..],
-        &["odd", "anyone", "--once"][..],
-        &["odd", "bob"][..],
-    ] {
+    for args in [&["odd", "anyone"][..], &["odd", "bob"][..]] {
         let ran = share(&home, args).await;
         assert_eq!(
             ran.refusal(),
@@ -1566,26 +1437,6 @@ async fn an_anyone_link_to_an_unknown_scheme_is_refused() {
         );
     }
     assert!(rows(&home).await.is_empty(), "no row is written");
-}
-
-/// A one-use link is sealed: it cannot be narrowed into a further link, offline or through `share <link>`.
-#[tokio::test]
-async fn an_explicit_shell_link_cannot_be_delegated() {
-    let home = scratch("once-sealed").await;
-    let link = share(&home, &["ssh", "anyone", "--once"]).await.link();
-    assert!(
-        matches!(
-            link.narrow(None, Some(Duration::from_secs(60))),
-            Err(CapError::Attenuate(_))
-        ),
-        "a one-use link is sealed"
-    );
-    let ran = share(&home, &[&saved(&home, "once.link", &link)]).await;
-    assert_eq!(
-        ran.refusal(),
-        "this link cannot be copied: ask whoever made it for another"
-    );
-    assert!(ran.out.is_empty(), "no link prints: {}", ran.out);
 }
 
 /// A forward is no engine that must never face an open gate, so an `anyone` link to it is made as before.
@@ -1831,7 +1682,6 @@ async fn every_share_screen_holds_the_law() {
         &["ssh", "bob/laptop"],
         &["ssh", "anyone"],
         &["inbox", "anyone"],
-        &["ssh", "anyone", "--once"],
         &["ssh", "carol"],
         &["ssh", "ghost/laptop"],
         &["ssh", "bob/phone"],

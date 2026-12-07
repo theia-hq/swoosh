@@ -29,8 +29,8 @@ All notable changes to swoosh, newest first.
   writes it to a new private file instead. `--expires` takes a span like `2h`, `90d` or `1h30m`, from 1h to
   365d (default 1h), and the line prints it as typed. `swoosh share <link>` makes a copy of a link for
   `anyone` that ends sooner: any span up to its link's end.
-  A link to `anyone` for ssh, `ping`, `speed` or a receive service needs `--once`: it works once, lasts
-  15 minutes at most, and cannot be copied.
+  A link to `anyone` for a service that is never open to everyone, such as ssh or `ping`, is refused; share
+  it with a person instead.
 
 ### Changed
 - **`swoosh root lock` and `swoosh root lock <dir>` show your root's locks instead of changing the passphrase.**

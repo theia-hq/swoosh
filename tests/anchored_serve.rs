@@ -394,7 +394,7 @@ async fn a_pinless_serve_refuses_a_member_cap_at_its_own_key() {
 async fn a_node_signed_ssh_grant_opens_a_shell() {
     let scratch = Scratch::new("ssh");
     let served = serve(&scratch.0, &["ssh=sshd:"]);
-    let link = issue(&scratch.0, &["ssh", "anyone", "--once"]);
+    let link = issue(&scratch.0, &["ssh", &dialer_id(0x42).to_string()]);
     let node = dialer(0x42, &served).await;
 
     let session = Connector::to_node(served.key, "ssh".parse().unwrap(), Some(link))
