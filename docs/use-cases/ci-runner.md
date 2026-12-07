@@ -129,7 +129,7 @@ revoke the device and invite the runner again.
 
 ## The limit
 
-The runner is a whole device: it can reach every service your other devices serve, a shell included. Anyone
+The runner is a whole device: it can reach every service your other devices serve, a shell included where one is served. Anyone
 who can read the `SWOOSH_INVITE` secret becomes `me/ci-runner` until its date, so scope the secret to the job
 that needs it and give the invite a short `--expires`. If the secret leaks, revoke the runner as above. A device
 that has not learned of the revoke keeps admitting the runner until its date. See [Who gets in](../keys.md#who-gets-in).
