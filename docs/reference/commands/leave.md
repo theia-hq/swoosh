@@ -10,16 +10,38 @@ Usage: swoosh leave [OPTIONS]
   --new-key  Also give this machine a new key
 ```
 
-**Example.** `swoosh leave` on a machine you no longer use as a device. `swoosh leave --new-key` after
-you revoked it, to use it again: it prints the new key, which `swoosh invite <name> <key>` takes where
-your root is kept.
+**Example.** `swoosh leave` on a machine you no longer use as a device prints the root it left, whole, and
+how to remove it from your root:
 
-**Things to know.** `leave` prints the root it left, whole, and removes this machine's record from your root and its list of your devices,
-and keeps every revocation it learned. Your root still lists the machine until you revoke it there with
-`swoosh revoke me/<name>`. `--new-key` keeps the old key in `machine/` and its links file in the home,
-each dated, and the links this machine made under the old key stop working. It refuses while `swoosh serve`
-runs. A server you reach only through swoosh needs its console after `leave --new-key`, unless it first
-issued you a link. On the machine that keeps your root, `leave` refuses: move the root off first.
+<!-- pending live-run: R4 -->
+```console
+$ swoosh leave
+This machine no longer trusts this root:
+  root:ed01gp5qknxyaz6hkcitt2cwafw3p4mqrdv7eoj5nlsb2u3yfxhqmwtc
 
-See also [`swoosh join`](join.md), [Commands index](../commands.md) and
+Your root still lists this machine as me/laptop until 28 Feb 2027.
+To revoke it, run this where your root is kept:
+  swoosh revoke me/laptop
+```
+
+To use a revoked machine again, run `swoosh leave --new-key` on it. It prints the new key on stdout, and
+`swoosh invite <name> <key>` takes that key where your root is kept.
+
+**Things to know.** `leave` makes this machine stop trusting your root and drops its copy of your list of
+devices, and keeps the revokes it learned. Your root still lists the machine until you revoke it there with
+`swoosh revoke me/<name>`. On a machine that is not one of your devices, plain `leave` refuses
+(`this machine is not one of your devices`). On the machine that keeps your root it refuses too: back the
+root up and `swoosh root forget` it first.
+
+A key that came in an invite may be held by whoever made the invite, so `leave` also sets it aside and
+says where it is kept. The key is renamed `machine/key.replaced-<YYYY-MM-DD>`, not deleted. This machine has
+no key until `swoosh key` or `swoosh join` makes one, and the links it made under that key stop working.
+
+`--new-key` replaces the key and keeps the old key in `machine/`, and its links file in the home, each dated;
+the links this machine made under the old key stop working. The new key is locked with a passphrase you
+choose, whatever locked the old one. It refuses while `swoosh serve` runs, and where
+there is no key to replace (`this machine has no key to replace`: `swoosh key` makes one). A server you reach
+only through swoosh needs its console after `leave --new-key`, unless it first issued you a link.
+
+See also [`swoosh join`](join.md), [`swoosh key`](key.md), [Commands index](../commands.md) and
 [Common options](../commands.md#common-options).
