@@ -295,7 +295,7 @@ pub(crate) fn retired_in(line: &str) -> Option<&'static str> {
             .find(|(lead, word)| {
                 text.strip_prefix(lead)
                     .is_some_and(|rest| !rest.starts_with(char::is_alphanumeric))
-                    && has(*word)
+                    && has(word)
             })
             .map(|(_, word)| *word)
     })
