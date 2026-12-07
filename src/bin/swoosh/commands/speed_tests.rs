@@ -270,10 +270,44 @@ fn printed(observed: swoosh::observation::Observed) -> (String, String) {
 }
 
 /// Through `serve` the path row comes from the Finish after the run. When the Finish fails there is no
-/// row and stderr warns once; a sample that failed earlier is never printed.
-#[test]
-fn the_path_row_through_serve_is_the_finishs_or_a_warning() {
+/// row and stderr warns once; a sample that failed earlier is never printed. A run says `now` only when a
+/// known path moved to another: never for a path that stayed, nor one unknown at the open.
+#[tokio::test(start_paused = true)]
+async fn the_path_row_through_serve_is_the_finishs_or_a_warning() {
     use swoosh::observation::{ObservationError, Observed};
+
+    use crate::commands::through_serve::tests::Events;
+
+    // Through `observed`, from the path read at the open to the one the Finish reads.
+    for (attached, finish, row) in [
+        (
+            direct(),
+            relayed(),
+            "path       now relayed through relay.example",
+        ),
+        (direct(), direct(), "path       direct"),
+        (bifrost::ConnInfo::default(), direct(), "path       direct"),
+    ] {
+        let events =
+            Events::answering([PathReply::Sample(finish.clone()), PathReply::Sample(finish)]);
+        let mut out = Vec::new();
+        // Boxed: a speed run's transfer buffers overflow a test thread's stack.
+        Box::pin(observed(
+            measure::Mode::Down,
+            measure::Limit::ByBytes(1024),
+            &Sources::default(),
+            events.observer(attached).await,
+            "me/nas",
+            async |own| own,
+            &mut out,
+            &mut events.clone(),
+        ))
+        .await
+        .expect("a measured run exits green");
+        let out = String::from_utf8(out).unwrap();
+        assert!(out.contains(&format!("\n{row}\n")), "{out}");
+        crate::screen::law::holds(&out).unwrap();
+    }
 
     let result = "download   18.7 MiB/s   93.6 MiB in 5.0 s\n";
     assert_eq!(
@@ -429,6 +463,50 @@ impl bifrost::Session for Failing {
 
     async fn open_bi(&self) -> Result<(Self::Write, Self::Read), bifrost::Error> {
         Err(self.0.borrow_mut().take().unwrap_or(bifrost::Error::Closed))
+    }
+
+    async fn accept_bi(&self) -> Result<(Self::Write, Self::Read), bifrost::Error> {
+        Err(bifrost::Error::Closed)
+    }
+
+    async fn wait_closed(&self) {
+        core::future::pending().await
+    }
+
+    fn close(&self) {}
+
+    fn path_changes(&self) -> bifrost::PathChanges {
+        bifrost::PathChanges::fixed(bifrost::Path::Unknown)
+    }
+}
+
+/// A session whose one stream sources a 1024-byte download, as a machine answering `speed` does. It keeps
+/// the far end of what is written, so the request is taken and never refused.
+#[derive(Default)]
+struct Sources(core::cell::RefCell<Vec<tokio::io::DuplexStream>>);
+
+impl bifrost::Session for Sources {
+    type Write = swoosh::testkit::TestWrite<tokio::io::DuplexStream>;
+    type Read = tokio::io::DuplexStream;
+
+    fn peer(&self) -> bifrost::NodeId {
+        bifrost::NodeId::from_ed25519_secret(&[0x69; 32])
+    }
+
+    async fn open_bi(&self) -> Result<(Self::Write, Self::Read), bifrost::Error> {
+        use tokio::io::AsyncWriteExt as _;
+
+        let mut sourced = Vec::new();
+        measure::protocol::Response::Sourcing
+            .write(&mut sourced)
+            .await
+            .expect("written");
+        sourced.extend_from_slice(&[0; 1024]);
+        let (write, taken) = tokio::io::duplex(1 << 16);
+        let (read, mut source) = tokio::io::duplex(1 << 16);
+        source.write_all(&sourced).await.expect("the bytes fit");
+        self.0.borrow_mut().push(taken);
+        Ok((write.into(), read))
     }
 
     async fn accept_bi(&self) -> Result<(Self::Write, Self::Read), bifrost::Error> {

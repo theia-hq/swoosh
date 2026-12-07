@@ -209,12 +209,9 @@ impl SendCmd {
                 Ok(collected) => files.extend(collected),
                 Err(error) => {
                     log_causes(&error);
-                    writeln!(
-                        err,
-                        "{SKIPPED}{}: {}",
-                        render_path(path),
-                        error_head(&error)
-                    )?;
+                    // Named as a file is: escaped, and cut to the room the head leaves it.
+                    let name = path.to_string_lossy();
+                    writeln!(err, "{}", skip_line(&name, &error_head(&error)))?;
                     failures += 1;
                 }
             }

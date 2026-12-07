@@ -14,12 +14,11 @@
 //! open; while `swoosh serve` runs here, the stream is one observed Open through it, the path sampled
 //! there each second beside the run and read once more by a Finish after it.
 
-use core::cell::Cell;
 use core::convert::Infallible;
 use core::time::Duration;
 use std::io::{self, Write};
 
-use bifrost::{ConnInfo, Session};
+use bifrost::{ConnInfo, Path, Session};
 use clap::{ArgGroup, Args};
 use measure::{
     Limit, MethodRefusal, Mode, Progress, ProtocolError, Refusal, SpeedReport, Speedtest,
@@ -206,13 +205,43 @@ fn path_line(info: &ConnInfo, course: Course, column: usize) -> String {
     format!("{:<column$}{now}{}", "path", reach::conn_path(info))
 }
 
-/// Whether a run's path stayed the one its transfer started on, at every reading and the final one.
+/// Whether a run's path stayed the one its transfer was first read on, at every reading and the final one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Course {
-    /// Every reading named the path the transfer started on.
+    /// Every known reading named the first known path.
     Held,
-    /// A reading named another: the path moved during the run.
+    /// A known reading named another known path: the path moved during the run.
     Moved,
+}
+
+/// What a run's readings said of its path, in order: the first known path, and whether a later known one
+/// named another. An unknown reading names no path, so a path read only after an unknown start never moved.
+#[derive(Debug, Default)]
+struct Readings {
+    first: Option<Path>,
+    moved: bool,
+}
+
+impl Readings {
+    /// Take one reading's `path`.
+    fn read(&mut self, path: &Path) {
+        if matches!(path, Path::Unknown) {
+            return;
+        }
+        match &self.first {
+            None => self.first = Some(path.clone()),
+            Some(first) => self.moved |= first != path,
+        }
+    }
+
+    /// The course the readings so far say the run took.
+    fn course(&self) -> Course {
+        if self.moved {
+            Course::Moved
+        } else {
+            Course::Held
+        }
+    }
 }
 
 /// The transfer over `session`, one stream, beside `observer`, printing on `out` and `err`. A measured
@@ -234,10 +263,10 @@ async fn observed<S: Session>(
     out: &mut impl Write,
     err: &mut impl Paint,
 ) -> eyre::Result<()> {
-    // The path the transfer starts on, and whether any reading since named another.
-    let start = observer.latest().path;
-    let moved = Cell::new(false);
-    let moves = observer.moves(|info| moved.set(moved.get() || info.path != start));
+    // Every reading of the path, from the one in force as the transfer starts to the final one.
+    let mut readings = Readings::default();
+    readings.read(&observer.latest().path);
+    let moves = observer.moves(|info| readings.read(&info.path));
     let report = match transfer(mode, limit, session, moves, out).await {
         Ok(report) => report,
         Err(ProtocolError::Refused(refusal)) => {
@@ -251,12 +280,10 @@ async fn observed<S: Session>(
     };
     let measured = Measured::of(&report);
     let observed = observer.finish().await;
-    let course = if moved.get() || observed.last.as_ref().is_ok_and(|info| info.path != start) {
-        Course::Moved
-    } else {
-        Course::Held
-    };
-    measured.print(observed, course, out, err)?;
+    if let Ok(info) = &observed.last {
+        readings.read(&info.path);
+    }
+    measured.print(observed, readings.course(), out, err)?;
     Ok(())
 }
 
