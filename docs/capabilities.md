@@ -1,81 +1,109 @@
-# Capabilities: hand out one service, expiring and revocable
+# Share one service: a link that ends on its own and can be revoked
 
-Give someone access to exactly one service on your machine: a **capability link** (a `swoosh:` link). It
-expires on its own, and you can revoke it while your node runs. No account for them, no password to
-rotate, nothing to clean up after.
+Give one machine access to exactly one service on yours with a link (a `swoosh:` link). The link ends at
+a time you pick, and you can revoke it sooner. No account for them, no password to rotate, nothing to
+clean up after.
 
-The loop below uses `ping`, the one service that needs no setup, so you can run it on one machine in a
-minute. Any service works the same way; [contractor access](use-cases/contractor-access.md) runs it for
-ssh. You need a running node: `swoosh serve` prints the key the link carries, so the holder needs
-nothing from you but the link itself ([getting started](getting-started.md)).
+The loop below uses `ping`, the one service that needs no setup. Any service works the same way;
+[contractor access](use-cases/contractor-access.md) runs it for ssh. You need two machines. Machine A runs
+`swoosh serve` ([getting started](getting-started.md)) and makes the link. Machine B uses it.
 
-## 1. Issue the link
+## 1. Get machine B's key
 
-On the machine that serves:
+A link made for a key works only on the machine with that key. On machine B:
 
-<!-- manual: the end time and the link differ per run -->
+<!-- pending live-run: R3 -->
 ```console
-$ swoosh share ping anyone --once
-anyone can use ping on this machine, once, until 14:19 (15m).
-the link dials this machine: it works while this machine serves ping.
-anyone holding this link can use it: send it privately.
-swoosh:ed01hcq6…
+$ swoosh key
+ed01kywx6j7snb3tvq4mrd2eflg5pha7uzocxw6iy3jkn5dq2vlt7ebs
 ```
 
-Hand that last line over any channel (chat, a QR code). It names the node, the one service it grants,
-and the authority to reach it. A link to anyone for ping works once, within 15 minutes. Name a person,
-one of their machines, or a key instead of `anyone` for a link that lasts (`--expires`, 1h to 365d,
-default 1h), and a stolen copy is useless (see [the one trade](keys.md#the-one-trade)).
+A new machine says it made its key first, on stderr. Copy the key to machine A.
 
-## 2. Present it
+## 2. Make the link
 
-The holder presents the link when they dial. The link alone names the node and the service:
+On machine A, which serves `ping`, name the service and the key:
 
-<!-- live-run: sample output; the key is cut, and the times differ on every run -->
+<!-- pending live-run: R3 -->
 ```console
-$ swoosh ping swoosh:ed01kywx6j7s…
-ed01kywx6j7s…, direct
+$ swoosh share ping ed01kywx6j7snb3tvq4mrd2eflg5pha7uzocxw6iy3jkn5dq2vlt7ebs
+The machine with this key can use ping on this machine until 14:19 (1h):
+  ed01kywx6j7snb3tvq4mrd2eflg5pha7uzocxw6iy3jkn5dq2vlt7ebs
+The link works while this machine serves ping.
+
+swoosh:ed01jchm2w6v…
+
+To stop sharing with that machine:
+  swoosh revoke ed01kywx6j7snb3tvq4mrd2eflg5pha7uzocxw6iy3jkn5dq2vlt7ebs
+That ends every link given to it, not only this one.
+```
+
+Only the link goes to stdout. Send it to machine B over any channel (chat, a QR code). It names machine A,
+the one service it gives, and who may use it. `--expires` sets how long it lasts, from 1h to 365d (default
+1h). An end within a day prints as a clock time, a later one as a date such as `5 Jan 2027`.
+
+## 3. Use it
+
+On machine B, give the link where you would give a machine:
+
+<!-- pending live-run: R3 -->
+```console
+$ swoosh ping swoosh:ed01jchm2w6v…
+ed01jchm2w6v…, direct
 
     0.5 ms
     0.8 ms
     0.7 ms
+    0.8 ms
 
-3 of 3 answered   min 0.5 ms   avg 0.7 ms   max 0.8 ms
+4 of 4 answered   min 0.5 ms   avg 0.7 ms   max 0.8 ms
 ```
 
-The gate checks the link offline, against your key. The holder gets that one service and nothing else.
+Machine A checks the link against its own key, offline, and checks that it was made for the key that
+presents it. Machine B gets that one service and nothing else.
 
-## 3. It expires, or you revoke it
+## 4. It ends, or you revoke it
 
-The link stops working at its expiry; `swoosh status` lists it with the day it ends. To cut access early,
-revoke it on the node that issued it:
+The link stops working when it ends. `swoosh status` on machine A lists it under `links you shared`. To
+stop it sooner, revoke it on machine A. This ends every link given to that key:
 
-<!-- manual: needs the link you issued -->
+<!-- pending live-run: R3 -->
 ```console
-$ swoosh revoke swoosh:ed01hcq6…
-Revoked the link.
+$ swoosh revoke ed01kywx6j7snb3tvq4mrd2eflg5pha7uzocxw6iy3jkn5dq2vlt7ebs
+Revoked ed01kywx6j7s….
   this machine   blocks it now
   your devices   none ever admitted it
 ```
 
-Either way the next dial is refused, with no restart:
+Either way the next use is refused, with no restart, and a session already open under the link ends:
 
-<!-- manual: needs a revoked link -->
+<!-- pending live-run: R3 -->
 ```console
-$ swoosh ping swoosh:ed01hcq6…
+$ swoosh ping swoosh:ed01jchm2w6v…
 error: the link's machine refused ping
   It does not serve ping, or it does not accept this link.
 ```
 
-## The limit
+## A link to anyone
 
-A bearer link is a bearer token: whoever holds an unexpired, un-revoked one gets that one service until
-it expires or you revoke it. Keep bearer links short-lived, or name who they are for. A revoke
-lands on the next dial, no restart, and ends a session already open. See
-[revocation](keys.md#revocation).
+`swoosh share <service> anyone` makes a link that works for whoever holds it, until it ends or you revoke
+it. Some services refuse it, ssh and `ping` among them, though `serve --public` can open `ping`:
+
+<!-- pending live-run: R3 -->
+```console
+$ swoosh share ping anyone
+error: ping cannot be shared with anyone
+  Whoever holds the link could use it any number of times.
+  Share it with a person instead:
+    swoosh share ping <person>
+```
+
+A link for a person, a machine or a key is safer in any case: a copy of it is no use to
+anyone else. For a link to `anyone`, keep the end short and send it privately. `swoosh share <link>` makes
+a copy that ends sooner. See [Keys](keys.md).
 
 ## Next
 
-- [Keys](keys.md#grant) the model: grants, fleets, and the one trade.
-- [Contractor access](use-cases/contractor-access.md) the same loop for ssh, bound to a fleet.
+- [Keys](keys.md) what a key, a device, a root and a link are.
+- [Contractor access](use-cases/contractor-access.md) the same loop for ssh, for a person.
 - [Commands](reference/commands.md#share) `share` makes a link and shorter copies; [revoke](reference/commands.md#revoke) takes it back.

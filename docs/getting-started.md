@@ -22,16 +22,20 @@ build-provenance attestation (`gh attestation verify`).
 
 On the machine you want to reach, open two diagnostics to anyone and note the key it prints:
 
-<!-- live-run: sample output from a terminal; the key is cut and 192.168.x.x stands in for this host's address -->
+<!-- pending live-run: R1 -->
 ```console
 $ swoosh serve --public ping,speed
+Made this machine's key, with no lock.
+To lock it with a passphrase:
+  swoosh lock passphrase
+
 swoosh is serving
 
-  key            ed01jchm2w6v…
+  key            ed01jchm2w6vqx7ekgz3fbnpl5ths4rdyoa2iu6cwmv7xjenlk5tq3sa
 
 reach
-  internet       on
-  this network   192.168.x.x:54459
+  relays         on
+  this network   192.168.1.20:54459
 
 serving
   selection  default services
@@ -41,27 +45,29 @@ serving
 Press ctrl-c to stop.
 ```
 
-The `key` row is machine A's public key. The banner prints all of it; copy it. Leave this running.
+The first `serve` on a machine makes its key and says so above the banner. The sample is from Linux; at a
+Mac's own terminal the lock step is `swoosh lock touch-id`. The `key` row is machine A's public key. The banner prints all
+of it; copy it. Leave this running.
 
 ## 3. Reach it (machine B)
 
 On the other machine, ping and speed-test machine A by its key. There is nothing to set up on B and no
 credential to present:
 
-<!-- live-run: sample output; the numbers differ on every run, and this sample ran between two homes on one computer -->
+<!-- pending live-run: R2 -->
 ```console
 $ swoosh ping <key> -c 4
 ed01jchm2w6v…, direct
 
-  273.5 ms
+  273.1 ms
     0.9 ms
     0.8 ms
     0.7 ms
 
-4 of 4 answered   min 0.7 ms   avg 68.9 ms   max 273.5 ms
+4 of 4 answered   min 0.7 ms   avg 68.9 ms   max 273.1 ms
 ```
 
-<!-- live-run: sample output; the rate differs on every run, and this sample ran between two homes on one computer -->
+<!-- pending live-run: R2 -->
 ```console
 $ swoosh speed <key> --down -t 5
 ed01jchm2w6v…, download
@@ -69,14 +75,15 @@ ed01jchm2w6v…, download
   1 s    38.2 MiB/s
 
 path       direct
-download   42.5 MiB/s   64.0 MiB in 1.5 s
+download   40.0 MiB/s   64.0 MiB in 1.6 s
 ```
 
-An open route is metered: 64 MiB per direction per stream, so the test may stop before `-t`. This one
-did, after 1.5 s.
+A `speed` service open to anyone is capped at 64 MiB per direction per stream, so the test may stop before `-t`.
+This one did, after 1.6 s.
 
 Each probe prints its round-trip time in ms. The first is slower because it sets up the connection. The
-`path` row says whether the link was `direct` or `relayed`.
+first line of `ping` and the `path` row of `speed` say whether the link was `direct` or `relayed`. A
+connection that takes over a second shows `Reaching <machine>…` at the terminal until it opens.
 
 That is a real round trip and real throughput to another machine, reached by key alone, with no account
 anywhere. That is your first success.
@@ -85,19 +92,19 @@ anywhere. That is your first success.
 
 You just did the zero-auth version. Each step from here adds exactly one thing:
 
-- **Enroll your own machines.** `swoosh invite <name>` on the machine that keeps your root makes an invite;
+- **Add your own machines.** `swoosh invite <name>` on the machine that keeps your root makes an invite;
   `swoosh join` on the new machine reads it. Your devices then reach each other with no per-service step. See
   [Reach your own devices](use-cases/reach-your-own-devices.md).
-- **Add a gate.** Drop `--public` and the same services admit only your own devices, refusing strangers.
-  See [Keys: the gate](keys.md#the-gate).
+- **Close it to strangers.** Drop `--public` and the same services admit only your own devices. See
+  [Keys](keys.md).
 - **Reach by name.** Save a machine's key under a name once, then use the name everywhere:
   `swoosh contact add alice/desk <key>`, then `swoosh ping alice/desk`. See [contact](reference/commands.md#contact).
-- **Let other people in.** `swoosh share` makes a link to one service, for one person, one of their
-  machines or a key, until a time you pick. A link to anyone works once, within 15 minutes.
-  [Capabilities](capabilities.md) walks the whole loop in a minute.
+- **Let other people in.** `swoosh share <service> <who>` makes a link to one service for one person, one
+  of their machines or a key, until a time you pick. A link to `anyone` is refused for some services, such as
+  ssh and `ping`. [Share one service](capabilities.md) walks through one.
 
 ## Next
 
-- [Keys](keys.md) the model in five nouns: read this next.
+- [Keys](keys.md) what a key, a device, a root and a link are: read this next.
 - [Use cases](use-cases/README.md) pick the situation that matches yours.
 - [Commands](reference/commands.md) every verb and flag.
