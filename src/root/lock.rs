@@ -1,5 +1,9 @@
-//! `root lock [touch-id] [<dir>] [--remove]`: change your root's passphrase, or add or remove its `touch-id`
-//! lock, on this machine or in a copy.
+//! `root lock [<method>] [<dir>] [--remove]`: read your root's locks, change its passphrase, or add or remove
+//! its `touch-id` lock, on this machine or in a copy.
+//!
+//! The read ([`locks`]) runs the checks a change runs on where the root is, then reads the key file's header
+//! and nothing more: nothing opens the file, so a copy's header is shown as the file states it. It asks,
+//! touches and writes nothing, and takes no `home.lock`.
 //!
 //! Only `root.key` is rewritten, through the key store's lock change: opened with the current passphrase,
 //! wrapped under the new lock, read back through the new lock, and renamed over the old. The key stays the
@@ -16,6 +20,7 @@ use tightbeam::identity::AsVerifyKey as _;
 
 use super::{RootError, header_key, read_header};
 use crate::home::{Home, HomeWrite};
+use crate::identity::Locks;
 use crate::key_file::KeyFile;
 use crate::passphrase::{Asked, Prompt};
 use crate::standing::Standing;
@@ -29,8 +34,11 @@ pub enum RootLockError {
         "this machine holds no root\n  Your first invite makes one:\n    swoosh invite <name> <key>"
     )]
     NoRoot,
-    /// No `<dir>`, on a device of a root kept elsewhere.
-    #[error("your root is not on this machine; to change it in a copy: swoosh root lock <dir>")]
+    /// No `<dir>`, on a device of a root kept elsewhere. The step names the change: a bare `root lock <dir>`
+    /// only reads.
+    #[error(
+        "your root is not on this machine\n  To change the passphrase in a copy:\n    swoosh root lock passphrase <dir>"
+    )]
     NotHere,
     /// `<dir>` holds no root key.
     #[error(
@@ -49,6 +57,27 @@ pub enum RootLockError {
     /// The root, its records, or a file failed.
     #[error(transparent)]
     Root(#[from] RootError),
+}
+
+/// What the root kept on this machine (`dir` `None`) or the copy in `dir` opens with, read from its header,
+/// Touch ID's health asked of `prompt` with no dialog, and which of the two it is: a `dir` that is the home
+/// itself is the root kept here. The checks a change runs on where the root is run first, and nothing opens
+/// the file, so a copy's header is shown as the file states it.
+///
+/// # Errors
+///
+/// As [`lock`], before it asks anything: no root to read, or one this machine does not trust.
+pub async fn locks(
+    home: &Home,
+    dir: Option<&Path>,
+    prompt: &impl Prompt,
+) -> Result<(Relocked, Locks), RootLockError> {
+    let target = Target::find(home, dir).await?;
+    let relocked = target.relocked();
+    Ok((
+        relocked,
+        Locks::of(&keystore::Stored::Locked(target.locked), prompt),
+    ))
 }
 
 /// Change the passphrase of the root kept on this machine (`dir` `None`) or of the copy in `dir`. A copy is
@@ -260,7 +289,7 @@ fn machine_key_opens_by_touch(home: &Home) -> bool {
     )
 }
 
-/// Where [`lock`] or [`lock_touch_id`] changed the root.
+/// Which root [`locks`] read, or [`lock`] or [`lock_touch_id`] changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Relocked {
     /// The root kept on this machine (a `<dir>` that is the home included).

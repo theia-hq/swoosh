@@ -47,7 +47,7 @@ pub(super) fn said(dir: &Path, copied: Copied) -> String {
         Copied::Replaced => format!(
             "{lines}warning: the copy was locked differently or damaged, so it was replaced\n  copy   {row}\n  It \
              now opens with your root's passphrase on this machine.\n  If you gave the copy its own passphrase, \
-             set it again:\n    swoosh root lock {typed}\n"
+             set it again:\n    swoosh root lock passphrase {typed}\n"
         ),
         Copied::New | Copied::Kept => lines,
     }

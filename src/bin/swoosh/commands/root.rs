@@ -4,7 +4,7 @@
 //! root backup <dir>      copy your root to a new directory
 //! root forget <dir>      remove your root from this machine, after checking the copy in <dir>
 //! root restore <dir>     put your root on this machine from a copy
-//! root lock [<dir>]      change your root's passphrase, on this machine or in <dir>
+//! root lock [<dir>]      show or change your root's locks, here or in <dir>
 //! ```
 //!
 //! There is no move: a copy, then a checked forget. Every `<dir>` names the copy's own directory, which holds
@@ -30,7 +30,7 @@ pub enum RootCmd {
     Forget(forget::ForgetCmd),
     /// Put your root on this machine from a copy
     Restore(restore::RestoreCmd),
-    /// Change your root's locks, on this machine or in <dir>
+    /// Show or change your root's locks, here or in <dir>
     Lock(lock::RootLockCmd),
 }
 

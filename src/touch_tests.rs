@@ -49,6 +49,10 @@ fn private(path: &std::path::Path, bytes: &[u8]) {
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
 }
 
+/// What a use of your root says while it waits for the touch, the file holding its passphrase too.
+const USE_YOUR_ROOT: &str =
+    "Touch the sensor to use your root…\nCancel the dialog to type the passphrase instead.";
+
 /// The root fixture, kept in a home: its key file and its locked form.
 fn root(tag: &str) -> (KeyFile, keystore::Locked) {
     let dir = scratch(tag);
@@ -493,7 +497,7 @@ fn a_live_lock_opens_by_one_touch_and_asks_no_passphrase() {
         prompt.touches()[0].reason,
         Reason::Use { act: USE_ROOT, .. }
     ));
-    assert_eq!(prompt.said(), ["Touch the sensor to use your root…"]);
+    assert_eq!(prompt.said(), [USE_YOUR_ROOT]);
     assert!(prompt.warned().is_empty(), "the wait attends the touch");
 }
 
@@ -526,7 +530,7 @@ fn a_declined_touch_falls_to_the_passphrase_once() {
     assert_eq!(key, locked.public_key());
     assert_eq!(prompt.touches().len(), 1, "one touch per key");
     assert_eq!(prompt.events(), 1);
-    assert_eq!(prompt.said(), ["Touch the sensor to use your root…"]);
+    assert_eq!(prompt.said(), [USE_YOUR_ROOT]);
 }
 
 /// A lock that turns out dead after the dialog says so, then asks the passphrase.
@@ -611,7 +615,7 @@ fn a_lock_turned_down_after_the_dialog_says_so_where_the_passphrase_is_typed() {
     assert_eq!(
         prompt.said(),
         [
-            "Touch the sensor to use this machine's key…",
+            "Touch the sensor to use this machine's key…\nCancel the dialog to type the passphrase instead.",
             "warning: Touch ID does not open this machine's key on this Mac now\n  \
              Check Touch ID & Password for a fingerprint you did not add.\n  \
              Then set Touch ID again:\n    \
@@ -645,8 +649,8 @@ fn a_dead_lock_on_a_copy_names_the_copy() {
 }
 
 /// The command that sets a copy's lock again runs as pasted: a path with a space and a `~` is single-quoted,
-/// a plain one stays bare, and one no command can name as printed (a control in it) keeps its escaped
-/// form. Red when a quoted path prints bare, a plain one gains quotes, or an escape is dropped.
+/// a plain one stays bare, and one no command can name as printed (a control in it) is named `<dir>`. Red
+/// when a quoted path prints bare, a plain one gains quotes, or a path no shell reads as printed is printed.
 #[test]
 fn a_copys_command_names_its_path_as_a_shell_reads_it() {
     for (dir, command) in [
@@ -655,10 +659,7 @@ fn a_copys_command_names_its_path_as_a_shell_reads_it() {
             "swoosh root lock touch-id '/Users/me/Library/Mobile Documents/com~apple~CloudDocs'",
         ),
         ("/Volumes/STICK", "swoosh root lock touch-id /Volumes/STICK"),
-        (
-            "/Volumes/a\u{1b}b",
-            "swoosh root lock touch-id /Volumes/a\\u{1b}b",
-        ),
+        ("/Volumes/a\u{1b}b", "swoosh root lock touch-id <dir>"),
     ] {
         let dir = std::path::Path::new(dir);
         let dead = super::Lines::of(Asked::Copy(dir), &KeyFile::copy(dir), true).dead();
@@ -1018,8 +1019,10 @@ mod hardware_acts {
 
 /// Each act's waiting line and its dialog's reason name the same change, by the same verb, for every act a
 /// touch is asked for: the line from [`Lines::waiting`](super::Lines::waiting), the reason from the touch built
-/// for the act, both from one act. Red when `use` waits over an `add` or `remove` dialog, or a line or a reason
-/// moves off its words.
+/// for the act, both from one act. Only a use of a file that holds a passphrase says that a cancel types it
+/// instead: a change ends at a cancel, and a file with Touch ID alone has nothing to fall to. Red when `use`
+/// waits over an `add` or `remove` dialog, a line or a reason moves off its words, or the cancel line is said
+/// where a cancel ends the command.
 #[test]
 fn the_waiting_line_names_the_dialogs_act() {
     let passphrase =
@@ -1063,6 +1066,15 @@ fn the_waiting_line_names_the_dialogs_act() {
             ),
         };
         assert_eq!(lines.waiting(act.act()), waiting);
+        // Beside a passphrase, a use alone gains the line that a cancel types it.
+        let beside = super::Lines::of(Asked::MachineKey, &file, true).waiting(act.act());
+        match act {
+            TouchAct::Open => assert_eq!(
+                beside,
+                format!("{waiting}\nCancel the dialog to type the passphrase instead.")
+            ),
+            _ => assert_eq!(beside, waiting),
+        }
         let verb = reason.split(' ').next().unwrap();
         assert!(
             waiting.starts_with(&format!("Touch the sensor to {verb} ")),
@@ -1079,10 +1091,7 @@ fn the_waiting_line_names_the_dialogs_act() {
         assert_eq!(uses, opens, "{reason}");
     }
     // Your root is used and gets Touch ID, by the reasons its callers name.
-    assert_eq!(
-        root.waiting(super::Act::Use),
-        "Touch the sensor to use your root…"
-    );
+    assert_eq!(root.waiting(super::Act::Use), USE_YOUR_ROOT);
     assert_eq!(USE_ROOT, "use your root");
     assert_eq!(
         root.waiting(super::Act::Add),

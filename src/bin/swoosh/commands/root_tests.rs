@@ -13,10 +13,7 @@ const LEAVES: [(&str, &str); 4] = [
         "Remove your root from this machine, after checking the copy in <dir>",
     ),
     ("restore", "Put your root on this machine from a copy"),
-    (
-        "lock",
-        "Change your root's locks, on this machine or in <dir>",
-    ),
+    ("lock", "Show or change your root's locks, here or in <dir>"),
 ];
 
 /// `swoosh root --help`, rendered.

@@ -34,7 +34,7 @@ use bifrost::NodeId;
 use clap::Args;
 use nauthy::{Cap, CapError, Link, Service};
 use swoosh::contacts::{ContactRef, Contacts, ContactsStore, ME, Petname};
-use swoosh::escape::{EscapedPath, command_path};
+use swoosh::escape::{EscapedPath, command_file};
 use swoosh::grants::{self, Delegation, GrantKind, GrantRecord, Grants};
 use swoosh::home::{Home, HomeWrite};
 use swoosh::names::NameError;
@@ -672,7 +672,7 @@ impl Stop {
             ],
             (Self::Anyone, Delivered::Saved(path)) => vec![
                 "To revoke only this link:".to_owned(),
-                format!("  swoosh revoke {}", command_path(&revocable(path))),
+                format!("  swoosh revoke {}", command_file(&revocable(path))),
             ],
             (Self::Anyone, Delivered::Printed(_)) => vec![
                 "To revoke only this link, save it to a file and run swoosh revoke <file>."

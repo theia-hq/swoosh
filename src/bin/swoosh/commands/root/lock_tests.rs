@@ -1,4 +1,5 @@
-//! `swoosh root lock [<dir>]`: the root's passphrase, changed on this machine or in a copy, and nothing else.
+//! `swoosh root lock [<method>] [<dir>]`: the root's locks, shown with nothing asked or written, and changed on
+//! this machine or in a copy, and nothing else.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::path::{Path, PathBuf};
@@ -9,27 +10,47 @@ use swoosh::testkit::Counting;
 
 use super::RootLockCmd;
 use crate::commands::invite::invite_tests::{
-    LAPTOP, OWN, PASS, copy, device_of, holds, live, records, scratch, snapshot,
+    LAPTOP, OWN, PASS, ROOT, copy, device_of, holds, live, records, scratch, snapshot,
 };
 
 /// A new passphrase the minimum takes.
 const FRESH: &str = "a fresh root passphrase";
 
-/// Run `swoosh root lock [<dir>]` on `home`: the result, and stderr.
+/// Run `swoosh root lock passphrase [<dir>]` on `home`: the result, and stderr. A change prints nothing on
+/// stdout, which is the read's.
 async fn root_lock(
     home: &Home,
     dir: Option<&Path>,
     prompt: &mut Counting,
 ) -> (eyre::Result<()>, String) {
-    let mut err = Vec::new();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
     let result = RootLockCmd {
-        first: None,
+        first: Some(super::First::Method(keystore::Method::Passphrase)),
         dir: dir.map(Path::to_path_buf),
         remove: false,
     }
-    .lock(home, prompt, &mut err)
+    .lock(home, prompt, &mut out, &mut err)
     .await;
+    assert!(out.is_empty(), "a change prints nothing on stdout");
     (result, String::from_utf8(err).unwrap())
+}
+
+/// Run `swoosh root lock <args>` on `home` with `prompt`: the result, stdout and stderr.
+async fn show(
+    home: &Home,
+    args: &[&str],
+    prompt: &mut Counting,
+) -> (eyre::Result<()>, String, String) {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let result = parse(args)
+        .unwrap()
+        .lock(home, prompt, &mut out, &mut err)
+        .await;
+    (
+        result,
+        String::from_utf8(out).unwrap(),
+        String::from_utf8(err).unwrap(),
+    )
 }
 
 /// Every file under `home` but `home.lock`, which taking the lock makes the first time.
@@ -106,32 +127,275 @@ async fn root_lock_in_a_dir_changes_the_copy() {
     assert_eq!(std::fs::read(home.root_key()).unwrap(), kept);
 }
 
-/// No root on this machine, and no `<dir>`: the first invite makes one, in the words every root act refuses
-/// with where no root is kept. Red when the generic refusal prints.
-#[tokio::test]
-async fn root_lock_with_no_root_and_no_dir_names_invite() {
-    let home = scratch("root-lock-none");
-    let (result, _) = root_lock(&home, None, &mut Counting::refusing()).await;
-    let refused = format!("{:#}", result.unwrap_err());
-    assert_eq!(
-        refused,
-        "this machine holds no root\n  Your first invite makes one:\n    swoosh invite <name> <key>"
-    );
-    assert_eq!(refused, swoosh::root::RootError::NoRootHere.to_string());
-    crate::screen::law::holds(&format!("error: {refused}")).unwrap();
+/// The read's every state, byte for byte, through the screen law: the root kept here and a copy, on a build
+/// with and without an enclave. Every step it prints parses to a change, never to the read, on this build.
+/// Red when a byte moves off the ruled words, or a step names the read or a method this build lacks.
+#[test]
+fn the_read_shows_each_state_and_every_step_is_a_change() {
+    use keystore::Health::{Dead, Live, Unchecked};
+    use swoosh::identity::Locks;
+
+    use super::Place;
+    use crate::commands::lock::Enclave::{self, Absent, Here};
+
+    let copy = || Place::Copy {
+        row: "./backups".to_owned(),
+        typed: "./backups".to_owned(),
+    };
+    let off = "  touch-id     off   a touch on this Mac's sensor; opens on this Mac only\n";
+    let on = |state: &str| format!("  touch-id     on    {state}\n");
+    let passphrase = "  passphrase   on    typed at each use; a copy opens on any machine\n";
+    let screen = |title: &str, touch_id: &str, steps: &str| {
+        format!("{title}\n\nlocks\n{touch_id}{passphrase}\n{steps}")
+    };
+    let change = "To change the passphrase:\n  swoosh root lock passphrase\n";
+    let take_off =
+        format!("To take Touch ID off:\n  swoosh root lock touch-id --remove\n\n{change}");
+    let a_passphrase = "Your root opens with a passphrase.";
+    let cases: Vec<(Locks, Place, Enclave, String)> = vec![
+        (
+            Locks::Passphrase,
+            Place::Kept,
+            Here,
+            screen(
+                a_passphrase,
+                off,
+                &format!(
+                    "To add Touch ID beside the passphrase:\n  swoosh root lock touch-id\n\n{change}"
+                ),
+            ),
+        ),
+        (
+            Locks::Passphrase,
+            copy(),
+            Here,
+            screen(
+                "The copy's key file says it opens with a passphrase.\n  copy   ./backups",
+                off,
+                "To add Touch ID beside the passphrase:\n  swoosh root lock touch-id ./backups\n\n\
+                 To change the passphrase:\n  swoosh root lock passphrase ./backups\n",
+            ),
+        ),
+        (
+            Locks::Passphrase,
+            Place::Kept,
+            Absent,
+            screen(a_passphrase, "", change),
+        ),
+        (
+            Locks::Both(Some(Live)),
+            Place::Kept,
+            Here,
+            screen(
+                "Your root opens with Touch ID or a passphrase.",
+                &on("a touch on this Mac's sensor; opens on this Mac only"),
+                &take_off,
+            ),
+        ),
+        (
+            Locks::Both(Some(Dead)),
+            Place::Kept,
+            Here,
+            screen(
+                a_passphrase,
+                &on("does not open on this Mac now"),
+                &take_off,
+            ),
+        ),
+        (
+            Locks::Both(Some(Unchecked)),
+            Place::Kept,
+            Here,
+            screen(a_passphrase, &on("cannot be checked now"), &take_off),
+        ),
+        (
+            Locks::Both(None),
+            copy(),
+            Here,
+            screen(
+                "The copy's key file says it opens with a passphrase.\n  copy   ./backups",
+                &on("opens only on the Mac that set it"),
+                "To change the passphrase:\n  swoosh root lock passphrase ./backups\n",
+            ),
+        ),
+        (
+            Locks::Both(Some(Live)),
+            Place::Kept,
+            Absent,
+            screen(
+                a_passphrase,
+                &on("opens only on the Mac that set it"),
+                change,
+            ),
+        ),
+    ];
+    for (locks, place, enclave, expected) in &cases {
+        let mut out = Vec::new();
+        super::read(*locks, place, *enclave)
+            .write(&mut out)
+            .unwrap();
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            *expected,
+            "{locks:?} {enclave:?}"
+        );
+    }
+
+    let healths = [Some(Live), Some(Dead), Some(Unchecked), None];
+    let every = [Locks::None, Locks::Passphrase]
+        .into_iter()
+        .chain(healths.into_iter().map(Locks::TouchId))
+        .chain(healths.into_iter().map(Locks::Both));
+    for locks in every {
+        for enclave in [Here, Absent] {
+            for place in [Place::Kept, copy()] {
+                let mut out = Vec::new();
+                super::read(locks, &place, enclave).write(&mut out).unwrap();
+                let out = String::from_utf8(out).unwrap();
+                let commands: Vec<_> = out
+                    .lines()
+                    .filter_map(|line| line.strip_prefix("  swoosh "))
+                    .collect();
+                assert!(!commands.is_empty(), "{out}");
+                if enclave == Absent {
+                    assert!(!commands.iter().any(|c| c.contains("touch-id")), "{out}");
+                } else if !cfg!(target_os = "macos") {
+                    continue;
+                }
+                for command in commands {
+                    let words: Vec<&str> = command.split(' ').collect();
+                    let [root, lock, args @ ..] = words.as_slice() else {
+                        panic!("{command}");
+                    };
+                    assert_eq!([*root, *lock], ["root", "lock"], "{command}");
+                    let cmd = parse(args).unwrap();
+                    assert!(
+                        matches!(cmd.target(), Ok(super::Act::Change(..))),
+                        "{command}"
+                    );
+                }
+            }
+        }
+    }
 }
 
-/// On a device of a root kept elsewhere, with no `<dir>`: the copy form. Red when the generic refusal
-/// prints.
+/// Bare `root lock` and `root lock <dir>` show the locks of the root kept here and of the copy, on stdout,
+/// and ask, touch and write nothing: no prompt, no `home.lock`, every byte of the home and the copy as it was.
+/// The home itself named reads the root kept here. Red when a read prompts, touches or writes, or a read of
+/// the copy shows the root kept here.
 #[tokio::test]
-async fn root_lock_on_a_device_names_the_copy_form() {
-    let home = scratch("root-lock-device");
-    device_of(&home, &live(OWN, "desk")).await;
-    let (result, _) = root_lock(&home, None, &mut Counting::refusing()).await;
-    assert_eq!(
-        format!("{:#}", result.unwrap_err()),
-        "your root is not on this machine; to change it in a copy: swoosh root lock <dir>"
+async fn bare_root_lock_reads_and_asks_nothing() {
+    let home = scratch("root-lock-read");
+    holds(&home, &[live(OWN, "desk")], Vec::new()).await;
+    let dir = stick(&home);
+    with_touch_id(&dir.join("root.key"));
+    let _ = std::fs::remove_file(home.home_lock());
+    let (here, copied) = (snapshot(home.dir()), snapshot(&dir));
+    let mut prompt = Counting::refusing().at_this_mac(keystore::Health::Live);
+    let kept = "Your root opens with a passphrase.\n\nlocks\n";
+    for args in [Vec::new(), vec![home.dir().to_str().unwrap()]] {
+        let (result, out, err) = show(&home, &args, &mut prompt).await;
+        result.unwrap();
+        assert!(out.starts_with(kept), "{args:?}: {out}");
+        assert_eq!(err, "");
+    }
+    let (result, out, _) = show(&home, &[dir.to_str().unwrap()], &mut prompt).await;
+    result.unwrap();
+    // A build with no enclave cannot read Touch ID, so there the copy reads as opening with a passphrase.
+    let opens_with = if cfg!(target_os = "macos") {
+        "Touch ID or a passphrase"
+    } else {
+        "a passphrase"
+    };
+    assert!(
+        out.starts_with(&format!(
+            "The copy's key file says it opens with {opens_with}.\n  copy   {}\n\nlocks\n",
+            cell(&dir)
+        )),
+        "{out}"
     );
+    assert!(
+        out.ends_with(&format!(
+            "  swoosh root lock passphrase {}\n",
+            swoosh::escape::command_path(&dir)
+        )),
+        "{out}"
+    );
+    assert_eq!(prompt.events(), 0);
+    assert!(prompt.touches().is_empty());
+    assert!(prompt.said().is_empty());
+    assert!(snapshot(home.dir()) == here, "nothing written here");
+    assert!(snapshot(&dir) == copied, "nothing written in the copy");
+}
+
+/// The read runs the checks a change runs on where the root is, so it refuses these as a change does, in the
+/// same words, before anything is asked: no root here, a root kept elsewhere, no copy in the directory, another
+/// root's copy, and a root revoked here. Red when a foreign or revoked root is shown, or the read words a refusal its own way.
+#[tokio::test]
+async fn the_read_refuses_what_a_change_refuses() {
+    let none = scratch("root-lock-read-none");
+    let device = scratch("root-lock-read-device");
+    device_of(&device, &live(OWN, "desk")).await;
+    let missing = none.dir().with_extension("missing");
+    let other = scratch("root-lock-read-other");
+    holds(&other, &[live(OWN, "desk")], Vec::new()).await;
+    let foreign = other.dir().with_extension("foreign");
+    let _ = std::fs::remove_dir_all(&foreign);
+    swoosh::config::create_store_dir(&foreign).unwrap();
+    let passphrase =
+        keystore::Passphrase::try_from(zeroize::Zeroizing::new(PASS.to_owned())).unwrap();
+    let mut seed = swoosh::testkit::TestRoot::seeded(0x22).seed();
+    KeyFile::strict(foreign.join("root.key"))
+        .write(
+            &keystore::Secret::take(&mut seed),
+            keystore::Protection::Passphrase(&passphrase),
+        )
+        .unwrap();
+    let revoked = scratch("root-lock-read-revoked");
+    let latched = stick(&revoked);
+    swoosh::revoked::add(
+        &swoosh::testkit::lock(),
+        &revoked,
+        [nauthy::Revocation::Key(
+            swoosh::testkit::TestRoot::seeded(ROOT).verify_key(),
+        )],
+    )
+    .unwrap();
+    let cases: [(&Home, Option<&Path>, Option<&str>); 5] = [
+        (
+            &none,
+            None,
+            Some(
+                "this machine holds no root\n  Your first invite makes one:\n    swoosh invite <name> <key>",
+            ),
+        ),
+        (
+            &device,
+            None,
+            Some(
+                "your root is not on this machine\n  To change the passphrase in a copy:\n    \
+                 swoosh root lock passphrase <dir>",
+            ),
+        ),
+        (&none, Some(&missing), None),
+        (&other, Some(&foreign), None),
+        (&revoked, Some(&latched), None),
+    ];
+    for (home, dir, words) in cases {
+        let dir = dir.map(|dir| dir.to_str().unwrap());
+        let mut prompt = Counting::refusing();
+        let (read, out, _) = show(home, &dir.into_iter().collect::<Vec<_>>(), &mut prompt).await;
+        let change = ["passphrase"].into_iter().chain(dir).collect::<Vec<_>>();
+        let (changed, _, _) = show(home, &change, &mut prompt).await;
+        let refused = format!("{:#}", read.unwrap_err());
+        assert_eq!(refused, format!("{:#}", changed.unwrap_err()), "{dir:?}");
+        assert_eq!(out, "", "{refused}");
+        assert_eq!(prompt.events(), 0, "{refused}");
+        if let Some(words) = words {
+            assert_eq!(refused, words);
+            crate::screen::law::holds(&format!("error: {refused}")).unwrap();
+        }
+    }
 }
 
 /// A machine that trusts no root may change a copy's passphrase: nothing is cut. Red when it refuses.
@@ -250,7 +514,7 @@ async fn run(
         dir: dir.map(Path::to_path_buf),
         remove,
     }
-    .lock(home, prompt, &mut err)
+    .lock(home, prompt, &mut Vec::new(), &mut err)
     .await;
     (result, String::from_utf8(err).unwrap())
 }
@@ -282,59 +546,84 @@ fn at_this_mac(touched: swoosh::touch::Touched) -> Counting {
         .touching([touched])
 }
 
-/// `root lock --remove` is the passphrase, which a root always keeps: a usage error, before anything is read.
+/// `root lock --remove` names no lock to take off: clap's own usage error, exit 2, as `lock`'s is. `root lock
+/// passphrase --remove` is the passphrase, which a root always keeps: a usage error, before anything is read.
 #[test]
 fn root_lock_remove_of_the_passphrase_is_a_usage_error() {
-    let refused = parse(&["--remove"]).unwrap().target().unwrap_err();
+    let refused = parse(&["--remove"]).unwrap_err();
+    assert_eq!(
+        refused.kind(),
+        clap::error::ErrorKind::MissingRequiredArgument
+    );
+    assert_eq!(refused.exit_code(), 2);
+    let refused = parse(&["passphrase", "--remove"])
+        .unwrap()
+        .target()
+        .unwrap_err();
     assert_eq!(refused.0, super::KEEPS_PASSPHRASE);
 }
 
-/// A lone word is a method or a directory by its shape; one that is neither is refused with the fix, so a
-/// mistyped method is never read as a directory. Red when a bare word is taken for a directory.
+/// A word that is no method, and a directory where the method goes, refuse as every refusal does: a head with
+/// no word in it, the word on its row, escaped and cut to the row's room, then the fix alone on its line, under
+/// `root lock`'s own usage, exit 2. A word with a `/` is a directory, and alone it is the read. Red when clap's
+/// `invalid value` frame prints, the word moves into the head, or a long word runs past its row.
 #[test]
-fn a_lone_word_that_is_no_method_and_holds_no_slash_is_refused() {
-    let refused = parse(&["backups"]).unwrap_err();
-    assert_eq!(refused.exit_code(), 2);
+fn a_word_that_is_no_method_refuses_in_its_row() {
+    let printed = |error: clap::Error| {
+        assert_eq!(error.exit_code(), 2);
+        error.render().to_string()
+    };
+    let word = |args: &[&str]| {
+        printed(crate::parse_from(["swoosh", "root", "lock"].iter().chain(args)).unwrap_err())
+    };
+    let usage = "\n\nUsage: swoosh root lock ";
+    let fix = |row: &str, command: &str| {
+        format!(
+            "error: not a lock method\n  word   {row}\n  A directory needs a /.\n  Put a / in it:\n    \
+             swoosh root lock {command}{usage}"
+        )
+    };
+    let refused = word(&["backups"]);
     assert!(
-        refused.to_string().contains(
-            "backups is not a lock method; a directory needs a /: swoosh root lock ./backups"
-        ),
+        refused.starts_with(&fix("backups", "./backups")),
         "{refused}"
     );
-    let cmd = parse(&["./backups"]).unwrap();
-    assert_eq!(
-        cmd.first,
-        Some(super::First::Dir(PathBuf::from("./backups")))
+    let refused = word(&["back\x1bups"]);
+    assert!(
+        refused.starts_with(&fix("back\\u{1b}ups", "<dir>")),
+        "{refused}"
     );
-    assert_eq!(
-        cmd.target().unwrap(),
-        (keystore::Method::Passphrase, Some(Path::new("./backups")))
+    let long = "w".repeat(120);
+    let refused = word(&[&long]);
+    let row = swoosh::escape::peer_cell(&long, swoosh::escape::room("  word   ".len()));
+    assert!(row.ends_with(swoosh::escape::CELL_CUT), "{row}");
+    assert!(
+        refused.starts_with(&fix(&row, &format!("./{long}"))),
+        "{refused}"
     );
-}
 
-/// Two directories are a usage error: the first must be the method.
-#[test]
-fn two_directories_are_a_usage_error() {
-    let refused = parse(&["./a", "./b"]).unwrap().target().unwrap_err();
-    assert!(refused.0.contains("name the method first"), "{}", refused.0);
-}
-
-/// The fix a two-directory usage error names is a method this build takes: `touch-id` on a Mac, the
-/// passphrase elsewhere. Red when a build names a method it does not have.
-#[test]
-fn the_usage_fix_names_a_method_this_build_takes() {
-    let refused = parse(&["./a", "./b"]).unwrap().target().unwrap_err();
+    let cmd = parse(&["./a", "./b"]).unwrap();
+    let refused = printed(crate::usage(
+        &["root", "lock"],
+        &cmd.target().unwrap_err().0,
+    ));
     let method = if cfg!(target_os = "macos") {
         "touch-id"
     } else {
         "passphrase"
     };
     assert!(
-        refused.0.ends_with(&format!(
-            "name the method first: swoosh root lock {method} <dir>"
+        refused.starts_with(&format!(
+            "error: not a lock method\n  word   ./a\n  Name the method first:\n    \
+             swoosh root lock {method} <dir>{usage}"
         )),
-        "{}",
-        refused.0
+        "{refused}"
+    );
+
+    let cmd = parse(&["./backups"]).unwrap();
+    assert_eq!(
+        cmd.first,
+        Some(super::First::Dir(PathBuf::from("./backups")))
     );
 }
 
@@ -353,9 +642,9 @@ fn root_lock_help_names_touch_id_on_a_mac_only() {
         .render_long_help()
         .to_string();
     let line = if cfg!(target_os = "macos") {
-        "How your root opens: passphrase, or touch-id beside it; or a copy's own directory"
+        "Passphrase or touch-id to change; a copy's directory to show"
     } else {
-        "How your root opens: passphrase, or a copy's own directory"
+        "Passphrase to change; a copy's directory to show"
     };
     assert!(help.contains(line), "{help}");
 }
@@ -367,26 +656,27 @@ fn touch_id_is_a_method_on_a_mac() {
     let cmd = parse(&["touch-id", "./stick"]).unwrap();
     assert_eq!(
         cmd.target().unwrap(),
-        (keystore::Method::TouchId, Some(Path::new("./stick")))
+        super::Act::Change(keystore::Method::TouchId, Some(Path::new("./stick")))
     );
     let cmd = parse(&["touch-id", "--remove"]).unwrap();
-    assert_eq!(cmd.target().unwrap(), (keystore::Method::TouchId, None));
+    assert_eq!(
+        cmd.target().unwrap(),
+        super::Act::Change(keystore::Method::TouchId, None)
+    );
 }
 
-/// Elsewhere `touch-id` is not a method, and is not taken for a directory either: it says it is macOS only.
-/// Red when it suggests `./touch-id`.
+/// Elsewhere `touch-id` is not a method, and is not taken for a directory either: it says it is macOS only,
+/// under `root lock`'s usage, never in clap's `invalid value` frame. Red when it suggests `./touch-id`.
 #[cfg(not(target_os = "macos"))]
 #[test]
 fn touch_id_is_no_method_off_a_mac() {
-    let refused = parse(&["touch-id"]).unwrap_err();
+    let refused = crate::parse_from(["swoosh", "root", "lock", "touch-id"]).unwrap_err();
     assert_eq!(refused.exit_code(), 2);
+    let refused = refused.render().to_string();
     assert!(
-        refused
-            .to_string()
-            .contains("touch-id is a lock on macOS only"),
+        refused.starts_with("error: touch-id is a lock on macOS only\n\nUsage: swoosh root lock "),
         "{refused}"
     );
-    assert!(!refused.to_string().contains("./touch-id"), "{refused}");
 }
 
 /// Where this machine's key opens with `touch-id` too, `root lock touch-id` says the two will share one
@@ -589,16 +879,6 @@ async fn root_lock_touch_id_over_a_dead_lock_says_to_check_touch_id_first() {
              If one is not yours, press ctrl-c and remove it first."
         ]
     );
-}
-
-/// A usage error found once `root lock`'s arguments are read together prints `root lock`'s own usage,
-/// never its parent's. Red when the walk stops at `root`.
-#[test]
-fn a_root_lock_usage_error_prints_root_locks_usage() {
-    let rendered = crate::usage(&["root", "lock"], "x").render().to_string();
-    assert!(rendered.contains("swoosh root lock"), "{rendered}");
-    let rendered = crate::usage(&["revoke"], "x").render().to_string();
-    assert!(rendered.contains("swoosh revoke"), "{rendered}");
 }
 
 /// A path as a refusal's row prints it: escaped, and cut to the room its row leaves.

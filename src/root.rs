@@ -56,7 +56,7 @@ mod retire;
 
 pub use backup::{BackupError, Copied, backup};
 pub use forget::{Disk, ForgetError, Forgot, Place, RealDisk, forget};
-pub use lock::{Relocked, RootLockError, TouchIdChange, lock, lock_touch_id};
+pub use lock::{Relocked, RootLockError, TouchIdChange, lock, lock_touch_id, locks};
 pub use restore::{RestoreError, Restored, Synced, restore};
 pub use retire::{finish as finish_retire, retire};
 

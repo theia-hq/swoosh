@@ -474,7 +474,8 @@ fn error_lines(report: &eyre::Report, on: &impl screen::Paint) -> String {
 /// [`serve::ADMIT_TAKES_A_ROOT`]. A `forward` whose `--peer` gives one key more addresses than one dial
 /// takes is refused with [`transport::CrowdedHints`]. A reserved word in a service slot is refused with
 /// [`ReservedService`](swoosh::names::ReservedService)'s line, and a name under `me/` given to `contact add`
-/// with [`contact::MeIsYourRoots`]'s. A serve argument conflict between positional definitions and relative flags uses a fixed message instead of echoing operand values. Every other error is clap's own. Refused here, at parse, so nothing is
+/// with [`contact::MeIsYourRoots`]'s; a first word of `root lock` that is no method with
+/// [`NotAMethod`](root::lock::NotAMethod)'s. A serve argument conflict between positional definitions and relative flags uses a fixed message instead of echoing operand values. Every other error is clap's own. Refused here, at parse, so nothing is
 /// read, opened or bound first, the home included.
 fn parse_from<I, T>(argv: I) -> Result<Cli, clap::Error>
 where
@@ -492,6 +493,13 @@ where
         let path = verb_path(&argv);
         let path: Vec<&str> = path.iter().map(String::as_str).collect();
         return Err(usage(&path, &reserved.to_string()));
+    }
+    // A first word of `root lock` that is no method: its lines whole, under the leaf's usage.
+    if let Err(error) = &parsed
+        && let Some(refused) = core::error::Error::source(error)
+            .and_then(|cause| cause.downcast_ref::<root::lock::NotAMethod>())
+    {
+        return Err(usage(&["root", "lock"], &refused.to_string()));
     }
     // A name under `me/` given to `contact add`: its lines whole, under the leaf's usage, as the run's own
     // refusal of the same name prints them.

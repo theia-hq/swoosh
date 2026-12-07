@@ -1905,7 +1905,7 @@ async fn a_share_says_how_to_take_it_back() {
             vec!["demo", "anyone", "--save", saved],
             format!(
                 "To revoke only this link:\n  swoosh revoke {}\n",
-                swoosh::escape::command_path(Path::new(saved))
+                swoosh::escape::command_file(Path::new(saved))
             ),
         ),
     ];

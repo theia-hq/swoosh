@@ -9,13 +9,7 @@ use crate::Cli;
 use crate::screen::law;
 
 /// Rows past 80 that keep their words until a later rewrite: the command's path, the row's first words and
-/// its widest print, so a row that grows or comes to fit goes red. `root lock`'s method row is wide only
-/// where it names Touch ID.
-#[cfg(target_os = "macos")]
-const WIDE: &[(&str, &str, usize)] = &[("swoosh root lock", "How your root opens", 93)];
-/// Rows past 80 that keep their words until a later rewrite: the command's path, the row's first words and
 /// its widest print, so a row that grows or comes to fit goes red.
-#[cfg(not(target_os = "macos"))]
 const WIDE: &[(&str, &str, usize)] = &[];
 
 /// clap's frame lines past 80 with no shorter form yet: the command's path, the line's first words, and its

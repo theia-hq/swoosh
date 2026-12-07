@@ -390,7 +390,9 @@ fn the_dialog_takes_only_static_words() {
 }
 
 /// Every `swoosh <verb> [<leaf>]` a shipped literal or a rendered `-h` or `--help` names is a command the
-/// binary has. Red when a line names a verb the binary lacks, as `swoosh tree` did once the verb was cut.
+/// binary has, and every `swoosh root lock` a shipped literal names is a change, by its method, unless it is
+/// listed in [`ROOT_LOCK_READS`]: bare and with a directory alone, it only shows. Red when a line names a verb
+/// the binary lacks, as `swoosh tree` did once the verb was cut, or sends a change to the read.
 #[test]
 fn every_named_command_exists() {
     let (commands, pages) = command_tree();
@@ -398,12 +400,36 @@ fn every_named_command_exists() {
     let texts = pages
         .iter()
         .map(|(path, page)| (path.clone(), page.clone()));
-    let literals = shipped().into_iter().flat_map(|(file, text)| {
-        scan(&text)
-            .literals
-            .into_iter()
-            .map(move |(line, literal)| (format!("{file}:{line}"), literal))
-    });
+    let literals: Vec<_> = shipped()
+        .into_iter()
+        .flat_map(|(file, text)| {
+            scan(&text)
+                .literals
+                .into_iter()
+                .map(move |(line, literal)| (file.clone(), line, literal))
+        })
+        .collect();
+    let mut reads = Vec::new();
+    for (file, line, literal) in &literals {
+        let read = ROOT_LOCK_READS
+            .iter()
+            .any(|(at, phrase)| at == file && literal.contains(phrase));
+        let words: Vec<&str> = literal.split_whitespace().collect();
+        for at in 0..words.len() {
+            // A bare `swoosh root lock` ends the literal or is followed by no method: either is the read.
+            let method = words.get(at + 3).copied().unwrap_or_default();
+            if words[at..].starts_with(&["swoosh", "root", "lock"])
+                && !["passphrase", "touch-id"].contains(&method)
+                && !read
+            {
+                reads.push(format!("{file}:{line}: swoosh root lock {method}"));
+            }
+        }
+    }
+    assert!(reads.is_empty(), "changes sent to the read: {reads:#?}");
+    let literals = literals
+        .into_iter()
+        .map(|(file, line, literal)| (format!("{file}:{line}"), literal));
     for (site, text) in texts.chain(literals) {
         for named in named_commands(&text) {
             let verb = &named[0];
@@ -423,6 +449,10 @@ fn every_named_command_exists() {
     }
     assert!(missing.is_empty(), "commands swoosh lacks: {missing:#?}");
 }
+
+/// The shipped lines that name `swoosh root lock` as the read on purpose, by file and a phrase only that line
+/// holds: a word that is no method was meant as a directory, so its fix shows that directory.
+const ROOT_LOCK_READS: &[(&str, &str)] = &[("bin/swoosh/commands/root/lock.rs", "Put a / in it:")];
 
 /// The binary's commands, read off its own help (each verb under a heading of `swoosh --help`, each leaf in a
 /// group's `Commands:`), and every `-h` and `--help` page, by the command's path.
