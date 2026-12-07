@@ -8,6 +8,7 @@
 //! `alice`, `alice/desk`, a raw key and a `swoosh:` link all parse in one place and resolve in one place.
 
 use core::str::FromStr;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use bifrost::{KeyError, NodeId, NodeIdParseError};
@@ -15,6 +16,7 @@ use nauthy::Link;
 
 use crate::contacts::{ContactRef, Contacts, DeviceLabel, ME, Petname};
 use crate::credential::LinkExt as _;
+use crate::escape::KindTail;
 use crate::link::LinkError;
 use crate::names::NameError;
 use crate::root_key::RootKey;
@@ -175,7 +177,7 @@ pub fn read_link_file(text: &str) -> Result<(Link, PathBuf), PeerParseError> {
     let path = expand(text, std::env::var_os("HOME"))?;
     let unreadable = |error: std::io::Error| PeerParseError::Unreadable {
         path: text.to_owned(),
-        reason: io_reason(&error),
+        kind: error.kind(),
     };
     // Opened without blocking, then checked on the handle: a FIFO opens at once instead of waiting on a
     // writer, and a file swapped for one after a check by name is still the file refused.
@@ -221,17 +223,6 @@ fn expand(text: &str, home: Option<std::ffi::OsString>) -> Result<PathBuf, PeerP
         },
         None => Ok(PathBuf::from(text)),
     }
-}
-
-/// Why a file could not be read, as a person reads it: the system's own words, without the `(os error N)`
-/// tail and starting lower-case, so it reads as the second half of a line.
-fn io_reason(error: &std::io::Error) -> String {
-    let text = error.to_string();
-    let reason = text.split(" (os error").next().unwrap_or(&text);
-    let mut chars = reason.chars();
-    chars.next().map_or_else(String::new, |first| {
-        first.to_lowercase().chain(chars).collect()
-    })
 }
 
 /// A typed key that spells a key, but not one anyone can hold: the one line every typed key refuses with,
@@ -302,13 +293,14 @@ pub enum PeerParseError {
         /// The path as typed.
         path: String,
     },
-    /// The text is a path, and the file it names could not be read.
-    #[error("could not read {path}: {reason}")]
+    /// The text is a path, and the file it names could not be read: the system's kind in swoosh's words
+    /// ([`KindTail`]), never its text, or the head alone for a kind with none.
+    #[error("could not read {path}{}", KindTail(*.kind))]
     Unreadable {
         /// The path as typed.
         path: String,
-        /// Why, in the system's words.
-        reason: String,
+        /// Why, as the system's kind.
+        kind: io::ErrorKind,
     },
     /// The text is a path, and it names something other than a regular file.
     #[error("{path} is not a file; name the file that holds the swoosh: link")]

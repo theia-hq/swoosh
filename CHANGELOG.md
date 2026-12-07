@@ -33,6 +33,14 @@ All notable changes to swoosh, newest first.
   it with a person instead.
 
 ### Changed
+- **A file or folder swoosh could not open, read, write or lock is named with a short reason.** `swoosh send` skips a
+  file with `skip a.txt: could not open it: permission denied`, not `skip a.txt: open: Permission denied (os error
+  13)`. The reasons are `not found`, `permission denied`, `not a directory`, `is a directory`, `already exists`, `the
+  disk is full`, `the disk is read-only`, `already in use` and `timed out`; for any other the line gives none. A swoosh file, such
+  as the contacts file or a key file, whose permissions are too open is named with its fix, `chmod 600 <path>`. The
+  causes behind such an error are logged, and `RUST_LOG=swoosh::cause=debug` shows them.
+- **`swoosh ssh` says `ssh is not on your PATH` when the system cannot find `ssh`.** Any other failure to start it
+  prints `could not run ssh`, with the reason when swoosh has words for it.
 - **`ping`, `speed`, `status <machine>` and `send` show `Reaching me/nas…` while a connection takes over a second.**
   It prints on stderr at a terminal only and clears when the connection opens or fails. A pipe sees nothing.
 - **`invite` puts each sentence of its result on its own line.** When the span is the default, `Change it with

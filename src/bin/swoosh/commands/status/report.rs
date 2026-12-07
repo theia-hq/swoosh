@@ -17,7 +17,7 @@ use keystore::{Health, Stored};
 use nauthy::{Denylist, VerifyKey};
 use swoosh::contacts::{Contacts, ContactsStore, DeviceLabel, ME, Source};
 use swoosh::credential::short;
-use swoosh::escape::{Escaped, EscapedPath};
+use swoosh::escape::{Escaped, EscapedPath, error_head, log_causes};
 use swoosh::grants::{ANYONE, GrantKind, GrantRecord, Grants};
 use swoosh::home::Home;
 use swoosh::identity::{InviteMark, Locks};
@@ -764,15 +764,24 @@ fn renew_line(row: &DeviceRow, root: &str) -> Option<Nag> {
 }
 
 /// Typed file errors already name their path; only a command-line list error needs file context here.
-/// Alternate report formatting retains the source of an I/O refusal without repeating a path.
+/// Each prints its head with an I/O refusal's kind ([`error_head`]), without repeating a path; its causes
+/// go to the log.
 fn serving_file_notice(home: &Home, error: ReadError) -> String {
     match error {
-        ReadError::List(error) => format!(
-            "{}: {:#}",
-            EscapedPath(&home.serve_toml()),
-            eyre::Report::new(error)
-        ),
-        error => format!("{:#}", eyre::Report::new(error)),
+        ReadError::List(error) => {
+            let report = eyre::Report::new(error);
+            log_causes(&report);
+            format!(
+                "{}: {}",
+                EscapedPath(&home.serve_toml()),
+                error_head(&report)
+            )
+        }
+        error => {
+            let report = eyre::Report::new(error);
+            log_causes(&report);
+            error_head(&report)
+        }
     }
 }
 

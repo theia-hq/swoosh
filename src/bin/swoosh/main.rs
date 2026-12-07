@@ -25,6 +25,7 @@ use bifrost::{Discovery, Node, Transport};
 use clap::{CommandFactory, Parser, Subcommand};
 use eyre::WrapErr as _;
 use swoosh::contacts::{Contacts, ContactsStore};
+use swoosh::escape::{error_head, log_causes};
 use swoosh::home::Home;
 use swoosh::identity::Identity;
 use swoosh::peer::{Machine, Peer};
@@ -420,10 +421,10 @@ impl Outward {
 
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
-    // Print the error's message chain, not eyre's `Debug` form: returning `eyre::Result` from `main`
-    // trails a source `Location:` (and a spantrace) that is noise to a user and reads as "go read our
-    // source". `{:#}` renders the full `cause: cause` chain with no location; the backtrace stays behind
-    // `RUST_BACKTRACE` for anyone debugging. See STYLE.md, Error handling.
+    // Print the error's head, not eyre's `Debug` form: returning `eyre::Result` from `main` trails a
+    // source `Location:` (and a spantrace) that is noise to a user and reads as "go read our source".
+    // `print_error` prints the head with a system error's kind in swoosh's words, and logs the cause
+    // chain at `debug`; the backtrace stays behind `RUST_BACKTRACE` for anyone debugging.
     match run().await {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(report) => {
@@ -452,8 +453,11 @@ fn landed_then(report: eyre::Report, err: &mut impl screen::Paint) -> eyre::Repo
     }
 }
 
-/// Print `report` as a run's error line, its message chain on `err`, `error:` styled where `err` shows it.
+/// Print `report` as a run's error line, its [`error_head`] on `err`, `error:` styled where `err` shows
+/// it. Its whole cause chain goes to the log first ([`log_causes`]), which shows it only at
+/// `RUST_LOG=swoosh::cause=debug`.
 fn print_error(report: &eyre::Report, err: &mut impl screen::Paint) {
+    log_causes(report);
     // Never `eprintln!`, which panics when the write fails: stderr can be a socket whose writing
     // `forward -` has already ended with its stdout, and the run must still exit 1.
     // One write, so a line logged beside it cannot land inside it.
@@ -464,7 +468,7 @@ fn print_error(report: &eyre::Report, err: &mut impl screen::Paint) {
 /// refusal to the screen law on exactly what a person sees: plain on a writer that shows no style.
 fn error_lines(report: &eyre::Report, on: &impl screen::Paint) -> String {
     let error = screen::Style::ERROR.paint("error:", on);
-    format!("{error} {report:#}\n")
+    format!("{error} {}\n", error_head(report))
 }
 
 /// Parse `argv`. A `forward` missing only its local end is refused with [`forward::NO_LOCAL_END`], which says
@@ -772,8 +776,8 @@ fn log_filter(directives: Option<String>) -> tracing_subscriber::EnvFilter {
     )
 }
 
-/// The real entry point, split from `main` so a failure prints its clean message chain rather than
-/// eyre's `Debug` form (see the note in `main`).
+/// The real entry point, split from `main` so a failure prints its clean line rather than eyre's `Debug`
+/// form (see the note in `main`).
 async fn run() -> eyre::Result<()> {
     use tracing_subscriber::util::SubscriberInitExt as _;
 
@@ -2968,6 +2972,70 @@ mod tests {
         assert_eq!(
             log_filter(Some("warn".to_owned())).max_level_hint(),
             Some(tracing_subscriber::filter::LevelFilter::WARN)
+        );
+    }
+
+    /// A refusal's line is its head with the innermost system error's kind in swoosh's words, never the
+    /// chain under it: no OS text; a loose or not-regular trust file is the line whole, its fix kept; a
+    /// kind swoosh has no words for leaves the head alone. Red when the chain prints, OS text shows, or a
+    /// loose file's fix is lost.
+    #[test]
+    fn a_refusal_prints_its_head_and_kind_never_the_chain() {
+        use std::io;
+
+        use swoosh::home::{Loose, LooseFile, NotAFile};
+
+        let head = "could not read /h/contacts";
+        let loose = || LooseFile {
+            path: "/h/contacts".into(),
+            why: Loose::Writable,
+        };
+        let not_a_file = || NotAFile {
+            path: "/h/contacts".into(),
+        };
+        let rows = [
+            (
+                io::Error::from_raw_os_error(libc::EACCES),
+                format!("error: {head}: permission denied\n"),
+            ),
+            (
+                io::Error::new(io::ErrorKind::PermissionDenied, loose()),
+                format!("error: {}\n", loose()),
+            ),
+            (
+                io::Error::new(io::ErrorKind::InvalidInput, not_a_file()),
+                format!("error: {}\n", not_a_file()),
+            ),
+            (
+                io::Error::other("a library's own words"),
+                format!("error: {head}\n"),
+            ),
+        ];
+        for (cause, want) in rows {
+            let report = eyre::Report::new(cause).wrap_err(head);
+            let printed = error_lines(&report, &Vec::new());
+            assert_eq!(printed, want);
+            assert!(!printed.contains("os error"), "{printed:?}");
+        }
+    }
+
+    /// The cause chain is logged at `debug` under `swoosh::cause`, each cause escaped, so a peer's CR, LF or
+    /// escape sequence in it cannot forge or colour a log line, and no filter short of that target's debug
+    /// shows it. Red when a raw control byte reaches the log, or the chain logs by default.
+    #[test]
+    fn the_cause_chain_logs_escaped_and_only_at_debug() {
+        let report =
+            eyre::eyre!("a peer said\r\nERROR forged\x1b[31m").wrap_err("could not reach me/nas");
+        let logged = |directives: Option<&str>| {
+            formatted(directives, || print_error(&report, &mut Vec::new()))
+        };
+        for quiet in [None, Some("swoosh=info")] {
+            assert_eq!(logged(quiet), "", "{quiet:?}");
+        }
+        assert_eq!(
+            logged(Some("swoosh::cause=debug")),
+            "DEBUG swoosh::cause: error chain=could not reach me/nas: a peer said\\r\\nERROR \
+             forged\\u{1b}[31m\n"
         );
     }
 
