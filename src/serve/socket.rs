@@ -939,7 +939,7 @@ pub enum ControlError {
         phase: &'static str,
     },
     /// The peer closed or the read failed.
-    #[error("control stream ended")]
+    #[error("the swoosh serve connection ended")]
     Io(#[source] std::io::Error),
     /// A declared length over the 8 KiB cap.
     #[error("control frame too large ({0} bytes over the cap)")]
@@ -968,7 +968,7 @@ pub enum ControlError {
     #[error("control protocol error: {0}")]
     Protocol(String),
     /// The embedded catalog blob did not decode.
-    #[error("control catalog error")]
+    #[error("a service list in a swoosh serve message is not valid")]
     Catalog(#[source] eyre::Report),
     /// The resident refused the request, in the wire refusal vocabulary.
     #[error("the resident refused: {0}")]

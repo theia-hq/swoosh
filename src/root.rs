@@ -214,7 +214,7 @@ pub enum RootError {
     #[error(transparent)]
     UnusableKey(#[from] crate::identity::UnusableKey),
     /// A key stored on this machine is not a usable key.
-    #[error("a key stored on this machine is not a usable key ({0}): refusing to use it")]
+    #[error("a key stored on this machine is not a usable key: refusing to use it")]
     Key(#[from] nauthy::KeyError),
     /// The root's key file is plain.
     #[error(
@@ -415,7 +415,7 @@ pub enum RootError {
     #[error("{0}")]
     Prompt(String),
     /// A standing could not be signed.
-    #[error("signing a standing")]
+    #[error("could not sign a device record")]
     Sign(#[source] nauthy::CapError),
     /// The records would not form a valid update.
     #[error("the root's records are malformed")]
@@ -444,7 +444,7 @@ pub enum RootError {
         name: DeviceLabel,
     },
     /// A file the act reads or writes failed.
-    #[error("{}: {source}", EscapedPath(.path))]
+    #[error("could not use {}", EscapedPath(.path))]
     Io {
         /// The file.
         path: PathBuf,

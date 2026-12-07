@@ -15,12 +15,13 @@
 
 use std::collections::BTreeMap;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use bifrost::NodeIdParseError;
 use tightbeam::identity::AsVerifyKey as _;
 
 use super::{Binding, Contacts, DeviceLabel, ME, Petname, SavedRoot, Source};
+use crate::escape::{Escaped, EscapedPath};
 use crate::home::{Home, HomeWrite};
 use crate::names::NameError;
 use crate::roster::RosterDoc;
@@ -51,9 +52,9 @@ impl ContactsStore {
     pub async fn open(home: &Home) -> Result<Self, StoreError> {
         let path = home.contacts();
         let mut contacts = match crate::home::read_trust_file_async(&path).await {
-            Ok(text) => decode(&text)?,
+            Ok(text) => Decode { path: &path }.contacts(&text)?,
             Err(error) if error.kind() == io::ErrorKind::NotFound => Contacts::default(),
-            Err(error) => return Err(StoreError::Read(error)),
+            Err(source) => return Err(StoreError::Read { path, source }),
         };
         let pin = crate::config::load_signet(home).await.ok().flatten();
         let devices = pin
@@ -95,8 +96,12 @@ impl ContactsStore {
     /// The book could not be encoded or written.
     pub fn save(&self, home_lock: &HomeWrite) -> Result<(), StoreError> {
         let text = encode(&self.contacts)?;
-        crate::config::write_private_atomic(home_lock, &self.path, text.as_bytes())
-            .map_err(|error| StoreError::Write(error.into()))
+        crate::config::write_private_atomic(home_lock, &self.path, text.as_bytes()).map_err(
+            |error| StoreError::Write {
+                path: self.path.clone(),
+                source: error.into(),
+            },
+        )
     }
 }
 
@@ -119,72 +124,121 @@ const SEEN_KEY: &str = "seen_roots";
 /// domain, and the string keys/values are exactly what a human reads and edits.
 type Wire = BTreeMap<String, toml::Value>;
 
-/// Parse a contacts TOML document into the strictly-typed domain, validating every name, key, and entry.
-/// A `me` there is replaced: [`ContactsStore::open`] derives `me` from the list of your devices.
-fn decode(text: &str) -> Result<Contacts, StoreError> {
-    let wire: Wire = toml::from_str(text).map_err(StoreError::Parse)?;
-    let mut contacts = Contacts::default();
-    for (key, value) in wire {
-        let petname = Petname::stored(&key)?;
-        let group = value.as_table().ok_or(StoreError::BadEntry)?;
-        // The reserved keys hold the person's root, where it came from, and what each device last showed,
-        // not devices; they are read apart so none reaches the device parser (which would refuse it: `_` is
-        // outside the name rule).
-        let mut seen = match group.get(SEEN_KEY) {
-            Some(value) => decode_seen(value)?,
-            None => BTreeMap::new(),
-        };
-        let learned = group
-            .get(LEARNED_KEY)
-            .map(|value| value.as_str().ok_or(StoreError::BadEntry))
-            .transpose()?
-            .map(DeviceLabel::stored)
-            .transpose()?;
-        match (group.get(SIGNET_KEY), learned) {
-            (Some(value), learned) => {
-                let source = learned.map_or(Source::Explicit, Source::Learned);
-                let root = SavedRoot {
-                    node: decode_key(value)?,
-                    source,
-                };
-                contacts.set_signet_binding(petname.clone(), root);
-            }
-            // A mark with no root to mark is no state the book writes.
-            (None, Some(_)) => return Err(StoreError::BadEntry),
-            (None, None) => {}
-        }
-        for (label, value) in group {
-            if [SIGNET_KEY, LEARNED_KEY, SEEN_KEY].contains(&label.as_str()) {
-                continue;
-            }
-            let device = DeviceLabel::stored(label)?;
-            let binding = Binding {
-                node: decode_key(value)?,
-                seen_root: seen.remove(&device),
+/// The contacts file being read: its path names every refusal of what it holds.
+struct Decode<'a> {
+    /// The file.
+    path: &'a Path,
+}
+
+impl Decode<'_> {
+    /// Parse a contacts TOML document into the strictly-typed domain, validating every name, key, and
+    /// entry. A `me` there is replaced: [`ContactsStore::open`] derives `me` from the list of your devices.
+    fn contacts(&self, text: &str) -> Result<Contacts, StoreError> {
+        let wire: Wire = toml::from_str(text).map_err(|source| self.not_toml(text, source))?;
+        let mut contacts = Contacts::default();
+        for (key, value) in wire {
+            let petname = self.name(&key, Petname::stored)?;
+            let group = value.as_table().ok_or(StoreError::BadEntry)?;
+            // The reserved keys hold the person's root, where it came from, and what each device last
+            // showed, not devices; they are read apart so none reaches the device parser (which would
+            // refuse it: `_` is outside the name rule).
+            let mut seen = match group.get(SEEN_KEY) {
+                Some(value) => self.seen(&key, value)?,
+                None => BTreeMap::new(),
             };
-            contacts.insert_binding(petname.clone(), device, binding);
+            let learned = group
+                .get(LEARNED_KEY)
+                .map(|value| value.as_str().ok_or(StoreError::BadEntry))
+                .transpose()?
+                .map(|label| self.name(label, DeviceLabel::stored))
+                .transpose()?;
+            match (group.get(SIGNET_KEY), learned) {
+                (Some(value), learned) => {
+                    let source = learned.map_or(Source::Explicit, Source::Learned);
+                    let root = SavedRoot {
+                        node: self.key(format!("{key}/{SIGNET_KEY}"), value)?,
+                        source,
+                    };
+                    contacts.set_signet_binding(petname.clone(), root);
+                }
+                // A mark with no root to mark is no state the book writes.
+                (None, Some(_)) => return Err(StoreError::BadEntry),
+                (None, None) => {}
+            }
+            for (label, value) in group {
+                if [SIGNET_KEY, LEARNED_KEY, SEEN_KEY].contains(&label.as_str()) {
+                    continue;
+                }
+                let device = self.name(label, DeviceLabel::stored)?;
+                let binding = Binding {
+                    node: self.key(format!("{key}/{label}"), value)?,
+                    seen_root: seen.remove(&device),
+                };
+                contacts.insert_binding(petname.clone(), device, binding);
+            }
+            // A root seen by a device the book does not hold is no state the book writes.
+            if !seen.is_empty() {
+                return Err(StoreError::BadEntry);
+            }
         }
-        // A root seen by a device the book does not hold is no state the book writes.
-        if !seen.is_empty() {
-            return Err(StoreError::BadEntry);
+        Ok(contacts)
+    }
+
+    /// The refusal of `text` as TOML, at the line toml's error points to, counted from 1. An error that
+    /// points nowhere keeps the head that names no line.
+    fn not_toml(&self, text: &str, source: toml::de::Error) -> StoreError {
+        let Some(span) = source.span() else {
+            return StoreError::Unparsed(source);
+        };
+        let before = text.as_bytes().get(..span.start).unwrap_or(text.as_bytes());
+        let breaks = before.iter().filter(|&&byte| byte == b'\n').count();
+        StoreError::Parse {
+            path: self.path.to_owned(),
+            line: u32::try_from(breaks).map_or(u32::MAX, |breaks| breaks.saturating_add(1)),
+            source: Box::new(source),
         }
     }
-    Ok(contacts)
-}
 
-/// Parse one wire value, a key string, into its key.
-fn decode_key(value: &toml::Value) -> Result<bifrost::NodeId, StoreError> {
-    let key = value.as_str().ok_or(StoreError::BadEntry)?;
-    Ok(key.parse()?)
-}
+    /// Parse `text`, a stored petname or device label, with `parse`; a refusal names the text.
+    fn name<T>(
+        &self,
+        text: &str,
+        parse: impl FnOnce(&str) -> Result<T, NameError>,
+    ) -> Result<T, StoreError> {
+        parse(text).map_err(|source| StoreError::Name {
+            path: self.path.to_owned(),
+            name: text.to_owned(),
+            source,
+        })
+    }
 
-/// Parse a person's [`SEEN_KEY`] table: device label to the root it last showed.
-fn decode_seen(value: &toml::Value) -> Result<BTreeMap<DeviceLabel, bifrost::NodeId>, StoreError> {
-    let table = value.as_table().ok_or(StoreError::BadEntry)?;
-    table
-        .iter()
-        .map(|(label, value)| Ok((DeviceLabel::stored(label)?, decode_key(value)?)))
-        .collect()
+    /// Parse one wire value, a key string, into its key; a refusal names `entry`, the value's place in
+    /// the file (`alice/desk`).
+    fn key(&self, entry: String, value: &toml::Value) -> Result<bifrost::NodeId, StoreError> {
+        let key = value.as_str().ok_or(StoreError::BadEntry)?;
+        key.parse().map_err(|source| StoreError::NodeId {
+            path: self.path.to_owned(),
+            entry,
+            source,
+        })
+    }
+
+    /// Parse person `petname`'s [`SEEN_KEY`] table: device label to the root it last showed.
+    fn seen(
+        &self,
+        petname: &str,
+        value: &toml::Value,
+    ) -> Result<BTreeMap<DeviceLabel, bifrost::NodeId>, StoreError> {
+        let table = value.as_table().ok_or(StoreError::BadEntry)?;
+        table
+            .iter()
+            .map(|(label, value)| {
+                let device = self.name(label, DeviceLabel::stored)?;
+                let node = self.key(format!("{petname}/{SEEN_KEY}/{label}"), value)?;
+                Ok((device, node))
+            })
+            .collect()
+    }
 }
 
 /// Render the domain address book as a contacts TOML document, every person but `me`.
@@ -246,25 +300,63 @@ pub enum StoreError {
     #[error("HOME is not set; cannot locate the contacts file")]
     NoHome,
     /// The contacts file could not be read.
-    #[error("reading the contacts file")]
-    Read(#[source] io::Error),
+    #[error("could not read {}", EscapedPath(path))]
+    Read {
+        /// The file.
+        path: PathBuf,
+        /// Why.
+        #[source]
+        source: io::Error,
+    },
     /// The contacts file could not be written.
-    #[error("writing the contacts file")]
-    Write(#[source] eyre::Report),
-    /// The contacts file was not valid TOML.
+    #[error("could not write {}", EscapedPath(path))]
+    Write {
+        /// The file.
+        path: PathBuf,
+        /// Why.
+        #[source]
+        source: eyre::Report,
+    },
+    /// The contacts file was not valid TOML, at a line.
+    #[error("{} line {line} is not valid TOML", EscapedPath(path))]
+    Parse {
+        /// The file.
+        path: PathBuf,
+        /// The line toml's error points to, from 1.
+        line: u32,
+        /// toml's own account, with its snippet of the file. Boxed, so the line and path beside it do not
+        /// grow every error that carries this one.
+        #[source]
+        source: Box<toml::de::Error>,
+    },
+    /// The contacts file was not valid TOML, and toml's error points to no place in it.
     #[error("the contacts file is not valid TOML")]
-    Parse(#[source] toml::de::Error),
+    Unparsed(#[source] toml::de::Error),
     /// The contacts could not be serialized to TOML.
-    #[error("encoding the contacts file")]
+    #[error("could not encode the contacts file")]
     Encode(#[source] toml::ser::Error),
     /// A stored petname or device label was not a name.
-    #[error("the contacts file holds an invalid name")]
-    Name(#[from] NameError),
-    /// A stored identity string was not a valid node id. A plain `#[from]`: the bifrost umbrella
-    /// re-exports the concrete [`NodeIdParseError`], so the source chain is preserved with no projection
-    /// or manual `map_err`.
-    #[error("the contacts file holds an invalid key")]
-    NodeId(#[from] NodeIdParseError),
+    #[error("{} holds {}, which is not a name", EscapedPath(path), Escaped(name))]
+    Name {
+        /// The file.
+        path: PathBuf,
+        /// The text that is not a name.
+        name: String,
+        /// Why.
+        #[source]
+        source: NameError,
+    },
+    /// A stored identity string was not a valid node id.
+    #[error("the key for {} in {} is not valid", Escaped(entry), EscapedPath(path))]
+    NodeId {
+        /// The file.
+        path: PathBuf,
+        /// The key's place in the file: the person, then the device (`alice/desk`).
+        entry: String,
+        /// Why.
+        #[source]
+        source: NodeIdParseError,
+    },
     /// A person was not a table of keys, or a device or signet entry was not a key string.
     #[error("the contacts file holds a malformed contact entry")]
     BadEntry,

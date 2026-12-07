@@ -65,7 +65,7 @@ pub enum FoldError {
     #[error(transparent)]
     Artifact(#[from] ArtifactError),
     /// A file the fold reads or writes failed.
-    #[error("{}: {source}", EscapedPath(.path))]
+    #[error("could not use {}", EscapedPath(.path))]
     Io {
         /// The file.
         path: PathBuf,

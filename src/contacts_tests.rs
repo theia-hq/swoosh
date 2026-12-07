@@ -511,15 +511,35 @@ async fn a_revoked_pin_lists_no_device_under_me() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A contacts file holding text that is no key says so in the word the person uses, `key`, never `node id`.
-/// Red when the old wording returns.
-#[test]
-fn an_unreadable_key_in_the_contacts_file_is_named_a_key() {
-    let error = "not-a-key"
-        .parse::<NodeId>()
-        .expect_err("no key parses from this");
-    assert_eq!(
-        StoreError::NodeId(error).to_string(),
-        "the contacts file holds an invalid key"
-    );
+/// A contacts file holding text that is no key says so in the word the person uses, `key`, never `node id`,
+/// and names the file and the entry; one that is not TOML names the file and the line. Red when the old
+/// wording returns, or a head loses its line.
+#[tokio::test]
+async fn an_unreadable_key_in_the_contacts_file_is_named_a_key() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir =
+        std::env::temp_dir().join(format!("swoosh-contacts-unreadable-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    crate::config::create_store_dir(&dir).expect("the home");
+    let home = crate::home::Home::resolve(Some(dir.clone())).expect("a home");
+    let path = home.contacts();
+    let shown = crate::escape::EscapedPath(&path).to_string();
+    for (text, head) in [
+        (
+            "[alice]\ndesk = \"not-a-key\"\n",
+            format!("the key for alice/desk in {shown} is not valid"),
+        ),
+        (
+            "[alice]\ndesk = \"x\"\n[bob\n",
+            format!("{shown} line 3 is not valid TOML"),
+        ),
+    ] {
+        std::fs::write(&path, text).expect("the book");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).expect("0600");
+        let error = ContactsStore::open(&home).await.expect_err("refused");
+        assert_eq!(error.to_string(), head);
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

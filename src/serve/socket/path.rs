@@ -87,7 +87,7 @@ impl Epoch {
 #[derive(Debug, thiserror::Error)]
 pub enum EpochError {
     /// The operating system's random source failed.
-    #[error("the random source failed while starting path observation")]
+    #[error("could not start swoosh serve: the random source failed")]
     Random(#[source] rand::Error),
     /// The draw was all zeros, which no reference may carry.
     #[error("the random source returned only zeros while starting path observation")]

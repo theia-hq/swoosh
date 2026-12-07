@@ -72,9 +72,10 @@ pub enum StandingError {
     /// This machine's key file names, in its header, a key nobody can hold.
     #[error(transparent)]
     UnusableKey(#[from] crate::identity::UnusableKey),
-    /// The roots revoked here could not be read. Fails closed: a revoked root is never read as live.
-    #[error("could not read the revocations on this machine")]
-    Revoked(#[source] crate::revoked::RevokedError),
+    /// The roots revoked here could not be read. Fails closed: a revoked root is never read as live. Each
+    /// refusal of the file names the file and what is wrong with it, so it is the head.
+    #[error(transparent)]
+    Revoked(crate::revoked::RevokedError),
     /// A key file the standing is read from has loose modes or another owner.
     #[error(transparent)]
     Loose(crate::home::LooseFile),
