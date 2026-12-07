@@ -143,10 +143,6 @@ fn each_malformed_field_is_its_own_parse_error() {
         Err(LedgerError::Served(_))
     ));
     assert!(matches!(
-        GrantRecord::from_line("once\tdelegable\tssh\t-\t-\t1\tde"),
-        Err(LedgerError::Malformed)
-    ));
-    assert!(matches!(
         GrantRecord::from_line("bearer\tsealed\tssh"),
         Err(LedgerError::Malformed)
     ));
@@ -380,17 +376,16 @@ async fn a_prune_drops_only_expired_rows_once_enough_have_expired() {
     let _ = std::fs::remove_file(&path);
 }
 
-/// A row keeps what its name served when the link was made, `sshd:` or nothing, and a one-use link's
-/// kind, through the file.
+/// A row keeps what its name served when the link was made, `sshd:` or nothing, through the file.
 #[tokio::test]
-async fn a_row_keeps_its_served_target_and_its_one_use() {
+async fn a_row_keeps_its_served_target() {
     let (grants, path) = ledger("served");
     let shell = GrantRecord {
         serves: Some("sshd:".parse().expect("a target")),
         ..record(
             "ssh",
-            GrantKind::Once,
-            Delegation::Sealed,
+            GrantKind::Bearer,
+            Delegation::Delegable,
             ANYONE,
             1_788_400_000,
         )
@@ -413,7 +408,7 @@ async fn a_row_keeps_its_served_target_and_its_one_use() {
     assert!(
         std::fs::read_to_string(&path)
             .expect("read")
-            .starts_with("once\tsealed\tssh\tsshd:\t-\t"),
+            .starts_with("bearer\tdelegable\tssh\tsshd:\t-\t"),
         "the target is its own field, after the service"
     );
     let _ = std::fs::remove_file(&path);
@@ -433,188 +428,113 @@ fn home_with(tag: &str, records: &[GrantRecord]) -> crate::home::Home {
     home
 }
 
-/// A live one-use link to `ssh`, made while it served `sshd:`, its root id from `id`.
-fn once_row(id: u8) -> GrantRecord {
+/// A live link to `service`, made while it served `serves`, its root id from `id`.
+fn live(service: &str, serves: &str, kind: GrantKind, id: u8) -> GrantRecord {
+    let delegation = match kind {
+        GrantKind::Bearer => Delegation::Delegable,
+        GrantKind::Device | GrantKind::Fleet => Delegation::Sealed,
+    };
     GrantRecord {
-        serves: Some("sshd:".parse().expect("a target")),
-        root_id: RevocationId::from_bytes(vec![0x0e, id]),
-        expiry: std::time::SystemTime::now() + Duration::from_secs(15 * 60),
-        ..record("ssh", GrantKind::Once, Delegation::Sealed, ANYONE, 0)
+        serves: Some(serves.parse().expect("a target")),
+        root_id: RevocationId::from_bytes(vec![0x0f, id]),
+        ..record(service, kind, delegation, ANYONE, an_hour_on())
     }
 }
 
-/// The gate's reading of `home`'s ledger for a `serve` that binds `ssh=sshd:`.
-fn issued_ledger(home: &crate::home::Home) -> super::IssuedLedger {
-    super::IssuedLedger::open(home, crate::serve::BoundTargets::of(["ssh=sshd:"]))
-        .expect("the used links read")
+/// An hour from now, in whole seconds, so a row holding it reads back equal.
+fn an_hour_on() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("a clock past the epoch")
+        .as_secs()
+        + 3600
 }
 
-/// Wait out the ledger's stat debounce, so the next ask re-reads it.
-fn past_the_debounce() {
-    std::thread::sleep(nauthy::STAT_DEBOUNCE + Duration::from_millis(50));
-}
-
-/// A one-use link spent before a restart stays spent after it: the use is on disk before the admission,
-/// and a `serve` started later reads it.
-#[test]
-fn a_one_use_link_stays_used_across_a_restart() {
-    use nauthy::IssuedIds as _;
-
-    let row = once_row(1);
-    let home = home_with("once-restart", core::slice::from_ref(&row));
-    let first = issued_ledger(&home);
-    assert!(first.is_issued(&row.root_id), "the first use");
-    assert!(
-        !first.is_issued(&row.root_id),
-        "the second, in the same run"
-    );
-    drop(first);
-    let restarted = issued_ledger(&home);
-    assert!(
-        !restarted.is_issued(&row.root_id),
-        "a restart does not re-arm it"
-    );
-}
-
-/// A use that cannot be recorded is refused: the link stays unspent, and works once its use can be written.
-#[test]
-fn a_one_use_link_whose_use_cannot_be_recorded_is_refused() {
-    use std::os::unix::fs::PermissionsExt as _;
-
-    use nauthy::IssuedIds as _;
-
-    let row = once_row(2);
-    let home = home_with("once-unwritable", core::slice::from_ref(&row));
-    std::fs::write(home.links_used(), "").expect("make the used file");
-    std::fs::set_permissions(home.links_used(), std::fs::Permissions::from_mode(0o400))
-        .expect("make it read-only");
-    let ledger = issued_ledger(&home);
-    assert!(
-        !ledger.is_issued(&row.root_id),
-        "a use that cannot be written is refused"
-    );
-    std::fs::set_permissions(home.links_used(), std::fs::Permissions::from_mode(0o600))
-        .expect("make it writable");
-    assert!(
-        ledger.is_issued(&row.root_id),
-        "the refused ask spent nothing"
-    );
-}
-
-/// Two first uses at the same moment admit one: the check and the mark are one step under the lock.
-#[test]
-fn two_first_uses_at_once_admit_one() {
-    use nauthy::IssuedIds as _;
-
-    let row = once_row(3);
-    let home = home_with("once-race", core::slice::from_ref(&row));
-    let ledger = std::sync::Arc::new(issued_ledger(&home));
-    let start = std::sync::Arc::new(std::sync::Barrier::new(8));
-    let admitted: usize = (0..8)
-        .map(|_| {
-            let (ledger, start, id) = (
-                std::sync::Arc::clone(&ledger),
-                std::sync::Arc::clone(&start),
-                row.root_id.clone(),
-            );
-            std::thread::spawn(move || {
-                start.wait();
-                ledger.is_issued(&id)
-            })
-        })
-        .collect::<Vec<_>>()
-        .into_iter()
-        .map(|thread| usize::from(thread.join().expect("the use ends")))
-        .sum();
-    assert_eq!(admitted, 1, "exactly one first use is admitted");
-}
-
-/// A spent mark is dropped from memory once its row leaves the ledger, so the set never outgrows it.
-#[test]
-fn a_used_mark_is_trimmed_when_its_row_leaves_the_ledger() {
-    use nauthy::IssuedIds as _;
-
-    let (spent, kept) = (once_row(4), once_row(5));
-    let home = home_with("once-trim", &[spent.clone(), kept.clone()]);
-    let ledger = issued_ledger(&home);
-    assert!(ledger.is_issued(&spent.root_id), "the use");
-    let used = |ledger: &super::IssuedLedger| {
-        ledger
-            .state
-            .lock()
-            .expect("the ledger's lock")
-            .used
-            .contains(&spent.root_id)
-    };
-    assert!(used(&ledger), "marked while its row is on file");
-
-    std::fs::write(home.links(), format!("{}\n", kept.to_line())).expect("drop the row");
-    past_the_debounce();
-    assert!(
-        ledger.is_issued(&kept.root_id),
-        "the other row is read again"
-    );
-    assert!(!used(&ledger), "the mark left with its row");
+/// The gate's reading of `home`'s ledger for a `serve` that binds `entries`.
+fn issued_ledger(home: &crate::home::Home, entries: &[&str]) -> super::IssuedLedger {
+    super::IssuedLedger::open(
+        home,
+        crate::serve::BoundTargets::of(entries.iter().copied()),
+    )
 }
 
 /// A link is admitted only against the target its service's name is bound to in this run: one made while
-/// `ssh` was a forward is refused by a `serve` that binds a shell there.
+/// `ssh` was a forward is refused by a `serve` that binds a shell there. A bearer link is refused when
+/// what it was made for must never face an open gate, or it records nothing, even bound to that very
+/// target or not bound at all, so a row any minter wrote for a shell or a receive service opens neither.
+/// A link bound to a device still reaches the shell it was made for.
 #[test]
-fn a_link_made_for_another_target_is_refused_by_the_gate() {
+fn a_link_is_admitted_only_to_its_target_and_a_bearer_only_to_an_open_one() {
     use nauthy::IssuedIds as _;
 
-    let forward = GrantRecord {
-        serves: Some("tcp:localhost:22".parse().expect("a target")),
-        root_id: RevocationId::from_bytes(vec![0x0f, 1]),
-        expiry: std::time::SystemTime::now() + Duration::from_secs(3600),
-        ..record("ssh", GrantKind::Bearer, Delegation::Delegable, ANYONE, 0)
+    let forward = live("ssh", "tcp:localhost:22", GrantKind::Bearer, 1);
+    let shell = live("shell", "sshd:", GrantKind::Bearer, 2);
+    let inbox = live("inbox", "recv:/tmp/inbox", GrantKind::Bearer, 3);
+    let unrecorded = GrantRecord {
+        serves: None,
+        ..live("open", "echo:", GrantKind::Bearer, 4)
     };
-    let home = home_with("retarget", core::slice::from_ref(&forward));
+    let device = live("shell", "sshd:", GrantKind::Device, 5);
+    let home = home_with(
+        "retarget",
+        &[
+            forward.clone(),
+            shell.clone(),
+            inbox.clone(),
+            unrecorded.clone(),
+            device.clone(),
+        ],
+    );
     assert!(
-        !issued_ledger(&home).is_issued(&forward.root_id),
+        !issued_ledger(&home, &["ssh=sshd:"]).is_issued(&forward.root_id),
         "a shell is bound under ssh"
     );
-    let as_forward = super::IssuedLedger::open(
-        &home,
-        crate::serve::BoundTargets::of(["ssh=tcp:localhost:22"]),
-    )
-    .expect("the used links read");
     assert!(
-        as_forward.is_issued(&forward.root_id),
+        issued_ledger(&home, &["ssh=tcp:localhost:22"]).is_issued(&forward.root_id),
         "the forward it was made for"
     );
-}
-
-/// Used links that cannot be read leave which one-use links were spent unknown, so the gate is not built.
-#[test]
-fn unreadable_used_links_build_no_gate() {
-    let home = home_with("once-unreadable", &[]);
-    std::fs::create_dir(home.links_used()).expect("a directory where the file goes");
+    let bound = issued_ledger(&home, &["shell=sshd:", "inbox=recv:/tmp/inbox"]);
     assert!(
-        super::IssuedLedger::open(&home, crate::serve::BoundTargets::default()).is_err(),
-        "no gate over unreadable used links"
+        !bound.is_issued(&shell.root_id),
+        "a bearer link to the shell it was made for"
+    );
+    assert!(
+        !bound.is_issued(&inbox.root_id),
+        "a bearer link to the receive service it was made for"
+    );
+    assert!(
+        !issued_ledger(&home, &[]).is_issued(&shell.root_id),
+        "a bearer link made for a shell, its name bound by nothing"
+    );
+    assert!(
+        !issued_ledger(&home, &[]).is_issued(&unrecorded.root_id),
+        "a bearer link that records no target, its name bound by nothing"
+    );
+    assert!(
+        bound.is_issued(&device.root_id),
+        "a device's link to the shell it was made for"
     );
 }
 
-/// A use recorded after a line an earlier append left without its newline (a crash mid-write) starts a
-/// line of its own, so it never joins that tail: after a restart the new use is still spent.
+/// A row appended after a line an earlier append left without its newline (a crash mid-write) starts a
+/// line of its own, so it never joins that tail and reads back whole.
 #[test]
-fn a_use_after_a_torn_line_starts_its_own_line() {
-    use nauthy::IssuedIds as _;
-
-    let row = once_row(6);
-    let home = home_with("once-torn", core::slice::from_ref(&row));
-    std::fs::write(home.links_used(), "0f0f").expect("a used file whose last line was cut short");
-    let ledger = issued_ledger(&home);
-    assert!(ledger.is_issued(&row.root_id), "the first use");
-    drop(ledger);
+fn a_row_after_a_torn_line_starts_its_own_line() {
+    let row = live("ssh", "sshd:", GrantKind::Device, 6);
+    let home = home_with("torn", &[]);
+    std::fs::write(home.links(), "bearer\tdeleg").expect("a ledger whose last line was cut short");
+    let grants = Grants::at(home.links());
+    grants
+        .append(&crate::testkit::lock(), &row)
+        .expect("append");
     assert_eq!(
-        std::fs::read_to_string(home.links_used()).expect("read the used file"),
-        format!("0f0f\n{}\n", row.root_id.to_hex()),
-        "the use is a line of its own"
+        std::fs::read_to_string(home.links()).expect("read the ledger"),
+        format!("bearer\tdeleg\n{}\n", row.to_line()),
+        "the row is a line of its own"
     );
+    let rows = grants.read().expect("read the rows");
     assert!(
-        !issued_ledger(&home).is_issued(&row.root_id),
-        "a restart still reads it as spent"
+        rows.len() == 1 && rows[0] == row,
+        "the torn line is skipped and the row reads whole"
     );
 }

@@ -26,6 +26,7 @@ use swoosh::roster::{Epoch, RosterDoc, fold};
 use swoosh::serve::SYNC_SERVICE;
 use swoosh::sync::Answer;
 use swoosh::testkit::{STANDING_UNTIL, TestNode, TestRoot};
+use tightbeam::identity::AsVerifyKey as _;
 use tightbeam::tunnel::{CancellationToken, Connector, Router};
 
 /// The root both devices belong to.
@@ -139,12 +140,34 @@ async fn proof() {
     );
 
     // A link the serving node signed itself, for this very route: the gate admits the slip, and the
-    // route's member floor refuses it.
+    // route's member floor refuses it. The same gate is asked first, so the refusal below is the floor's.
     let holder = Node::new(MemTransport::bind(), NoDiscovery);
-    let refused = Connector::to_node(host_id, SYNC_SERVICE.parse().unwrap(), Some(own_slip))
-        .open_service(&holder)
-        .await
-        .expect("the base connect lands; the route refuses per-stream");
+    let (gate, _cut) = swoosh::gate::anchored(
+        &nas_home,
+        TestNode::seeded(NAS).node_id(),
+        swoosh::serve::BoundTargets::default(),
+    )
+    .await
+    .unwrap();
+    assert!(
+        matches!(
+            gate.admit(
+                nauthy::ProvenPeer::from_handshake(holder.node_id().verify_key().unwrap()),
+                Some(&own_slip),
+                &SYNC_SERVICE.parse().unwrap(),
+            ),
+            nauthy::Decision::Admit
+        ),
+        "the gate admits the link"
+    );
+    let refused = Connector::to_node(
+        host_id,
+        SYNC_SERVICE.parse().unwrap(),
+        Some(own_slip.link().unwrap()),
+    )
+    .open_service(&holder)
+    .await
+    .expect("the base connect lands; the route refuses per-stream");
     assert!(
         refused.open_bi().await.is_err(),
         "the update route admits devices only, never a link"
@@ -285,9 +308,9 @@ async fn device_home(tag: &str, seed: u8) -> Home {
     home
 }
 
-/// A link for the update route the serving node's own key signs, recorded in its ledger, so the gate
-/// admits it and only the route's member floor stands between it and the exchange.
-async fn issue_own_slip(home: &Home) -> nauthy::Link {
+/// A link for the update route the serving node's own key signs, recorded in its ledger as made for the
+/// reflector, so the gate admits it and only the route's member floor stands between it and the exchange.
+async fn issue_own_slip(home: &Home) -> nauthy::Cap {
     let service: nauthy::Service = SYNC_SERVICE.parse().unwrap();
     let slip = TestNode::seeded(NAS)
         .slip(
@@ -300,7 +323,7 @@ async fn issue_own_slip(home: &Home) -> nauthy::Link {
             &swoosh::testkit::lock(),
             &GrantRecord {
                 target: service,
-                serves: None,
+                serves: Some("echo:".parse().unwrap()),
                 kind: GrantKind::Bearer,
                 delegation: Delegation::Delegable,
                 holder: swoosh::grants::ANYONE.to_owned(),
@@ -309,7 +332,7 @@ async fn issue_own_slip(home: &Home) -> nauthy::Link {
             },
         )
         .unwrap();
-    slip.link().unwrap()
+    slip
 }
 
 fn device_standing(root: u8, bound: NodeId) -> nauthy::Link {

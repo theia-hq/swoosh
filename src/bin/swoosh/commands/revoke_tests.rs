@@ -320,7 +320,7 @@ async fn gave(home: &Home, holder: NodeId, kind: GrantKind) -> Link {
         GrantKind::Fleet => own
             .fleet_slip(&service, holder.verify_key().unwrap(), until)
             .unwrap(),
-        GrantKind::Device | GrantKind::Bearer | GrantKind::Once => own
+        GrantKind::Device | GrantKind::Bearer => own
             .bound_slip(&service, holder.verify_key().unwrap(), until)
             .unwrap(),
     };

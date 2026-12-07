@@ -90,8 +90,8 @@ impl Handler for Recorder {
     }
 }
 
-/// The server: signs `bind`'s link for [`SERVICE`] and records it in its ledger, as `share` does, so its
-/// gate admits the link.
+/// The server: signs `bind`'s link for [`SERVICE`] and records it in its ledger as made for a forward,
+/// as `share` does, so its gate admits the link.
 async fn share(server: &Scratch, bind: Bind) -> Link {
     let (kind, holder) = match bind {
         Bind::Anyone => (GrantKind::Bearer, grants::ANYONE.to_owned()),
@@ -105,7 +105,7 @@ async fn share(server: &Scratch, bind: Bind) -> Link {
         .unwrap();
     let record = GrantRecord {
         target: service,
-        serves: None,
+        serves: Some("tcp:localhost:22".parse().unwrap()),
         kind,
         delegation: Delegation::Sealed,
         holder,

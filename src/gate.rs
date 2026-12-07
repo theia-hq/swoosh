@@ -30,7 +30,8 @@ use crate::serve::BoundTargets;
 ///
 /// The same in every standing: a machine with no pin admits no member, a pin to a root revoked here is
 /// no pin, and a link this machine signed is admitted whatever the pin, while its row is in the ledger
-/// and it was made for what `bound` binds under its service's name.
+/// and it was made for what `bound` binds under its service's name; a link to anyone, only when that
+/// target may face anyone.
 pub async fn anchored(
     home: &Home,
     own: NodeId,
@@ -56,10 +57,7 @@ pub async fn anchored_admitting(
         Arc::clone(&pin),
         own,
         Arc::clone(&revoked),
-        IssuedLedger::open(home, bound).map_err(|source| GateError::Used {
-            path: home.links_used(),
-            source,
-        })?,
+        IssuedLedger::open(home, bound),
     );
     Ok((gate, AnchorCut { pin, own, revoked }))
 }
@@ -70,18 +68,6 @@ pub enum GateError {
     /// The revocations could not be read, or lost entries they once held.
     #[error(transparent)]
     Revoked(#[from] RevokedError),
-    /// The one-use links this machine admitted could not be read, so none may be admitted again.
-    #[error(
-        "{} cannot be read, so serve cannot tell which one-use links were used",
-        EscapedPath(path)
-    )]
-    Used {
-        /// `<home>/links.used`.
-        path: PathBuf,
-        /// Why.
-        #[source]
-        source: std::io::Error,
-    },
     /// This machine's own key is not a usable key.
     #[error("this machine's key is not a usable key: {0}")]
     OwnKey(#[from] nauthy::KeyError),
