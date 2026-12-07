@@ -1607,7 +1607,7 @@ impl Exchanging {
         fetch: &impl swoosh::renewal::Fetch,
         prompt: &mut impl swoosh::passphrase::Prompt,
         out: &mut impl std::io::Write,
-        err: &mut impl std::io::Write,
+        err: &mut impl screen::Paint,
     ) -> eyre::Result<Exchanged> {
         Ok(match self {
             Self::Sync(cmd) => {
@@ -1749,7 +1749,7 @@ async fn exchange_through_serve(
     hints: std::collections::HashMap<bifrost::NodeId, swoosh::peers::Hints>,
     prompt: &mut impl swoosh::passphrase::Prompt,
     out: &mut impl std::io::Write,
-    err: &mut impl std::io::Write,
+    err: &mut impl screen::Paint,
 ) -> eyre::Result<()> {
     use commands::through_serve::Moot;
 

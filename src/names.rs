@@ -186,7 +186,38 @@ pub fn suggest() -> Name {
 /// The suggested name for a given hostname, as [`suggested_from`] makes it; a hostname that leaves no
 /// name suggests `this`.
 pub fn suggest_from(hostname: &str) -> Name {
-    suggested_from(hostname).unwrap_or_else(|| Name("this".to_owned()))
+    Suggested::of(hostname).name()
+}
+
+/// The name a first root gives the machine that makes it, from one read of its hostname: what the hostname
+/// leaves, or `this` where it leaves none. Read once per act, so the name checked before the root is made is
+/// the name the root signs, and a line that says where the name came from tells the truth.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Suggested {
+    /// The hostname gave this name.
+    Hostname(Name),
+    /// The hostname leaves no name, so the machine is `this`.
+    NoName,
+}
+
+impl Suggested {
+    /// This machine's, from its hostname now.
+    pub fn read() -> Self {
+        Self::of(&hostname())
+    }
+
+    /// The one `hostname` gives.
+    pub fn of(hostname: &str) -> Self {
+        suggested_from(hostname).map_or(Self::NoName, Self::Hostname)
+    }
+
+    /// The name itself.
+    pub fn name(&self) -> Name {
+        match self {
+            Self::Hostname(name) => name.clone(),
+            Self::NoName => Name("this".to_owned()),
+        }
+    }
 }
 
 /// The name a hostname leaves: cut at its first `.`, lowercased, every character outside the alphabet

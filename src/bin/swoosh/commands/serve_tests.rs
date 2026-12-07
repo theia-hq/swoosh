@@ -2554,9 +2554,12 @@ fn serve_never_opens_root_key() {
         .enable_all()
         .build()
         .expect("a runtime");
-    let minted = runtime.block_on(swoosh::root::Root::mint(
+    let minted = runtime.block_on(swoosh::root::Root::mint_to(
         &home,
         &mut swoosh::testkit::Counting::new(["a passphrase for the root"]),
+        &swoosh::names::Suggested::read(),
+        &mut None,
+        &mut Vec::new(),
     ));
     assert!(
         matches!(minted, Ok(swoosh::root::Minted::Made(_))),

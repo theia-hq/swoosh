@@ -18,26 +18,8 @@ pub(crate) struct Owed {
 
 /// Every owed line, by the phrase that finds it.
 pub(crate) const OWED: &[Owed] = &[
-    // The first root's lines, owed new words (SW6): each passes 80, or names its root after `root`.
-    Owed {
-        phrase: "This makes your root on this machine: a second key,",
-        printed: "This makes your root on this machine: a second key, not a machine, that vouches for all your \
-                  devices.",
-    },
-    Owed {
-        phrase: "It is locked with a passphrase, which you type whenever",
-        printed: "It is locked with a passphrase, which you type whenever you add, renew or revoke a device.",
-    },
-    Owed {
-        phrase: "made your root root:",
-        printed: "made your root root:ed01eoqexr3c…, kept on this machine, locked with a passphrase.",
-    },
     // The rest of a root act's lines, owed their law form: two sentences on a line, a command after a colon,
     // or a line past 80.
-    Owed {
-        phrase: " can join ",
-        printed: "This machine is me/miraculouss-macbook-pro until 2027-02-25. me/tv can join until 2027-02-25.",
-    },
     Owed {
         phrase: "(the default; --expires sets 1h to 365d)",
         printed: "me/tv runs 90d from now, until 2027-02-25 (the default; --expires sets 1h to 365d).",
@@ -45,14 +27,6 @@ pub(crate) const OWED: &[Owed] = &[
     Owed {
         phrase: "Revoke any you no longer have.",
         printed: "renewing 1 device: me/laptop (ed013omv7ysr…). Revoke any you no longer have.",
-    },
-    Owed {
-        phrase: "Back up your root now, off this disk:",
-        printed: "Back up your root now, off this disk: swoosh root backup <dir>",
-    },
-    Owed {
-        phrase: "To keep it off this machine, back it up, then:",
-        printed: "To keep it off this machine, back it up, then: swoosh root forget <dir>",
     },
     Owed {
         phrase: "not renewed, it already has ",

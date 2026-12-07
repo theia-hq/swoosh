@@ -359,7 +359,7 @@ pub async fn restore(
         // Lapsed or absent: signed as a mint signs its own, into a list kept here, which carries the rename.
         // `take_own` writes that list's revocations and the list itself, on a device too, not through the fold.
         _ => {
-            root_here.take_own(&home_lock, own)?;
+            root_here.take_own(&home_lock, own, &crate::names::Suggested::read())?;
             renamed
         }
     };

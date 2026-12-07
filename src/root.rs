@@ -1,7 +1,7 @@
 //! The root: the one thing that signs as your root, presented for one command and dropped.
 //!
 //! A [`Root`] is built only by [`Root::present`] (a root kept on this machine, or a copy given with
-//! `--root <dir>`) and [`Root::mint`] (this machine's first root). Both run every check before they ask for
+//! `--root <dir>`) and [`Root::mint_to`] (this machine's first root). Both run every check before they ask for
 //! the passphrase, so a refusal never costs a prompt.
 //!
 //! A root is its key and the last list of your devices it signed, kept beside it: `<home>/root.key` beside
@@ -37,8 +37,9 @@ use crate::codec::{
 use crate::contacts::DeviceLabel;
 use crate::escape::EscapedPath;
 use crate::home::{Home, HomeWrite, ServeLock};
-use crate::identity::HalfMadeRoot;
+use crate::identity::{HalfMadeRoot, Made};
 use crate::key_file::{KeyFile, Kind, Refused};
+use crate::names::Suggested;
 use crate::passphrase::{Asked, Prompt};
 use crate::reach_report::{Missed, Reach, Why};
 use crate::roster::{
@@ -72,9 +73,6 @@ pub const DEFAULT_DURATION: Duration = Duration::from_secs(90 * DAY);
 const SHORTEST_RENEWING: u64 = 30 * DAY;
 
 const DAY: u64 = 24 * 60 * 60;
-
-/// The number of the list a mint cuts: the root's first, listing only the machine that made it.
-const MINTED: Epoch = Epoch(1);
 
 /// How long an act that cuts spends asking your devices for a newer update before it signs.
 const SYNC_BOUND: Duration = Duration::from_secs(10);
@@ -121,6 +119,25 @@ pub enum RootPlace {
     Home,
     /// A copy, from `--root <dir>`.
     Dir(PathBuf),
+}
+
+/// The device an invite asks to add: one that made its own key, or one whose key the root makes. A refusal
+/// spells it back as the command takes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NewDevice {
+    /// The key the device made, printed whole.
+    Key(VerifyKey),
+    /// A key the root makes, inside the invite.
+    NewKey,
+}
+
+impl fmt::Display for NewDevice {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Key(key) => key.fmt(f),
+            Self::NewKey => f.write_str("--new-key"),
+        }
+    }
 }
 
 /// The command a root is presented to. Each decides whether a machine that is not a device of the root
@@ -177,7 +194,9 @@ pub enum RootError {
     #[error("{}", crate::standing::CHANGED)]
     StandingChanged,
     /// No root is kept here, and this machine is no root's device.
-    #[error("this machine holds no root. Your first `swoosh invite <name> <key>` makes one.")]
+    #[error(
+        "this machine holds no root\n  Your first invite makes one:\n    swoosh invite <name> <key>"
+    )]
     NoRootHere,
     /// No root is kept on this device of one.
     #[error("your root is not on this machine: run this where it is, or add --root <dir>.")]
@@ -334,6 +353,36 @@ pub enum RootError {
     OwnKey {
         /// This machine's name.
         name: DeviceLabel,
+    },
+    /// A new device asked under the name of this machine's own live row. Its own variant, so no fix can ever
+    /// say to revoke this machine: the step is another name.
+    #[error(
+        "{name} is this machine's name\n  Pick another name for the new device:\n    swoosh invite \
+         <other-name> {new}"
+    )]
+    ThisMachinesName {
+        /// The name asked for, which this machine's row has.
+        name: DeviceLabel,
+        /// The device asked for, as the command spells it back.
+        new: NewDevice,
+    },
+    /// The first invite of all, under the name its root would give this machine: no row names this machine
+    /// yet, so the line says where the name comes from.
+    #[error(
+        "{name} is this machine's name\n  {}\n  Pick another name for the new device:\n    swoosh \
+         invite <other-name> {new}",
+        match .named {
+            crate::names::Suggested::Hostname(_) => "Your first invite names this machine from its hostname.",
+            crate::names::Suggested::NoName => "Its hostname leaves no name, so your first invite names this machine \"this\".",
+        }
+    )]
+    FirstName {
+        /// The name asked for, which the first root would give this machine.
+        name: DeviceLabel,
+        /// Where this machine's name comes from.
+        named: crate::names::Suggested,
+        /// The device asked for, as the command spells it back.
+        new: NewDevice,
     },
     /// The key is already a live device.
     #[error(
@@ -544,8 +593,8 @@ struct Act {
     /// The devices this act revoked, by name, each with the keys its name held live when it did. The commit
     /// stops when a name holds another key by then: the revoke would leave the device live under it.
     revoked: Vec<(DeviceLabel, Vec<VerifyKey>)>,
-    /// Whether this act made the root.
-    minted: bool,
+    /// How this act came by the root, when it made it or finished its making by signing.
+    first: Option<Making>,
 }
 
 impl fmt::Debug for Root {
@@ -567,6 +616,10 @@ pub struct Inspected {
     /// from the update held here and any fork of it, with this machine's own revocations, and every row
     /// whose key is revoked marked.
     forward: Book,
+    /// This machine's key, as the records were read for it.
+    own: Option<VerifyKey>,
+    /// When they were read, in unix seconds.
+    now: u64,
 }
 
 impl Inspected {
@@ -600,9 +653,19 @@ impl Inspected {
     pub fn due(&self, now: u64) -> impl Iterator<Item = &Member> {
         self.forward.rows.iter().filter(move |row| due(row, now))
     }
+
+    /// The records brought forward, for a check an act runs before it unlocks the root: what it refuses here
+    /// costs no prompt. The act checks again on the records it signs from, which a sync can move.
+    pub fn records(&self) -> Records<'_> {
+        Records {
+            book: &self.forward,
+            own: self.own,
+            now: self.now,
+        }
+    }
 }
 
-/// The records of a root whose making or restore was interrupted, as [`Root::mint`] finds them before it
+/// The records of a root whose making or restore was interrupted, as [`Root::mint_to`] finds them before it
 /// finishes: read with no lock, no prompt and no write, for a check that must refuse before either.
 #[derive(Debug)]
 pub struct HalfMade {
@@ -620,9 +683,19 @@ impl HalfMade {
             now: self.now,
         }
     }
+
+    /// The name finishing this root gives this machine from `named`, when its records hold no row for this
+    /// machine yet: `named`, or the next free `-2`, `-3` against the rows they hold. `None` where a row is
+    /// there to renew, whose name [`Records::check_own_name`] guards.
+    pub fn names_this(&self, named: &Suggested) -> Option<DeviceLabel> {
+        let listed = self
+            .own
+            .is_some_and(|own| self.book.rows.iter().any(|row| row.node == own));
+        (!listed).then(|| self.book.fresh_name(named))
+    }
 }
 
-/// What [`Root::mint`] did.
+/// What [`Root::mint_to`] did.
 #[derive(Debug)]
 pub enum Minted {
     /// Made a root on this machine, or finished one under the passphrase: unlocked for the rest of the
@@ -630,6 +703,16 @@ pub enum Minted {
     Made(Box<Root>),
     /// Finished a root whose making was interrupted, with no prompt. The command presents it as usual
     /// to go on.
+    Finished,
+}
+
+/// How an act came by the root it signs with, where it did not present one already made: the first invite's
+/// result says which.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Making {
+    /// Made here by this act.
+    Made,
+    /// Made here before and stopped before its pin; this act signed this machine's row and pinned it.
     Finished,
 }
 
@@ -873,15 +956,16 @@ impl Root {
     pub async fn inspect(home: &Home, place: RootPlace) -> Result<Inspected, RootError> {
         let found = find(home, &place, None).await?;
         let pin = found.header.verify_key()?;
-        let list = Book::of(
-            read_list(home, found.copy.as_deref(), pin)?.as_ref(),
-            own_key(home)?,
-        );
-        let (forward, _) = list.read_forward(home, pin, unix_now())?;
+        let own = own_key(home)?;
+        let list = Book::of(read_list(home, found.copy.as_deref(), pin)?.as_ref(), own);
+        let now = unix_now();
+        let (forward, _) = list.read_forward(home, pin, now)?;
         Ok(Inspected {
             root: found.header,
             list,
             forward,
+            own,
+            now,
         })
     }
 
@@ -897,15 +981,15 @@ impl Root {
         })
     }
 
-    /// Make this machine's first root, or finish one whose making was interrupted.
-    pub async fn mint(home: &Home, prompt: &mut impl Prompt) -> Result<Minted, RootError> {
-        Self::mint_to(home, prompt, &mut io::stderr()).await
-    }
-
-    /// [`mint`](Self::mint), printing to `out`.
+    /// Make this machine's first root, or finish one whose making was interrupted, printing to `out`. A row it
+    /// signs for this machine is named from `named`, read once by the caller before its own checks. This
+    /// machine's key, where the act makes it, is handed back in `made` as soon as it is written, so a mint that
+    /// then fails has it to say.
     pub async fn mint_to(
         home: &Home,
         prompt: &mut impl Prompt,
+        named: &Suggested,
+        made: &mut Option<Made>,
         out: &mut impl Write,
     ) -> Result<Minted, RootError> {
         no_core_dumps()?;
@@ -920,15 +1004,15 @@ impl Root {
             not_admitting(&HomeWrite::take(home).await?, home)?;
         }
         match standing {
-            Standing::Unpinned => make(home, prompt, out)
+            Standing::Unpinned => make(home, prompt, named, made, out)
                 .await
                 .map(|root| Minted::Made(Box::new(root))),
-            Standing::InterruptedMint { root_key } => {
-                Ok(match finish(home, root_key, prompt, out).await? {
+            Standing::InterruptedMint { root_key } => Ok(
+                match finish(home, root_key, prompt, named, made, out).await? {
                     Some(root) => Minted::Made(Box::new(root)),
                     None => Minted::Finished,
-                })
-            }
+                },
+            ),
             Standing::Device { .. } | Standing::HoldsRoot { .. } => Err(RootError::NotMintable),
         }
     }
@@ -948,11 +1032,13 @@ impl Root {
         self.act.records()
     }
 
+    /// How this act came by the root, when it made it or finished its making by signing: its result says it.
+    /// `None` for a root presented as made.
+    pub fn first(&self) -> Option<Making> {
+        self.act.first
+    }
+
     /// Sign a standing for a new device `key` named `name`, running `duration` from now, and add its row.
-    ///
-    /// While the root's list holds only the one its mint cut, `name` may be the one the mint gave this
-    /// machine: no other device has seen that name yet, so this machine moves to the next free `-2`, `-3`
-    /// and the new device keeps the name it was asked for.
     pub fn sign_standing(
         &mut self,
         key: VerifyKey,
@@ -960,14 +1046,6 @@ impl Root {
         duration: Duration,
     ) -> Result<Link, RootError> {
         self.act.records().check_add(key, &name)?;
-        let book = &self.act.book;
-        if let Some(index) = book.rows.iter().position(|row| row.label == name) {
-            // `check_add` let the name through only as the one this machine's mint gave it.
-            let moved = fresh_name(name.as_str(), |label| {
-                book.rows.iter().any(|row| &row.label == label)
-            });
-            self.act.book.rows[index].label = moved;
-        }
         let until = self.act.now.saturating_add(duration.as_secs());
         let (standing, id) = self.sign_member(key, until)?;
         self.act.book.rows.push(Member {
@@ -991,6 +1069,10 @@ impl Root {
         name: DeviceLabel,
         duration: Duration,
     ) -> Result<(Link, Zeroizing<[u8; 32]>), RootError> {
+        // Before the key is made, so the refusal names the new key the command asked for.
+        self.act
+            .records()
+            .check_own_name(&name, NewDevice::NewKey)?;
         let (seed, key) = fresh_key()?;
         let standing = self.sign_standing(key, name, duration)?;
         if let Some(row) = self.act.book.rows.iter_mut().find(|row| row.node == key) {
@@ -1003,6 +1085,7 @@ impl Root {
     /// `duration` from now. The old key leaves the row and is not revoked: its ids stay in the row, so its
     /// invite works to its own date and a revoke of the device still ends it.
     pub fn rekey(&mut self, name: &DeviceLabel, duration: Duration) -> Result<Rekeyed, RootError> {
+        self.act.records().check_own_name(name, NewDevice::NewKey)?;
         self.act.records().check_rekey(name)?;
         let Some(index) = self.act.book.rows.iter().position(|row| &row.label == name) else {
             return Err(RootError::NoDeviceToRenew { name: name.clone() });
@@ -1201,9 +1284,6 @@ impl Root {
         {
             return Err(RootError::ListChanged);
         }
-        if self.act.minted {
-            self.act.announce_made(out);
-        }
         let act = &self.act;
         let targets = act
             .book
@@ -1306,7 +1386,7 @@ impl Act {
             renewed: Vec::new(),
             revoked_until: None,
             revoked: Vec::new(),
-            minted: false,
+            first: None,
         }
     }
 
@@ -1468,56 +1548,6 @@ impl Act {
                 }
             );
         }
-    }
-
-    /// How long a standing that ends at `until` lasts, after a verb: `for 2h` within a day of the act, and
-    /// `until <date>` past that.
-    fn lasts(&self, until: u64) -> String {
-        match Date(until).left(self.now) {
-            Some(left) => format!("for {left}"),
-            None => format!("until {}", Date(until)),
-        }
-    }
-
-    /// The lines after the first root is made and its first update cut.
-    fn announce_made(&self, out: &mut impl Write) {
-        let mut dates = Vec::new();
-        let own = self
-            .own
-            .and_then(|own| self.book.rows.iter().find(|row| row.node == own));
-        if let Some(own) = own {
-            dates.push(format!(
-                "This machine is me/{} {}.",
-                own.label,
-                self.lasts(own.until)
-            ));
-        }
-        for row in self
-            .book
-            .rows
-            .iter()
-            .filter(|row| self.added.contains(&row.node))
-        {
-            dates.push(format!(
-                "me/{} can join {}.",
-                row.label,
-                self.lasts(row.until)
-            ));
-        }
-        let _ = writeln!(
-            out,
-            "made your root root:{}, kept on this machine, locked with a passphrase.",
-            crate::credential::short(&self.key)
-        );
-        let _ = writeln!(out, "{}", dates.join(" "));
-        let _ = writeln!(
-            out,
-            "Back up your root now, off this disk: swoosh root backup <dir>"
-        );
-        let _ = writeln!(
-            out,
-            "To keep it off this machine, back it up, then: swoosh root forget <dir>"
-        );
     }
 }
 
@@ -1719,20 +1749,20 @@ fn writable(dir: &Path) -> Result<(), RootError> {
 async fn make(
     home: &Home,
     prompt: &mut impl Prompt,
+    named: &Suggested,
+    made: &mut Option<Made>,
     out: &mut impl Write,
 ) -> Result<Root, RootError> {
     if !prompt.terminal() {
         return Err(RootError::NoTerminal);
     }
     let was = own_key(home)?;
+    // Said before the passphrase is chosen, a blank line from its prompt: what this first invite makes.
     let _ = writeln!(
         out,
-        "This makes your root on this machine: a second key, not a machine, that vouches for all your \
-        devices."
-    );
-    let _ = writeln!(
-        out,
-        "It is locked with a passphrase, which you type whenever you add, renew or revoke a device."
+        "This is your first invite, so it makes your root on this machine.\n\
+         Your root is a key that vouches for each of your devices.\n\
+         Its passphrase is asked whenever you add, renew or revoke a device.\n"
     );
     let key_file = home.root_key();
     let passphrase = crate::passphrase::choose(prompt, Asked::Root).map_err(prompt_error)?;
@@ -1742,7 +1772,7 @@ async fn make(
     let home_lock = HomeWrite::take(home).await?;
     still(&home_lock, home, Standing::Unpinned).await?;
     not_admitting(&home_lock, home)?;
-    let own = own_here(&home_lock, home, was).await?;
+    let own = own_here(&home_lock, home, was, made).await?;
     // An unpinned home keeps no root but a revoked one, which is no root: the new one takes its place.
     remove_file(&key_file)?;
     KeyFile::root(home).write(&secret, Protection::Passphrase(&passphrase))?;
@@ -1757,8 +1787,8 @@ async fn make(
         ),
         secret,
     };
-    root.act.minted = true;
-    root.take_own(&home_lock, own)?;
+    root.act.first = Some(Making::Made);
+    root.take_own(&home_lock, own, named)?;
     // A root made beside a key under `touch-id` alone leaves the one state the two-lock rule refuses
     // elsewhere; read from the header, so nothing is asked.
     if crate::identity::touch_id_alone_beside_root(home) {
@@ -1777,6 +1807,8 @@ async fn finish(
     home: &Home,
     root_key: NodeId,
     prompt: &mut impl Prompt,
+    named: &Suggested,
+    made: &mut Option<Made>,
     out: &mut impl Write,
 ) -> Result<Option<Root>, RootError> {
     let locked = read_header(&KeyFile::root(home))?;
@@ -1823,12 +1855,14 @@ async fn finish(
     let home_lock = HomeWrite::take(home).await?;
     still(&home_lock, home, Standing::InterruptedMint { root_key }).await?;
     not_admitting(&home_lock, home)?;
-    let own = own_here(&home_lock, home, was).await?;
+    let own = own_here(&home_lock, home, was, made).await?;
     // Told here where the key was made here: a key made now is in none of the records, so nothing said or
     // brought forward before this would have read otherwise.
     root.act.own = Some(own);
     root.act.book.own = Some(own);
-    root.take_own(&home_lock, own)?;
+    // It signs this machine's row: the result says the root was finished here, not made.
+    root.act.first = Some(Making::Finished);
+    root.take_own(&home_lock, own, named)?;
     Ok(Some(root))
 }
 
@@ -1837,9 +1871,14 @@ impl Root {
     /// the list as `devices`, then take the standing as this machine's and pin the root, under `home.lock`:
     /// the steps a mint, its finish and a restore that signs this machine's row share, in the order a crash
     /// is finished from. Not a fold: on a machine with no pin yet none can run, and a restore takes it on a
-    /// device too, after folding the copy.
-    fn take_own(&mut self, home_lock: &HomeWrite, own: VerifyKey) -> Result<(), RootError> {
-        let standing = self.sign_own(own)?;
+    /// device too, after folding the copy. A new row for this machine is named from `named`.
+    fn take_own(
+        &mut self,
+        home_lock: &HomeWrite,
+        own: VerifyKey,
+        named: &Suggested,
+    ) -> Result<(), RootError> {
+        let standing = self.sign_own(own, named)?;
         let act = &mut self.act;
         let number = act
             .book
@@ -1881,7 +1920,7 @@ impl Root {
         {
             return Ok(());
         }
-        self.sign_own(own)?;
+        self.sign_own(own, &Suggested::read())?;
         // This machine's row is not a device the act adds or renews: a list folded meanwhile that already
         // carries it is brought forward, never a reason to stop, as `take_own` leaves its row. So a restore's
         // re-cut, which adds, renews and revokes nothing else, always lands.
@@ -1890,9 +1929,9 @@ impl Root {
         Ok(())
     }
 
-    /// Sign this machine's standing: from its live row for its duration, or on a new row under the
-    /// suggested name for 90 days when it has none.
-    fn sign_own(&mut self, own: VerifyKey) -> Result<Link, RootError> {
+    /// Sign this machine's standing: from its live row for its duration, or on a new row named from `named`
+    /// for 90 days when it has none.
+    fn sign_own(&mut self, own: VerifyKey, named: &Suggested) -> Result<Link, RootError> {
         let row = self.act.book.rows.iter().position(|row| row.node == own);
         match row {
             Some(index) => {
@@ -1900,10 +1939,7 @@ impl Root {
                 Ok(self.renew_row(index, duration)?.standing)
             }
             None => {
-                let book = &self.act.book;
-                let name = fresh_name(crate::names::suggest().as_str(), |name| {
-                    book.rows.iter().any(|row| &row.label == name)
-                });
+                let name = self.act.book.fresh_name(named);
                 self.sign_standing(own, name, DEFAULT_DURATION)
             }
         }
@@ -1931,16 +1967,18 @@ fn same_own(_home_lock: &HomeWrite, home: &Home, was: Option<VerifyKey>) -> Resu
 }
 
 /// This machine's key under `home.lock`, for a mint or its finish: still `was`, or made here where it read
-/// none. A key is made only once the person has answered, so an act refused before then leaves none behind.
-/// Any change of key over the prompt stops the act, one that arrived included: the records it checked were read
-/// for the key it found, or for none. Run again, it reads the key that is here.
+/// none, and then handed back in `made`. A key is made only once the person has answered, so an act refused
+/// before then leaves none behind. Any change of key over the prompt stops the act, one that arrived included:
+/// the records it checked were read for the key it found, or for none. Run again, it reads the key that is here.
 async fn own_here(
     home_lock: &HomeWrite,
     home: &Home,
     was: Option<VerifyKey>,
+    made: &mut Option<Made>,
 ) -> Result<VerifyKey, RootError> {
     same_own(home_lock, home, was)?;
     let read = crate::identity::find_or_make_held(home_lock, home, HalfMadeRoot::Allowed).await?;
+    *made = read.made().cloned();
     // Only a writer outside swoosh, which takes no `home.lock`, can land a key after the read above.
     if was.is_none() && read.made().is_none() {
         return Err(RootError::StandingChanged);
@@ -2049,6 +2087,14 @@ impl Book {
                 .map(|device| (*device.node.bytes(), device.clone()))
                 .collect(),
         }
+    }
+
+    /// The name a new row for this machine takes from `named`: `named`, or the next free `-2`, `-3` against
+    /// these rows.
+    fn fresh_name(&self, named: &Suggested) -> DeviceLabel {
+        fresh_name(named.name().as_str(), |name| {
+            self.rows.iter().any(|row| &row.label == name)
+        })
     }
 }
 
@@ -2527,9 +2573,8 @@ impl Records<'_> {
         self.now
     }
 
-    /// Refuse adding the device `key` as `name`: a revoked key, a key that is already a device, a name a
-    /// device already has, or one device more than an update can carry. While the root's list is the one
-    /// its mint cut, the name the mint gave this machine is free: this machine moves off it.
+    /// Refuse adding the device `key` as `name`: a revoked key, a key that is already a device, a name this
+    /// machine or another device already has, or one device more than an update can carry.
     pub fn check_add(&self, key: VerifyKey, name: &DeviceLabel) -> Result<(), RootError> {
         let book = self.book;
         if let Some(revoked) = book.revoked_keys.get(key.bytes()) {
@@ -2550,10 +2595,8 @@ impl Records<'_> {
                 until: Date(row.until),
             });
         }
-        // The mint's list is the root's first, and lists only this machine: no other device has seen it.
-        if let Some(row) = self.device(name)
-            && (Some(row.node) != self.own || book.last_update > MINTED)
-        {
+        self.check_own_name(name, NewDevice::Key(key))?;
+        if let Some(row) = self.device(name) {
             return Err(RootError::NameTaken {
                 name: name.clone(),
                 key: row.node,
@@ -2564,6 +2607,22 @@ impl Records<'_> {
             return Err(RootError::TooManyDevices { count });
         }
         Ok(())
+    }
+
+    /// Refuse `new` under `name` where `name` is this machine's own live row, whatever the list's number: the
+    /// act would take this machine's row from it. Asking for this machine's own key under its own name is a
+    /// renewal, and passes.
+    pub fn check_own_name(&self, name: &DeviceLabel, new: NewDevice) -> Result<(), RootError> {
+        let Some(row) = self.device(name) else {
+            return Ok(());
+        };
+        if Some(row.node) != self.own || new == NewDevice::Key(row.node) {
+            return Ok(());
+        }
+        Err(RootError::ThisMachinesName {
+            name: name.clone(),
+            new,
+        })
     }
 
     /// Refuse handing the device named `name` a new key: it has none, it made its own key, or it holds the

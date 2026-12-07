@@ -33,6 +33,10 @@ All notable changes to swoosh, newest first.
   15 minutes at most, and cannot be copied.
 
 ### Changed
+- **When `swoosh invite` makes your root, it says so before it asks for the passphrase,** then shows the root's
+  key, your devices and the one step to back it up.
+- **`swoosh invite <name> <key>` refuses this machine's own name.** `--new-key` takes the same check, and so
+  does the first invite, which stops before it asks for a passphrase.
 - **`swoosh status --key` is gone: `swoosh key` prints the key.** `invite`'s refusal of a root key points to
   `swoosh key`.
 - **A home restored from a backup without its key refuses a new key.** `swoosh key` and `swoosh lock` write
