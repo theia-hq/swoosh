@@ -191,7 +191,7 @@ fn an_unreadable_peer_path_says_why() {
             .parse::<Peer>()
             .expect_err("a missing file refuses")
             .to_string(),
-        format!("could not read {missing}: no such file or directory"),
+        format!("could not read {missing}: not found"),
     );
     let folder = dir.to_str().expect("a UTF-8 path");
     assert_eq!(

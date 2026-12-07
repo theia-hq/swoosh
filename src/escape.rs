@@ -5,9 +5,15 @@
 //! bound its input independently. Both forms escape controls and characters that
 //! hide or reorder text. [`peer_cell`] escapes the same way and cuts to the room a
 //! line has left, so peer text beside swoosh's words never wraps onto a line of its own.
+//!
+//! [`error_head`] is the one line a report shows by default: its outermost message, with a system error's
+//! kind in swoosh's words ([`kind_words`]) after it. The causes under it are for the log.
 
 use core::fmt;
+use std::io;
 use std::path::Path;
+
+use crate::home::{LooseFile, NotAFile, Unlockable};
 
 /// The longest an escaped text renders, in characters of output. Text from another machine is bounded
 /// only by its frame, so the cap bounds what reaches a line.
@@ -331,6 +337,108 @@ pub fn causes(error: &dyn core::error::Error) -> String {
 /// The chain runs swoosh's words first and the peer's deepest, so a cut takes the peer's text first.
 pub fn escaped_report(error: eyre::Report) -> eyre::Report {
     eyre::eyre!("{}", peer_cell(&format!("{error:#}"), head_room("")))
+}
+
+/// Log `report`'s whole cause chain, the part [`error_head`] leaves off the line: at `debug` under the
+/// `swoosh::cause` target, so `RUST_LOG=swoosh::cause=debug` shows only the chains and the default log
+/// none. Every message outermost first, joined by `: `, each through [`Escaped`] rather than the
+/// subscriber's escaping, which passes CR and LF: a cause can hold another machine's text, and it must not
+/// forge a log line. The chain is rendered only when the event is on.
+pub fn log_causes(report: &eyre::Report) {
+    tracing::debug!(target: "swoosh::cause", chain = %EscapedChain(report), "error");
+}
+
+/// A report's chain as [`log_causes`] logs it: every message, outermost first, each through [`Escaped`],
+/// joined by `: `.
+struct EscapedChain<'a>(&'a eyre::Report);
+
+impl fmt::Display for EscapedChain<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (at, cause) in self.0.chain().enumerate() {
+            if at > 0 {
+                f.write_str(": ")?;
+            }
+            Escaped(&cause.to_string()).fmt(f)?;
+        }
+        Ok(())
+    }
+}
+
+/// swoosh's words for a system error's kind, read after a head as the state of the thing it names
+/// (`could not read <path>: permission denied`), or `None` for a kind it has none for, where the head
+/// stands alone. One wording per kind, for any head. The words are picked by a kind computed on this
+/// machine, so neither the system's text nor a peer's reaches a line through them.
+pub fn kind_words(kind: io::ErrorKind) -> Option<&'static str> {
+    Some(match kind {
+        io::ErrorKind::NotFound => "not found",
+        io::ErrorKind::PermissionDenied => "permission denied",
+        io::ErrorKind::NotADirectory => "not a directory",
+        io::ErrorKind::IsADirectory => "is a directory",
+        io::ErrorKind::AlreadyExists => "already exists",
+        io::ErrorKind::StorageFull => "the disk is full",
+        io::ErrorKind::ReadOnlyFilesystem => "the disk is read-only",
+        io::ErrorKind::AddrInUse => "already in use",
+        io::ErrorKind::TimedOut => "timed out",
+        _ => return None,
+    })
+}
+
+/// [`kind_words`] as the end of a head: `: <words>`, or nothing for a kind with none.
+#[derive(Debug, Clone, Copy)]
+pub struct KindTail(pub io::ErrorKind);
+
+impl fmt::Display for KindTail {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match kind_words(self.0) {
+            Some(words) => write!(f, ": {words}"),
+            None => Ok(()),
+        }
+    }
+}
+
+/// `report` as a refusal's line shows it by default: its outermost message, with the innermost
+/// `io::Error`'s kind in [`kind_words`]'s words joined to the head's first line. An `io::Error` carrying
+/// a [`LooseFile`] or a [`NotAFile`] is the line whole: it names the file, the fault and any fix, and a
+/// kind after it would repeat it. One carrying an [`Unlockable`] puts that reason after the head in place
+/// of the kind: it tells a planted lock file from a fault, which a kind cannot. Every other cause stays off
+/// the line; the caller logs the chain.
+///
+/// The innermost `io::Error` is the one that names what the system refused; any above it wrap it. One
+/// that is the outermost message itself has no head of swoosh's to follow, so the line is that message.
+pub fn error_head(report: &eyre::Report) -> String {
+    let head = report.to_string();
+    let Some((at, innermost)) = report
+        .chain()
+        .enumerate()
+        .filter_map(|(at, cause)| cause.downcast_ref::<io::Error>().map(|found| (at, found)))
+        .next_back()
+    else {
+        return head;
+    };
+    if let Some(inner) = innermost.get_ref()
+        && let Some(whole) = inner
+            .downcast_ref::<LooseFile>()
+            .map(ToString::to_string)
+            .or_else(|| inner.downcast_ref::<NotAFile>().map(ToString::to_string))
+    {
+        return whole;
+    }
+    if at == 0 {
+        return head;
+    }
+    // The reason is a clause of the head's sentence, so it joins the first line; a head's detail lines
+    // keep their place under it.
+    let tail = match innermost
+        .get_ref()
+        .and_then(|inner| inner.downcast_ref::<Unlockable>())
+    {
+        Some(why) => format!(": {why}"),
+        None => KindTail(innermost.kind()).to_string(),
+    };
+    match head.split_once('\n') {
+        Some((first, rest)) => format!("{first}{tail}\n{rest}"),
+        None => format!("{head}{tail}"),
+    }
 }
 
 #[cfg(test)]

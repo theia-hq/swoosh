@@ -21,7 +21,7 @@ mod lock;
 
 pub use lock::{
     HomeWrite, LockError, ProcessId, Recorded, ResidentPresence, ServeLock, ServeLockError,
-    serve_running,
+    Unlockable, serve_running,
 };
 
 /// The name of a root's key file, kept in a home or in a copy's directory: always sealed, and of the root
@@ -768,13 +768,23 @@ fn loose_by(owner: u32, mode: u32, euid: u32) -> Option<Loose> {
     (mode & 0o022 != 0).then_some(Loose::Writable)
 }
 
+/// A trust file that is not a regular file (a directory, a FIFO, a device). It rides inside the
+/// `InvalidInput` error [`open_trust_file`] returns, as [`LooseFile`] rides inside its `PermissionDenied`:
+/// `InvalidInput` means other things elsewhere, so this case is told by its type, never by its kind.
+#[derive(Debug, thiserror::Error)]
+#[error("{} is not a regular file", EscapedPath(.path))]
+pub struct NotAFile {
+    /// The file.
+    pub path: PathBuf,
+}
+
 /// Open the trust file at `path` for reading, and check the open handle as [`loose`] does, so the bytes
 /// read are the bytes checked. A loose file is a `PermissionDenied` error carrying the [`LooseFile`].
 ///
 /// # Errors
 ///
-/// Whatever the open or its `fstat` returns (`NotFound` for a missing file), `InvalidInput` if the opened
-/// file is not a regular file, or the loose file.
+/// Whatever the open or its `fstat` returns (`NotFound` for a missing file), an `InvalidInput` error
+/// carrying [`NotAFile`] if the opened file is not a regular file, or the loose file.
 // `core::io::ErrorKind` is still unstable, so the error kind reads from `std`.
 #[allow(clippy::std_instead_of_core)]
 pub fn open_trust_file(path: &Path) -> std::io::Result<std::fs::File> {
@@ -791,7 +801,12 @@ pub fn open_trust_file(path: &Path) -> std::io::Result<std::fs::File> {
     let metadata = file.metadata()?;
     // Check the opened inode, preserving symlink following without a stat/open race.
     if !metadata.is_file() {
-        return Err(std::io::ErrorKind::InvalidInput.into());
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            NotAFile {
+                path: path.to_owned(),
+            },
+        ));
     }
     if let Some(why) = loose(&metadata) {
         return Err(std::io::Error::new(

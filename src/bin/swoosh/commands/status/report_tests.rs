@@ -2178,10 +2178,10 @@ async fn status_keeps_the_marks_when_admitting() {
     );
 }
 
-/// Existing typed file/list errors keep one filename and the useful I/O source, while a command-line
-/// error that has no file gets only that missing context.
+/// Existing typed file/list errors keep one filename and an I/O refusal's kind in swoosh's words, never the
+/// system's text, while a command-line error that has no file gets only that missing context.
 #[test]
-fn serving_file_notices_preserve_sources_without_repeating_the_file() {
+fn serving_file_notices_keep_the_io_kind_without_repeating_the_file() {
     use std::io;
 
     use swoosh::escape::EscapedPath;
@@ -2199,10 +2199,7 @@ fn serving_file_notices_preserve_sources_without_repeating_the_file() {
     let notice = super::serving_file_notice(&home, error);
     assert_eq!(
         notice,
-        format!(
-            "could not use {}: fixture permission denied",
-            EscapedPath(&path)
-        )
+        format!("could not use {}: permission denied", EscapedPath(&path))
     );
     let error = ServingError::Mistyped(Mistyped(swoosh::serve::DefinitionError {
         operand: swoosh::serve::Operand::Saved,

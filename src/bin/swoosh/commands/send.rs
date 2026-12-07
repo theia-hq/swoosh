@@ -26,7 +26,8 @@ use futures::StreamExt as _;
 use futures::stream::FuturesUnordered;
 use nauthy::Service;
 use swoosh::escape::{
-    DETAIL_ROOM, EscapedPath, LINE_WIDTH, PEER_FLOOR, columns, escaped_reason_row, peer_cell, room,
+    DETAIL_ROOM, EscapedPath, LINE_WIDTH, PEER_FLOOR, columns, error_head, escaped_reason_row,
+    log_causes, peer_cell, room,
 };
 use swoosh::learn::Admitted;
 use swoosh::peer::{Machine, Peer};
@@ -207,7 +208,8 @@ impl SendCmd {
             match collect_files(path).await {
                 Ok(collected) => files.extend(collected),
                 Err(error) => {
-                    writeln!(err, "skip {}: {error:#}", render_path(path))?;
+                    log_causes(&error);
+                    writeln!(err, "skip {}: {}", render_path(path), error_head(&error))?;
                     failures += 1;
                 }
             }
@@ -283,8 +285,10 @@ impl SendCmd {
                     writeln!(err, "{}", skip_line(&name, &format!("{error:#}")))?;
                     failures += 1;
                 }
+                // This machine's own failure: its head and kind on the line, its causes to the log.
                 Err((name, Unsent::Failed(error))) => {
-                    writeln!(err, "{}", skip_line(&name, &format!("{error:#}")))?;
+                    log_causes(&error);
+                    writeln!(err, "{}", skip_line(&name, &error_head(&error)))?;
                     failures += 1;
                 }
             }
@@ -436,11 +440,12 @@ async fn send_named<'s, S: StreamSource + Copy + 's>(
     let blob = {
         let mut file = tokio::fs::File::open(path)
             .await
-            .wrap_err("open")
+            .wrap_err("could not open it")
             .map_err(Unsent::Failed)?;
         Blob::hash(&mut file)
             .await
-            .map_err(|error| Unsent::Failed(error.into()))?
+            .wrap_err("could not read it")
+            .map_err(Unsent::Failed)?
     };
 
     first.opening.set(true);
@@ -448,7 +453,7 @@ async fn send_named<'s, S: StreamSource + Copy + 's>(
     first.admitted();
     let mut source = tokio::fs::File::open(path)
         .await
-        .wrap_err("open")
+        .wrap_err("could not open it")
         .map_err(Unsent::Failed)?;
     Transfer::new(opened.write, opened.read)
         .send(name.as_bytes(), &blob, &mut source)
@@ -459,7 +464,7 @@ async fn send_named<'s, S: StreamSource + Copy + 's>(
 
 /// Render a path for a line or an error context through the shared escaper, as the `sent` line renders
 /// a file's name. Every path this verb prints or wraps comes through here, including the paths inside an
-/// error context: the skip line renders its own prefix escaped and then prints the whole error chain, so a
+/// error context: the skip line renders its own prefix escaped and then prints the error's head, so a
 /// context built with a raw `Path::display` would leak the newline or ESC the prefix just escaped.
 fn render_path(path: &Path) -> String {
     EscapedPath(path).to_string()
@@ -469,7 +474,9 @@ fn render_path(path: &Path) -> String {
 /// under it, named by its path relative to the directory's parent (so the directory name is kept). Ported
 /// from iris.
 async fn collect_files(root: &Path) -> eyre::Result<Vec<(String, PathBuf)>> {
-    let meta = tokio::fs::metadata(root).await.wrap_err("stat")?;
+    let meta = tokio::fs::metadata(root)
+        .await
+        .wrap_err("could not check it")?;
 
     if meta.is_file() {
         let name = file_name(root)?;
@@ -480,12 +487,12 @@ async fn collect_files(root: &Path) -> eyre::Result<Vec<(String, PathBuf)>> {
     let mut files = Vec::new();
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
-        let mut entries = tokio::fs::read_dir(&dir)
-            .await
-            .wrap_err_with(|| format!("read {}", render_path(&dir)))?;
-        while let Some(entry) = entries.next_entry().await? {
+        // One line for every step of reading a directory: the person's act is the same whichever failed.
+        let unreadable = || format!("could not read directory {}", render_path(&dir));
+        let mut entries = tokio::fs::read_dir(&dir).await.wrap_err_with(unreadable)?;
+        while let Some(entry) = entries.next_entry().await.wrap_err_with(unreadable)? {
             let path = entry.path();
-            let file_type = entry.file_type().await?;
+            let file_type = entry.file_type().await.wrap_err_with(unreadable)?;
             if file_type.is_dir() {
                 stack.push(path);
             } else if file_type.is_file() {

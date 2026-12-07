@@ -19,7 +19,7 @@ use std::path::PathBuf;
 use bifrost::{ConnInfo, NodeId, Refusal};
 use nauthy::Service;
 use swoosh::contacts::Contacts;
-use swoosh::escape::{EscapedPath, escaped_report};
+use swoosh::escape::{EscapedPath, error_head, escaped_report, log_causes};
 use swoosh::home::{Home, LockError, ResidentPresence, RuntimeRoot};
 use swoosh::node_client::{NodeClient, STOPPED_ASK, UidSocket};
 use swoosh::observation::{Follow, Observed};
@@ -204,7 +204,11 @@ pub async fn refuse_moot(home: &Home, reach: &ReachArgs) -> eyre::Result<()> {
         }
         // Whatever else stopped the probe, out of reach, stalled, another version or a lock that could
         // not be read, stopped the act before it ran.
-        Err(report) => Err(Unchanged(report).into()),
+        // `Unchanged` keeps only the head, so the causes are logged here, while they are still reachable.
+        Err(report) => {
+            log_causes(&report);
+            Err(Unchanged(report).into())
+        }
     }
 }
 
@@ -544,16 +548,18 @@ impl core::fmt::Display for Unreached {
 impl core::error::Error for Unreached {}
 
 /// Any error finding `serve` but a socket that cannot be trusted, met before a root act, which then never ran: the
-/// line says so after its own. The whole chain renders inside this message, so the line ends it.
+/// line says so after its own. The error's head, with an I/O refusal's kind ([`error_head`]), renders inside
+/// this message, so the line ends it.
 #[derive(Debug, thiserror::Error)]
-#[error("{0:#}\n  Nothing was changed.")]
+#[error("{}\n  Nothing was changed.", error_head(.0))]
 pub(crate) struct Unchanged(eyre::Report);
 
 /// A root act (`root restore`, `join`) that landed here, then met a `serve` it could not trust
 /// or reach before sending it anything: the composition root prints what [`Landed`] on its own lines, then
-/// the error, so the exit 1 is not read as the act failing.
+/// the error, so the exit 1 is not read as the act failing. Its own line is the error's head ([`error_head`]),
+/// as `Unchanged`'s is; the composition root unwraps it and logs the error's causes as it prints them.
 #[derive(Debug, thiserror::Error)]
-#[error("{report:#}")]
+#[error("{}", error_head(.report))]
 pub(crate) struct ActLanded {
     /// What of the act landed.
     pub(crate) landed: Landed,

@@ -4,8 +4,8 @@
 //!
 //! The sender's own lines also render a hostile file name through the shared escaper, so a newline in a
 //! name cannot forge a second line on this terminal and an ESC cannot drive it. The name is not the only
-//! surface: the skip line prints the whole error chain beside the escaped prefix, so a path-bearing
-//! context built with a raw `Path::display` (the `stat`/`read` walk and the no-file-name error) would
+//! surface: the skip line prints the error's head beside the escaped prefix, so a path-bearing context
+//! built with a raw `Path::display` (the `could not read directory` walk and the no-file-name error) would
 //! leak the bytes the prefix escaped.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -1308,8 +1308,9 @@ async fn send_follow_up_rides_the_source_on_main() {
 }
 
 /// The operator's exact hostile name for the skip shape (`missing\nname\u{1b}[31m.txt`): a path that
-/// cannot be stat'ed is skipped, and the WHOLE line, error chain included, must render escaped. The
-/// skip line names the path, escaped, so the `stat` context names none and carries none of its bytes.
+/// cannot be checked is skipped with swoosh's own reason and its kind, never a bare `stat:` context or the
+/// system's text. The skip line names the path, escaped, so the reason names none and carries none of its
+/// bytes. Red when the context's own word or OS text reaches the line.
 #[tokio::test]
 async fn a_hostile_missing_path_renders_escaped_in_the_skip_error() {
     let path = std::env::temp_dir().join("missing\nname\u{1b}[31m.txt");
@@ -1317,19 +1318,16 @@ async fn a_hostile_missing_path_renders_escaped_in_the_skip_error() {
         .await
         .expect_err("a path that does not exist is a skip");
 
-    let message = format!("{error:#}");
+    let reason = swoosh::escape::error_head(&error);
+    assert_eq!(reason, "could not check it: not found");
     assert!(
-        message.starts_with("stat: ") && !message.contains("missing"),
-        "the stat context names no path: {message:?}"
-    );
-    assert!(
-        !message.contains('\n') && !message.contains('\u{1b}'),
-        "no raw newline or ESC rides the error chain onto the skip line: {message:?}"
+        !reason.contains("stat:") && !reason.contains("os error"),
+        "no bare context and no OS text on the skip line: {reason:?}"
     );
 }
 
 /// The other skip shape the directory walk builds: an unreadable directory is wrapped as
-/// `read <path>`, and that context renders escaped too.
+/// `could not read directory <path>`, and that context renders escaped too.
 #[cfg(unix)]
 #[tokio::test]
 async fn a_hostile_unreadable_directory_renders_escaped_in_the_read_error() {
@@ -1352,9 +1350,16 @@ async fn a_hostile_unreadable_directory_renders_escaped_in_the_read_error() {
     let Err(error) = result else {
         return;
     };
-    let message = format!("{error:#}");
+    let message = swoosh::escape::error_head(&error);
+    assert_eq!(
+        message,
+        format!(
+            "could not read directory {}: permission denied",
+            swoosh::escape::EscapedPath(&dir)
+        ),
+    );
     assert!(
-        message.contains("read ") && message.contains(r"no-read\nname\u{1b}[31m.txt"),
+        message.contains(r"no-read\nname\u{1b}[31m.txt"),
         "the read context renders the path escaped: {message:?}"
     );
     assert!(
