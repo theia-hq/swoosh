@@ -808,7 +808,7 @@ mod tests {
             let Err(error) = result else {
                 panic!("an expired badge must refuse locally");
             };
-            assert!(format!("{error:#}").contains("expired"));
+            assert!(format!("{error:#}").contains("stopped being one of your devices"));
         }
         assert!(warned.is_empty());
 
@@ -1041,7 +1041,8 @@ mod tests {
         };
         let report = format!("{error:#}");
         assert!(
-            report.contains("expired") && report.contains("swoosh invite <name>"),
+            report.contains("stopped being one of your devices")
+                && report.contains("swoosh invite <name>"),
             "the refusal names the cause and the remedy, got: {report}"
         );
         assert!(
