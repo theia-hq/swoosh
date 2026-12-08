@@ -803,6 +803,17 @@ async fn revoke_a_bare_key_that_is_a_root_takes_back_only_links() {
     for line in err.lines().chain(mine.lines()) {
         assert!(!line.contains("swoosh revoke root:"), "{line}");
     }
+    // No `swoosh serve` answers here, so the revoke says nothing of a service open to anyone: the stopped
+    // case prints no line, never one claiming an absence. The open case, which a live `serve` alone can
+    // show, is `serve_tests`' `bare_serve_never_resumes_public`.
+    assert!(
+        !swoosh::home::serve_running(&home).await,
+        "no serve runs in this home"
+    );
+    for printed in [&err, &mine] {
+        assert!(!printed.contains("Whoever you revoked"), "{printed}");
+        assert!(!printed.contains("admits anyone"), "{printed}");
+    }
     let revoked = swoosh::revoked::open(&home).unwrap();
     assert!(
         !revoked.is_revoked_key(&key(ALICE_ROOT)),

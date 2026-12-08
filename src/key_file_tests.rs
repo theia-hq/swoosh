@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use keystore::{Error, Method, NewLock, Protection, Secret, Stored, Unlock};
 use zeroize::Zeroizing;
 
-use super::{KeyFile, Kind, Refused, Whose, key_store_errors, path_cell};
+use super::{KeyFile, Kind, Refused, Whose, key_store_errors, path_cell, typed_path_row};
 use crate::escape::{command_file, command_path, shell_operand};
 use crate::home::Home;
 
@@ -96,7 +96,10 @@ fn keystore_text_never_reaches_stderr() {
     for file in &files {
         // The key store's templates name the path they acted on; a refusal that printed one with swoosh's
         // own path in it, raw or as a row prints it, is the same leak.
-        let own_forms = [file.path().display().to_string(), path_cell(file.path())];
+        let own_forms = [
+            file.path().display().to_string(),
+            typed_path_row("file", file.path()),
+        ];
         for error in key_store_errors() {
             let row = row(&error, file);
             let said = key_store_sentences(&error);
@@ -125,15 +128,15 @@ fn keystore_text_never_reaches_stderr() {
             ] {
                 assert!(!line.contains(word), "{word:?} in {line:?}");
             }
-            let own = path_cell(file.path());
+            let own = typed_path_row("file", file.path());
             let home = path_cell(home_of(file));
             match row {
-                Some(Row::File) => assert!(line.contains(&format!("\n  file   {own}")), "{line}"),
+                Some(Row::File) => assert!(line.contains(&format!("\n{own}")), "{line}"),
                 Some(Row::Home) => assert!(line.contains(&format!("\n  home   {home}")), "{line}"),
                 None => {
                     // The whole path: a cut cell of it can equal the cut `copy` row above it.
                     assert!(!line.contains(&file.path().display().to_string()), "{line}");
-                    assert!(!line.contains("\n  file   "), "{line}");
+                    assert!(!line.contains("\n  file"), "{line}");
                     assert!(!line.contains("\n  home   "), "{line}");
                 }
             }
@@ -195,8 +198,8 @@ fn a_link_to_an_escape_named_target_prints_only_the_named_file() {
     assert!(!line.contains('\u{1b}'), "{line:?}");
     assert!(
         line.starts_with(&format!(
-            "your root's key file gives other users access\n  file   {}",
-            path_cell(file.path())
+            "your root's key file gives other users access\n{}",
+            typed_path_row("file", file.path())
         )),
         "{line:?}"
     );
@@ -240,10 +243,10 @@ fn a_copy_whose_key_file_is_a_link_is_refused() {
         assert_eq!(
             refused.to_string(),
             format!(
-                "the copy's key file is a link\n  copy   {}\n  file   {}\n  \
+                "the copy's key file is a link\n{}\n{}\n  \
                  The key file must be the file itself, not a link to it.",
-                path_cell(&stick),
-                path_cell(file.path())
+                typed_path_row("copy", &stick),
+                typed_path_row("file", file.path())
             )
         );
     }
@@ -263,7 +266,7 @@ fn each_refusal_prints_its_ruled_lines() {
         (
             &machine,
             Error::NotAFile { path: path() },
-            "this machine's key file is not a regular file\n  file   /h/machine/key",
+            "this machine's key file is not a regular file\n  file  /h/machine/key",
         ),
         (
             &machine,
@@ -271,7 +274,7 @@ fn each_refusal_prints_its_ruled_lines() {
                 path: path(),
                 owner: 501,
             },
-            "this machine's key file belongs to another user\n  file   /h/machine/key",
+            "this machine's key file belongs to another user\n  file  /h/machine/key",
         ),
         (
             &copy,
@@ -279,7 +282,7 @@ fn each_refusal_prints_its_ruled_lines() {
                 path: path(),
                 owner: 501,
             },
-            "the copy's key file belongs to another user\n  copy   /stick\n  file   /stick/root.key",
+            "the copy's key file belongs to another user\n  copy  /stick\n  file  /stick/root.key",
         ),
         (
             &machine,
@@ -300,7 +303,7 @@ fn each_refusal_prints_its_ruled_lines() {
                 path: path(),
                 method: Method::TouchId,
             },
-            "Touch ID did not open the copy\n  copy   /stick",
+            "Touch ID did not open the copy\n  copy  /stick",
         ),
         (
             &machine,
@@ -310,7 +313,7 @@ fn each_refusal_prints_its_ruled_lines() {
         (
             &copy,
             Error::Occupied { path: path() },
-            "could not use the copy's key file\n  copy   /stick",
+            "could not use the copy's key file\n  copy  /stick",
         ),
         (
             &machine,
@@ -339,7 +342,7 @@ fn each_refusal_prints_its_ruled_lines() {
                 source: io::Error::other("the disk went away"),
             },
             "the copy's key file was written but not synced to disk\n  \
-             copy   /stick\n  \
+             copy  /stick\n  \
              A power loss could undo the change.",
         ),
         (
@@ -357,7 +360,7 @@ fn each_refusal_prints_its_ruled_lines() {
                 path: path(),
                 source: io::Error::other("operation not supported"),
             },
-            "the copy's disk cannot store a key file safely\n  copy   /stick\n  \
+            "the copy's disk cannot store a key file safely\n  copy  /stick\n  \
              The disk may not support hard links, which a key file needs.",
         ),
     ];
@@ -366,12 +369,11 @@ fn each_refusal_prints_its_ruled_lines() {
     }
 }
 
-/// A path wider than its row is cut to the row's room by the most columns its glyphs can fill, so a row of
-/// wide glyphs never wraps onto a line of its own, and a loose file at such a path names no command, since a
-/// command cut to fit would not run as printed. A path that fits prints whole, with its command. Red when a
-/// row passes its room or a cut command prints.
+/// A path the person must use prints whole, never cut or capped: beside its label where the row fits 80
+/// and the path is ASCII, else alone on the next line, four in. A loose file at a path of wide glyphs names no
+/// command, since its operand would not fit the line. Red when a path is cut, capped, or stacks where it fits.
 #[test]
-fn a_wide_path_is_cut_to_its_row_and_names_no_command() {
+fn a_wide_path_prints_whole_and_names_no_command() {
     let loose = || Error::Permissive {
         path: elsewhere(),
         mode: 0o644,
@@ -379,8 +381,8 @@ fn a_wide_path_is_cut_to_its_row_and_names_no_command() {
     let fits = KeyFile::copy(Path::new("/Volumes/STICK"));
     assert_eq!(
         fits.refuse(loose()).to_string(),
-        "the copy's key file gives other users access\n  copy   /Volumes/STICK\n  \
-         file   /Volumes/STICK/root.key\n\nTo fix it:\n  chmod 600 -- /Volumes/STICK/root.key"
+        "the copy's key file gives other users access\n  copy  /Volumes/STICK\n  \
+         file  /Volumes/STICK/root.key\n\nTo fix it:\n  chmod 600 -- /Volumes/STICK/root.key"
     );
     let dir = Path::new("/").join("鍵".repeat(40));
     let wide = KeyFile::copy(&dir);
@@ -388,19 +390,28 @@ fn a_wide_path_is_cut_to_its_row_and_names_no_command() {
     assert_eq!(
         line,
         format!(
-            "the copy's key file gives other users access\n  copy   {}\n  file   {}\n  \
+            "the copy's key file gives other users access\n  copy\n    {}\n  file\n    {}\n  \
              Take that access off the file.",
-            path_cell(&dir),
-            path_cell(wide.path())
+            dir.display(),
+            wide.path().display()
         )
     );
-    for row in line.lines() {
-        assert!(
-            crate::escape::columns(row) < crate::escape::LINE_WIDTH,
-            "{row}"
-        );
-    }
-    assert!(line.contains(crate::escape::CELL_CUT), "{line}");
+    assert!(!line.contains(crate::escape::CELL_CUT), "{line}");
+    // `  copy  ` takes 8 columns, so a 72-character path is the longest that fits beside it.
+    let at = |len: usize| Path::new("/").join("d".repeat(len - 1));
+    assert_eq!(
+        typed_path_row("copy", &at(72)),
+        format!("  copy  {}", at(72).display())
+    );
+    assert_eq!(
+        typed_path_row("copy", &at(73)),
+        format!("  copy\n    {}", at(73).display())
+    );
+    // Past the escaper's cap, still whole.
+    assert_eq!(
+        typed_path_row("copy", &at(300)),
+        format!("  copy\n    {}", at(300).display())
+    );
 }
 
 /// A refusal has no source, so `{report:#}` prints its words alone, and its `Debug` names whose file and the
@@ -537,7 +548,7 @@ fn a_loose_file_with_a_control_in_its_path_names_no_command() {
     });
     assert_eq!(
         refused.to_string(),
-        "the copy's key file gives other users access\n  copy   /st\\u{7}ick\n  file   /st\\u{7}ick/root.key\n  \
+        "the copy's key file gives other users access\n  copy  /st\\u{7}ick\n  file  /st\\u{7}ick/root.key\n  \
          Take that access off the file."
     );
 }

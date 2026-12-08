@@ -156,8 +156,8 @@ pub enum ForgetError {
     NotHere,
     /// Check 3: no copy in `<dir>`.
     #[error(
-        "no copy of your root\n  copy   {}\n  Make one first:\n    swoosh root backup {}",
-        crate::escape::path_cell(.dir),
+        "no copy of your root\n{}\n  Make one first:\n    swoosh root backup {}",
+        crate::escape::typed_path_row("copy", .dir),
         crate::escape::command_path(.dir)
     )]
     NoCopy {
@@ -215,9 +215,9 @@ pub enum ForgetError {
     },
     /// Under the lock: a file of the copy is not the one check 4 read.
     #[error(
-        "the copy changed during the checks\n  copy   {}\n  Your root is still on this machine.\n  Run it \
+        "the copy changed during the checks\n{}\n  Your root is still on this machine.\n  Run it \
          again:\n    swoosh root forget {}",
-        crate::escape::path_cell(.dir),
+        crate::escape::typed_path_row("copy", .dir),
         crate::escape::command_path(.dir)
     )]
     Changed {
@@ -227,10 +227,10 @@ pub enum ForgetError {
     /// Check 6 wrote this machine's list into a synced copy, and the run stops until it is evicted again:
     /// one refusal, saying what landed and what did not.
     #[error(
-        "brought the copy up to date\n  copy   {}\n  Your root is still on this machine.\n  The copy is in a \
+        "brought the copy up to date\n{}\n  Your root is still on this machine.\n  The copy is in a \
          synced folder.\n  Once the update reaches the cloud, choose Remove Download on it.\n  Then run it \
          again:\n    swoosh root forget {}",
-        crate::escape::path_cell(.dir),
+        crate::escape::typed_path_row("copy", .dir),
         crate::escape::command_path(.dir)
     )]
     Synced {
@@ -245,9 +245,9 @@ pub enum ForgetError {
 /// Check 4's same-disk refusal, with the lines macOS adds for a synced folder.
 fn same_disk(dir: &Path) -> String {
     let lines = format!(
-        "the copy is on the same disk as this machine's home\n  copy   {}\n  If this disk is lost, your root is \
+        "the copy is on the same disk as this machine's home\n{}\n  If this disk is lost, your root is \
          lost with it.\n  Copy your root to another disk first.",
-        crate::escape::path_cell(dir)
+        crate::escape::typed_path_row("copy", dir)
     );
     if cfg!(target_os = "macos") {
         format!(
