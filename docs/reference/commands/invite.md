@@ -33,20 +33,25 @@ Usage: swoosh invite [OPTIONS] [name] [key]
 
 **Example.** A device that has no console, such as a CI runner, with a short life:
 
-<!-- pending live-run: R4 -->
+<!-- live-run: sample output; the passphrase is typed hidden, the invite, one long line, is cut, and dates differ on every run -->
 ```console
 $ swoosh invite runner --new-key --expires 30d
 Root passphrase:
+
+warning: could not check this root against your devices
+  last sync   never
+  If another copy of it has been used since, a device will report two copies.
 me/runner will be one of your own devices.
 It reaches everything your devices serve.
-invite:…
-me/runner runs 30d from now, until 2 Feb 2027.
-anyone holding this invite becomes me/runner until 2 Feb 2027: send it privately.
-it ends on 2 Feb 2027 and is not renewed on its own
+invite:poazuapas4r2…
+me/runner runs 30d from now, until 7 Jan 2027.
+anyone holding this invite becomes me/runner until 7 Jan 2027: send it privately.
+it ends on 7 Jan 2027 and is not renewed on its own
 ```
 
 The invite is the one line on stdout. Everything else goes to stderr, so piping the command to
-`gh secret set SWOOSH_INVITE` stores only the invite.
+`gh secret set SWOOSH_INVITE` stores only the invite. The `warning:` block prints until one of your devices
+has synced with this root.
 
 **Things to know.** An invite made with `--new-key` is a whole device for whoever holds it, until its date:
 send it privately and set a short `--expires`. An invite does not prove who sent it; the machine that joins

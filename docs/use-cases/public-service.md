@@ -9,16 +9,16 @@ named opt-out.
 Name the services you want public. Everything else stays closed to strangers ([who gets
 in](../keys.md#who-gets-in)):
 
-<!-- pending live-run: R1 -->
+<!-- live-run: sample output; keys, addresses, ports and round-trip times differ on every run -->
 ```console
 $ swoosh serve --public ping,speed
 swoosh is serving
 
-  key            ed01mxogc4cbhidxd6judy4y3s6pxa3xhejfuyity4rpl2ofamrsxata
+  key            ed01mxd3jevlegp2trp56eoaw3h4gvxbzytynyw6pkh66pledepiz5la
 
 reach
   relays         on
-  this network   172.20.10.3:53788
+  this network   192.168.0.126:52353
 
 serving
   selection  default services
@@ -31,17 +31,17 @@ two public services and nothing else. There is no link to hand out and nothing t
 the limits in [The limit](#the-limit), your own devices too. A direct connection also shows the caller this
 machine's address:
 
-<!-- pending live-run: R2 -->
+<!-- live-run: sample output; keys, addresses, ports and round-trip times differ on every run -->
 ```console
-$ swoosh ping ed01mxogc4cbhidxd6judy4y3s6pxa3xhejfuyity4rpl2ofamrsxata -c 4
-ed01mxogc4cb…, direct
+$ swoosh ping ed01mxd3jevlegp2trp56eoaw3h4gvxbzytynyw6pkh66pledepiz5la -c 4
+ed01mxd3jevl…, direct
 
-    0.3 ms
-    0.9 ms
-    1.1 ms
-    0.9 ms
+    4.0 ms
+    1.0 ms
+    5.0 ms
+    1.4 ms
 
-4 of 4 answered   min 0.3 ms   avg 0.8 ms   max 1.1 ms
+4 of 4 answered   min 1.0 ms   avg 2.8 ms   max 5.0 ms
 ```
 
 Over the internet the first line can read `relayed through <relay>` until a direct path forms.

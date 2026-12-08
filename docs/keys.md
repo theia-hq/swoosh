@@ -41,11 +41,11 @@ A device runs 90 days unless you pass `--expires`, from 1h to 365d; see
 
 The new machine reads the invite with `swoosh join` and becomes one of your devices:
 
-<!-- pending live-run: R4 -->
+<!-- live-run: sample output from a Mac; keys, times, ports and addresses differ on every run -->
 ```console
 $ swoosh join < laptop.invite
-This machine is now me/laptop, a device of this root, until 28 Feb 2027:
-  root:ed01gp5qknxyaz6hkcitt2cwafw3p4mqrdv7eoj5nlsb2u3yfxhqmwtc
+This machine is now me/laptop, a device of this root, until 8 Mar 2027:
+  root:ed01sm4c3hobultxwwkplaetwvux7rqvc5q5uad7mtwcynhneuulxxca
 
 An invite alone does not prove who sent it.
 On the machine that keeps your root, check that swoosh status shows that root.
@@ -86,7 +86,8 @@ no server is asked. Opening a service to the public is a deliberate `--public` (
 `swoosh serve` there refuses the revoked link or device from its next connection, and ends sessions already
 open under it. Your other devices stop admitting a revoked device once they have the revoke: where your root
 is kept, `swoosh revoke` offers it to them and says which took it, and the rest get it at their next sync.
-Until a device has it, that device keeps admitting the revoked one, up to its date. People who shared with
+Until a device has it, that device keeps admitting the revoked one, up to its date. A service opened with
+`--public` stays open to anyone, a revoked key included. People who shared with
 your root keep admitting your devices until each one's date: tell them. A revoked device needs a new key
 (`swoosh leave --new-key`) before it can be invited again.
 
