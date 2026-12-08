@@ -56,7 +56,7 @@ Usage: swoosh root forget [OPTIONS] <dir>
   <dir>  The copy's own directory, which root backup made
 ```
 
-<!-- pending live-run: copy-prompt -->
+<!-- live-run: sample output from a Mac; the passphrase is typed hidden -->
 ```console
 $ swoosh root forget /Volumes/backup/swoosh-root
 Passphrase for the copy in:
