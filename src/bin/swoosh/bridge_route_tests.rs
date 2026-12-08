@@ -440,7 +440,7 @@ fn one_open_table_for_the_bridge() {
                 &own
             )
             .await,
-            "could not reach me/nas: timed out after 10s with no response"
+            "could not reach me/nas"
         );
         assert_eq!(
             met(|| Some(Unopened::Own(OpenError::Timeout)), &own).await,

@@ -733,8 +733,8 @@ fn a_broken_root_key_is_not_a_name() {
 }
 
 /// A path `send` cannot read refuses before anything is dialed, bound or read: a missing one says there
-/// is no such path, one that is there and will not open says it could not be read, and both exit 1 with
-/// nothing on stdout and no key made in the home.
+/// is no such path, one that is there and will not open says it could not be read and why, and both exit
+/// 1 with nothing on stdout and no key made in the home.
 #[test]
 fn a_missing_file_refuses_before_any_dial() {
     use std::os::unix::fs::PermissionsExt as _;
@@ -750,7 +750,13 @@ fn a_missing_file_refuses_before_any_dial() {
             &missing,
             format!("error: no such path: {}\n", missing.display()),
         ),
-        (&shut, format!("error: could not read {}\n", shut.display())),
+        (
+            &shut,
+            format!(
+                "error: could not read {}: permission denied\n",
+                shut.display()
+            ),
+        ),
     ] {
         let out = swoosh(&scratch, &["send", path.to_str().unwrap(), &machine]);
         let stderr = text(&out.stderr);
