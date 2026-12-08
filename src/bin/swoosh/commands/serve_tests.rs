@@ -2272,15 +2272,18 @@ fn bare_serve_uses_saved_or_default_services_not_the_previous_invocation() {
 #[test]
 fn bare_serve_never_resumes_public() {
     let scratch = ProcessScratch::new("public");
-    let first = Running::start(&scratch, &["--local", "ping", "speed", "--public", "ping"]);
+    let first = Running::start(
+        &scratch,
+        &["--local", "ping", "speed", "--public", "ping,speed"],
+    );
     assert!(
         first
             .catalog()
             .is_some_and(|catalog| catalog.contains(&("ping".to_owned(), Posture::Open))),
         "the first run opens ping"
     );
-    // A revoke of a key given ping says ping still answers it while ping is open to anyone, and says
-    // nothing once a run gates it.
+    // A revoke of a key given only ping says every open service still answers it, speed too, and says
+    // nothing once a run gates them.
     let holder = bifrost::NodeId::from_ed25519_secret(&[0x7e; 32]).to_string();
     let share_and_revoke = || {
         let shared = swoosh_once(&scratch, &["share", "ping", &holder]);
@@ -2298,8 +2301,8 @@ fn bare_serve_never_resumes_public() {
     let open = share_and_revoke();
     assert!(
         open.contains(
-            "\n\nWhoever you revoked can still use ping: swoosh serve here admits anyone.\nTo close \
-             it, restart swoosh serve without opening it to anyone.\n"
+            "\n\nWhoever you revoked can still use ping, speed: swoosh serve here admits anyone.\nTo \
+             close it, restart swoosh serve without opening it to anyone.\n"
         ),
         "{open}"
     );
