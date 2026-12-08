@@ -929,7 +929,7 @@ async fn root_lock_refuses_a_copy_whose_key_file_is_a_link() {
     assert_eq!(
         format!("{:#}", result.unwrap_err()),
         format!(
-            "the copy's key file is a link\n{}\n{}\n  \
+            "the copy's key file is a link\n{}\n  \
              The key file must be the file itself, not a link to it.",
             // One block, at the column the refusal sets its `copy` and `file` rows in.
             swoosh::escape::typed_path_rows(

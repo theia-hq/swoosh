@@ -246,7 +246,7 @@ fn a_copy_whose_key_file_is_a_link_is_refused() {
         assert_eq!(
             refused.to_string(),
             format!(
-                "the copy's key file is a link\n{}\n{}\n  \
+                "the copy's key file is a link\n{}\n  \
                  The key file must be the file itself, not a link to it.",
                 typed_path_rows(
                     PATH_COLUMN,
