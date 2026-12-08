@@ -250,6 +250,65 @@ async fn sync_gives_what_it_took_to_every_device_it_asked_before() {
     }
 }
 
+/// Two copies of one root: one revokes the stolen device's key, and a sync carries that update to nas, while
+/// the other copy, which never saw the revoke, signs the device a fresh standing. nas's `serve` gate, built
+/// before the sync as a running `serve` holds it, refuses that standing, and its cut ends the session the
+/// device held. The update names the key and no id, so a fold that brings only ids to `revoked` admits the
+/// fresh standing. Red when the fold writes ids only, or the cut skips `revoked_peer`.
+#[tokio::test]
+async fn a_revoked_device_key_is_refused_with_a_fresh_standing() {
+    use nauthy::{Cap, Decision, ProvenPeer, Service};
+    use tightbeam::tunnel::LiveCuts as _;
+
+    let desk = device("fresh-standing", DESK).await;
+    let nas = device("fresh-standing", NAS).await;
+    holding(&nas, &update(1, vec![], vec![])).await;
+    holding(&desk, &update(1, vec![], vec![])).await;
+    let (gate, cut) = crate::gate::anchored(&nas, node(NAS), crate::serve::BoundTargets::default())
+        .await
+        .unwrap();
+    let service: Service = "demo".parse().unwrap();
+    let admits = |standing: &nauthy::Link| {
+        matches!(
+            gate.admit(
+                ProvenPeer::from_handshake(key(STOLEN)),
+                Some(&Cap::parse(standing.as_str()).unwrap()),
+                &service
+            ),
+            Decision::Admit
+        )
+    };
+    assert!(
+        admits(&root().standing(key(STOLEN)).unwrap()),
+        "the device is admitted before the revoke"
+    );
+    assert!(!cut.revoked_peer(&key(STOLEN)));
+
+    holding(&desk, &update(2, vec![], vec![key(STOLEN)])).await;
+    let dial = Loopback::new(desk.clone(), [(node(NAS), nas.clone())]);
+    let answers = round(
+        &dial,
+        &[named(NAS, "me/nas")],
+        Until::Every,
+        Duration::from_secs(20),
+    )
+    .await;
+    assert_eq!(answers[0].1.answer(), Some(Answer::Gave));
+    // The gate and the cut re-read `revoked` at most once per debounce, as a running `serve`'s do.
+    tokio::time::sleep(nauthy::STAT_DEBOUNCE + Duration::from_millis(50)).await;
+
+    // The second copy signs after the revoke, for the same key: a standing no update names.
+    let fresh = TestRoot::seeded(ROOT).standing(key(STOLEN)).unwrap();
+    assert!(
+        !admits(&fresh),
+        "a fresh standing for a revoked key is refused"
+    );
+    assert!(
+        cut.revoked_peer(&key(STOLEN)),
+        "and the cut ends the session the device held"
+    );
+}
+
 /// A stream that counts the bytes read through it.
 struct Counted<S> {
     inner: S,
