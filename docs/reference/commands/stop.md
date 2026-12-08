@@ -43,7 +43,7 @@ error: could not reach me/ci-runner: it is offline or not running swoosh serve
   Nothing was stopped.
 ```
 
-<!-- pending live-run: stop with serve.lock held and no socket -->
+<!-- live-run: sample output from a Mac; the path and pid differ on every run -->
 ```
 error: swoosh serve is running for this home, but this command cannot reach it
   Nothing answers at <path>.
