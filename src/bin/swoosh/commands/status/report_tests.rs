@@ -547,6 +547,8 @@ async fn status_warns_before_a_key_carrying_invite_ends() {
     );
     let warned = format!(
         "\n\nme/ci's key came in its invite, which ends on {}.\n\
+         If it keeps running, renew it where your root is kept:\n  \
+         swoosh invite ci\n\
          If it starts from that invite each time (a CI job, for example), run:\n  \
          swoosh invite ci --new-key\n\
          Then set its secret again.\n",
@@ -731,6 +733,8 @@ fn an_invite_ending_within_a_day_says_the_time_left() {
     assert_eq!(
         String::from_utf8(screen).expect("text"),
         "me/ci's key came in its invite, which ends in 1h 30m.\n\
+         If it keeps running, renew it where your root is kept:\n  \
+         swoosh invite ci\n\
          If it starts from that invite each time (a CI job, for example), run:\n  \
          swoosh invite ci --new-key\n\
          Then set its secret again.\n"

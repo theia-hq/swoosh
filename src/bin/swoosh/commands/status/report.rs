@@ -978,9 +978,10 @@ fn revoked_device(device: &RevokedDevice) -> DeviceRow {
     }
 }
 
-/// For a device whose key came in its invite, in the 14 days before that invite ends: what to do if it
-/// starts from that invite each time. Read from `invite_until`, never `until`: a bound renewal moves the
-/// row's date, not the date its invite stops working.
+/// For a device whose key came in its invite, in the 14 days before that invite ends: how to renew it if it
+/// keeps running, and what to do if it starts from that invite each time. A `--new-key` renewal moves the
+/// name to a key a running machine does not have, so the plain renewal comes first. Read from `invite_until`,
+/// never `until`: a bound renewal moves the row's date, not the date its invite stops working.
 fn invite_ends(row: &Member, now: u64) -> Option<Nag> {
     let ends = row.invite_until;
     let warns = row.seeded()
@@ -993,6 +994,8 @@ fn invite_ends(row: &Member, now: u64) -> Option<Nag> {
                 "me/{name}'s key came in its invite, which {}.",
                 ends_line(ends, now)
             )),
+            Said::line("If it keeps running, renew it where your root is kept:"),
+            Said::command(format!("swoosh invite {name}")),
             Said::line("If it starts from that invite each time (a CI job, for example), run:"),
             Said::command(format!("swoosh invite {name} --new-key")),
             Said::line("Then set its secret again."),

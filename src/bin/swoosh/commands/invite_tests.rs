@@ -1373,8 +1373,9 @@ fn a_renewal_needing_none_within_a_day_says_the_time_left() {
 }
 
 /// The lines after an invite, at a fixed clock: within a day the run line drops its date, the key-carrying
-/// lines say `for` and `ends in` the time left, and a rekey's old invite `ends in` it; a second past a
-/// day, each says its date. A past `had ended` date stays a date. Red on any byte.
+/// lines say `for` and `ends in` the time left, and a rekey's old key is reachable `For` it; a second past a
+/// day, each says its date. A past `had ended` date stays a date. A rekey whose old key has ended prints no
+/// old key and no way to end it. Red on any byte.
 #[test]
 fn an_invite_ending_within_a_day_says_the_time_left() {
     let lines = |until, old: Option<u64>, seed: bool, default: bool, ended: Option<u64>| {
@@ -1383,12 +1384,15 @@ fn an_invite_ending_within_a_day_says_the_time_left() {
             seed: seed.then(|| zeroize::Zeroizing::new([7; 32])),
             duration: Duration::from_secs(2 * HOUR),
             default,
-            old_invite_until: old,
+            old: old.map(|until| super::OldKey {
+                key: key(OLD),
+                until,
+            }),
             unchanged: None,
         };
         let mut err = Vec::new();
         issued.runs(&mut err, "me/tv", until, ended, AT).unwrap();
-        issued.carries(&mut err, "me/tv", until, AT).unwrap();
+        issued.carries(&mut err, &name("tv"), until, AT).unwrap();
         String::from_utf8(err).unwrap()
     };
     let soon = AT + 2 * HOUR;
@@ -1423,26 +1427,42 @@ fn an_invite_ending_within_a_day_says_the_time_left() {
             date = Date(far)
         )
     );
-    let rekey = |old| {
+    let rekey = |old: &str| {
+        let named = match old {
+            "" => String::new(),
+            when => format!(
+                "{when}, reach it at its old key:\n  {}\nThe old key is still one of your devices until \
+                 then.\n\nTo end the old key now, run this where your root is kept:\n  swoosh revoke me/tv\n\
+                 That ends the new key too, so invite it again:\n  swoosh invite tv --new-key\n",
+                key(OLD)
+            ),
+        };
         format!(
             "me/tv runs 2h from now.\nme/tv's new key is inside this invite.\nSend it privately.\nIf it \
              starts from an invite each time, give it this one.\nFor a runner, set it as the secret:\n  gh \
-             secret set SWOOSH_INVITE\nThe old invite {old}.\nit ends in 2h and is not renewed on its own\n"
+             secret set SWOOSH_INVITE\n\nme/tv now names the new key.\nA machine on the old key is not \
+             reached by name until it joins this invite.\n{named}\nIf it keeps running, stop swoosh serve \
+             on it:\n  swoosh stop\nThen set the old key aside:\n  swoosh leave\nThen paste the \
+             newest invite for it:\n  swoosh join\nThen start swoosh serve:\n  swoosh serve\nSkip the revoke that swoosh \
+             leave prints there: it would end the new key.\nit ends in 2h and is not renewed on its own\n"
         )
     };
     assert_eq!(
         lines(soon, Some(AT + 5_400), true, false, None),
-        rekey("ends in 1h 30m")
+        rekey("For 1h 30m")
     );
     assert_eq!(
         lines(soon, Some(far), true, false, None),
-        rekey(&format!("works until {}", Date(far)))
+        rekey(&format!("Until {}", Date(far)))
     );
+    assert_eq!(lines(soon, Some(AT - DAY), true, false, None), rekey(""));
     // Each screen holds the law.
     for screen in [
         lines(soon, None, false, false, None),
         lines(soon, None, true, false, None),
         lines(far, None, true, false, None),
+        lines(soon, Some(far), true, false, None),
+        lines(soon, Some(AT - DAY), true, false, None),
     ] {
         if let Err(breach) = crate::screen::law::holds(&screen) {
             panic!("{breach}\n{screen}");
@@ -1698,10 +1718,17 @@ async fn a_key_carrying_invite_says_who_holding_it_becomes() {
     );
 }
 
+/// A `--new-key` renewal leaves the old key a device, unrevoked, and prints it whole with the end of its last
+/// standing: a bound renewal moved that past the end of the invite it came in, which never prints. Red when the
+/// old key is revoked, cut short, or printed with its invite's end.
 #[tokio::test]
-async fn invite_new_key_leaves_the_old_invite_valid_to_its_date() {
+async fn invite_new_key_prints_the_old_key_whole_to_its_real_end() {
     let home = scratch("new-key-old");
-    let ci = carrying(live(CI, "ci"));
+    // Its invite ends in ten days; a bound renewal took its standing to eighty.
+    let ci = Row {
+        invite_until: now() + 10 * DAY,
+        ..carrying(live(CI, "ci"))
+    };
     holds(&home, &[live(OWN, "desk"), ci.clone()], Vec::new()).await;
     let ran = invite(&home, &["ci", "--new-key"]).await;
     let printed = ran.invite();
@@ -1719,9 +1746,15 @@ async fn invite_new_key_leaves_the_old_invite_valid_to_its_date() {
     assert!(!list.is_revoked_key(&key(CI)), "the old key is not revoked");
     assert!(
         ran.err.contains(&format!(
-            "The old invite works until {}.",
-            Date(ci.invite_until)
+            "Until {}, reach it at its old key:\n  {}\n",
+            Date(ci.until),
+            key(CI)
         )),
+        "{}",
+        ran.err
+    );
+    assert!(
+        !ran.err.contains(&Date(ci.invite_until).to_string()),
         "{}",
         ran.err
     );

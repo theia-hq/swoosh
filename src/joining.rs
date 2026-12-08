@@ -124,6 +124,20 @@ pub async fn take_renewal(
     Ok(Some(until))
 }
 
+/// Whether this machine's revocations, or the list of `root` held here, revoke `standing` or the key `key`
+/// it is for: the set [`take_renewal`] refuses a standing by, so a standing a renewal would be refused by
+/// joins by no route either. The revocations stay through a `leave`, so this holds after one.
+///
+/// # Errors
+///
+/// The revocations file, or one of the keys, could not be read.
+pub fn revoked_here(home: &Home, root: NodeId, standing: &Link, key: NodeId) -> eyre::Result<bool> {
+    let revocations = crate::revoked::open(home)?;
+    Ok(revocations.is_revoked(standing.cap())
+        || revocations.is_revoked_peer(&key.verify_key()?)
+        || crate::renewal::held_update_revokes_id(home, root.verify_key()?, standing))
+}
+
 /// The write a standing from the root already pinned takes: the standing, atomically. The pin already
 /// names that root, so it is not touched.
 fn same_root_write(home_lock: &HomeWrite, home: &Home, standing: &Link) -> io::Result<()> {
