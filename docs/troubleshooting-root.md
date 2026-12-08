@@ -94,7 +94,7 @@ A newer swoosh locked this root in a way this build does not read. Use the newer
 
 ## the list of your devices was changed outside swoosh
 
-<!-- pending live-run: R10 -->
+<!-- live-run: sample output from a Mac; the path differs on every run -->
 ```
 error: the list of your devices was changed outside swoosh
   Nothing was signed.
@@ -141,10 +141,10 @@ me/laptop` blocks the old key for good, and your other devices stop admitting it
 laptop <key>` with the new key. Revoke only a device you lost or retired. Compare `ed01…` in the line with the
 key of that device in `swoosh status` first: a name that came from an invite does not prove whose it is.
 
-<!-- pending live-run: R10 -->
+<!-- live-run: sample output from a Mac; the key and date differ on every run -->
 ```
-error: <key> is already your device me/laptop
-  It runs until 25 Feb 2027.
+error: ed01tzpa53sm… is already your device me/laptop
+  It runs until 8 Mar 2027.
   To renew it:
     swoosh invite laptop
   A machine has one name.
@@ -298,10 +298,10 @@ swoosh asks for your root's passphrase and needs a terminal to ask at. Run the c
 
 ## no copy of your root
 
-<!-- pending live-run: R10 -->
+<!-- live-run: sample output from a Mac; the path differs on every run -->
 ```
 error: no copy of your root
-  copy   <dir>
+  copy  <dir>
   Make one first:
     swoosh root backup <dir>
 ```
@@ -311,10 +311,10 @@ one. Name the directory that holds it.
 
 ## that directory is not empty
 
-<!-- pending live-run: R10 -->
+<!-- live-run: sample output from a Mac; the path differs on every run -->
 ```
 error: that directory is not empty
-  dir    <dir>
+  dir  <dir>
   Name a new directory:
     swoosh root backup <dir>/swoosh-root
 ```

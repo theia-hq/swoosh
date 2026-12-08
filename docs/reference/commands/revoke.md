@@ -57,14 +57,14 @@ one's date: tell them. Until then the revoked device still reaches everything th
 included where one is served, and can stop its `swoosh serve`. From a device without your root, the revoke blocks the device on
 this machine only:
 
-<!-- pending live-run: R7 -->
+<!-- live-run: sample output from a Mac; the date differs on every run -->
 ```console
 $ swoosh revoke me/laptop
 Revoked me/laptop.
   this machine   blocks it now
   your devices   not told; your root is not here
 
-Your other devices admit it until 5 Mar 2027.
+Your other devices admit it until 8 Mar 2027.
 To block it everywhere, run this where your root is kept:
   swoosh revoke me/laptop
 Or, with a copy of your root:

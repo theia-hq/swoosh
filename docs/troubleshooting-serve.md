@@ -185,11 +185,15 @@ the service out of the command.
 `serve.toml` is the file in your home where `swoosh service add` saves what `swoosh serve` starts with. swoosh
 writes it; edit it only through `swoosh service`.
 
-<!-- pending live-run: R10 -->
+<!-- live-run: sample output from a Mac; from a `swoosh serve` that was running when the file changed -->
 ```
 warning: the relay in serve.toml changed
   It takes effect at the next start.
-warning: service <name> changed in serve.toml
+```
+
+<!-- live-run: sample output from a Mac; from a `swoosh serve` that was running when the file changed -->
+```
+warning: service web changed in serve.toml
   It applies to the next bare start, or one with --with or --without.
 ```
 

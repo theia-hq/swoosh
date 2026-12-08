@@ -53,7 +53,6 @@ machine with no key of its own gets one first.
 ```console
 $ swoosh root restore /Volumes/backup/swoosh-root
 Passphrase for the copy in /Volumes/backup/swoosh-root:
-
 Made this machine's key, with no lock.
 To lock it with Touch ID:
   swoosh lock touch-id

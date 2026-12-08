@@ -12,17 +12,17 @@ off by revoking that one device.
 A runner has no console to run `swoosh join` at, so the invite carries the runner's key, and whoever holds the
 invite is the runner's whole device until its date. From the machine that keeps your root, create it:
 
-<!-- pending live-run: R4 -->
+<!-- live-run: sample output from a Mac; the invite is cut, and keys and dates differ on every run -->
 ```console
 $ swoosh invite ci-runner --new-key
 Root passphrase:
 me/ci-runner will be one of your own devices.
 It reaches everything your devices serve.
-invite:lqeihikog3a2…
-me/ci-runner runs 90d from now, until 28 Feb 2027.
+invite:syryn2el3nxd…
+me/ci-runner runs 90d from now, until 8 Mar 2027.
 Change it with --expires, from 1h to 365d.
-anyone holding this invite becomes me/ci-runner until 28 Feb 2027: send it privately.
-it ends on 28 Feb 2027 and is not renewed on its own
+anyone holding this invite becomes me/ci-runner until 8 Mar 2027: send it privately.
+it ends on 8 Mar 2027 and is not renewed on its own
 ```
 
 Sample output; the invite is one long line, cut here with `…`. Store it as a CI secret named `SWOOSH_INVITE`.
@@ -51,7 +51,7 @@ the `key` row under `your root` in `swoosh status` where your root is kept:
 <!-- pending live-run: R4 -->
 ```console
 $ printf '%s' "$SWOOSH_INVITE" | swoosh join
-This machine is now me/ci-runner, a device of this root, until 28 Feb 2027:
+This machine is now me/ci-runner, a device of this root, until 8 Mar 2027:
   root:ed01q4yf4w4ya6mbn3zdswlqpvbh7xsllkavdiuh6nmuh7ceie2eot2a
 
 An invite alone does not prove who sent it.
@@ -84,10 +84,10 @@ $ swoosh ssh me/ci-runner
 
 The hold ends when `--expires` elapses, or early, from your machine:
 
-<!-- pending live-run: R9 -->
+<!-- live-run: sample output from a Mac; the key differs on every run -->
 ```console
 $ swoosh stop me/ci-runner
-Stopped me/ci-runner (ed01q7m2xk4p…).
+Stopped me/ci-runner (ed01vzbtwxts…).
 It serves again when swoosh serve next runs on ci-runner.
 ```
 
@@ -103,7 +103,7 @@ $ swoosh serve recv:/srv/releases
 From the runner, push the artifact to the deploy box by name. The runner is one of your devices, so the box
 admits it:
 
-<!-- pending live-run: R9 -->
+<!-- live-run: sample output from a Mac; the size differs with the file -->
 ```console
 $ swoosh send app.tar me/deploybox
 Sent app.tar (200.0 KiB) to me/deploybox.
