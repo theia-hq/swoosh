@@ -277,10 +277,20 @@ error: me/nas: reached, but refused
   nas does not count this machine as one of your devices.
 ```
 
-`swoosh ping` or `swoosh status <machine>` reached the machine, and it refused the probe. The text in brackets is
-the machine's own reason. `It does not answer ping for you.` means the machine does not serve `ping` or does not
-admit you to it, and the reply does not say which: ask its owner to share `ping` with you. For your own device,
-see [refused ssh](#refused-ssh).
+`swoosh status <machine>` prints these lines when it reached the machine and the machine refused the probe. The
+text in parentheses is the machine's own reason. `It does not answer ping for you.` means the machine does not
+serve `ping` or does not admit you to it, and the reply does not say which: ask its owner to share `ping` with
+you.
+
+`swoosh ping` prints `refused ping` instead, with the same second line:
+
+<!-- live-run: sample output from a Mac; `deploybox` stands in for the machine's name -->
+```
+error: me/deploybox refused ping
+  deploybox does not count this machine as one of your devices.
+```
+
+For your own device, see [refused ssh](#refused-ssh).
 
 ## reached, but the probe failed
 
