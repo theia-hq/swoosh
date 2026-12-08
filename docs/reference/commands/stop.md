@@ -43,6 +43,21 @@ error: could not reach me/ci-runner: it is offline or not running swoosh serve
   Nothing was stopped.
 ```
 
+<!-- pending live-run: stop with serve.lock held and no socket -->
+```
+error: swoosh serve is running for this home, but this command cannot reach it
+  Nothing answers at /var/folders/nx/6whq7tfd2x7_zlsnj1q8w8g00000gn/T/swoosh-501/2f002fcdd7f89d20/control.sock.
+  If swoosh serve has just started, run this command again.
+  Nothing was stopped.
+  To stop it anyway:
+    kill 55902
+```
+
+If `swoosh serve` runs for this machine and `stop` cannot reach it, it prints the
+[block `swoosh ping` prints](../../troubleshooting-serve.md#swoosh-serve-is-running-for-this-home-but-this-command-cannot-reach-it),
+then `Nothing was stopped.` It gives `kill <pid>` only for a swoosh process of yours that holds this home;
+otherwise it says to end the `swoosh serve` process where it runs. It exits 1.
+
 If `swoosh stop` cannot confirm that the device stopped, it ends with
 `error: could not confirm that me/nas stopped; it may still be serving`. Run `swoosh status me/<name>` or the
 stop again.

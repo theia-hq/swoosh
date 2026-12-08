@@ -60,9 +60,20 @@ error: swoosh serve is running for this home, but this command cannot reach it
   Otherwise set XDG_RUNTIME_DIR to the value swoosh serve has.
 ```
 
+<!-- pending live-run: R10 -->
+```
+error: swoosh serve is running for this home, but this command cannot reach it
+  Nothing answers at /var/folders/nx/6whq7tfd2x7_zlsnj1q8w8g00000gn/T/swoosh-501/2f002fcdd7f89d20/control.sock.
+  If swoosh serve has just started, run this command again.
+  Nothing was stopped.
+  To stop it, end the swoosh serve process for this home where it runs.
+```
+
 The command found that `swoosh serve` holds this home but could not find its socket. On Linux both find it
 through `XDG_RUNTIME_DIR`, so the two shells need the same value. If it is unset the line says so and names
-`/run/user/$(id -u)`.
+`/run/user/$(id -u)`. `swoosh stop` and `swoosh status` meet the same case. `stop` adds `Nothing was stopped.`,
+then `kill <pid>` or the line that says to end the `swoosh serve` process where it runs. `status` shows it on its
+`serving` row and prints this block on stderr.
 
 ## swoosh serve on this machine is a different version, swoosh serve did not answer here
 

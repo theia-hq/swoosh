@@ -17,7 +17,7 @@ use clap::Parser as _;
 use keystore::{KeyFile, Protection};
 use swoosh::contacts::Contacts;
 use swoosh::credential::Credential;
-use swoosh::home::{Home, ProcessId};
+use swoosh::home::{Home, HomeWrite, ProcessId, ServeLock};
 use swoosh::node_client::ControlClient;
 use swoosh::peer::{OwnDevice, Peer};
 use swoosh::peers::{DialFailure, Hints, OpenError, Peers};
@@ -503,7 +503,11 @@ async fn local_stop_refusal_and_response_timeout_never_return_a_success_line() {
 }
 
 /// A bare `stop` with no addressable resident is the teaching error naming the fix, non-zero at the
-/// root: the control client resolution fails `NoResident`, never a silent success.
+/// root: no socket and a free `serve.lock`, never a silent success. A held lock with no socket is a `serve`
+/// this command cannot reach, never `not running`: the finder's lines, `Nothing was stopped.`, then
+/// `kill <pid>` only for a live swoosh process of this user (this test binary records itself), else no
+/// pid (pid 1 is another user's, or not swoosh). Red when a held lock reads as not running, or a pid that
+/// fails the checks is printed.
 #[tokio::test]
 async fn bare_stop_without_resident_is_teaching() {
     let base = scratch("teach");
@@ -518,6 +522,35 @@ async fn bare_stop_without_resident_is_teaching() {
         "swoosh serve is not running on this machine",
         "the error says nothing is running, as a clause with no closing period"
     );
+
+    let guard = HomeWrite::take(&home).await.unwrap();
+    let held = ServeLock::take(&guard, &home).unwrap();
+    held.record(&guard, None).unwrap();
+    drop(guard);
+    // The finder's own lines, whichever way this platform finds no socket.
+    let finder = crate::commands::through_serve::serve(&home)
+        .await
+        .err()
+        .expect("a held lock with no socket is never absent");
+    let finder = format!("{finder:#}");
+    let stopped = bare_stop().run_local(&home, None).await.unwrap_err();
+    assert_eq!(
+        format!("{stopped:#}"),
+        format!(
+            "{finder}\n  Nothing was stopped.\n  To stop it anyway:\n    kill {}",
+            std::process::id()
+        )
+    );
+    std::fs::write(home.serve_lock(), b"1\n").unwrap();
+    let stopped = bare_stop().run_local(&home, None).await.unwrap_err();
+    assert_eq!(
+        format!("{stopped:#}"),
+        format!(
+            "{finder}\n  Nothing was stopped.\n  To stop it, end the swoosh serve process for this home \
+             where it runs."
+        )
+    );
+    drop(held);
 
     let _ = std::fs::remove_dir_all(&base);
 }
