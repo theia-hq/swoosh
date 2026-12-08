@@ -141,10 +141,11 @@ const KEYED_CHECK: &str = "An invite alone does not prove who sent it.\n\
 const ONLY_ITS_ROOT: &str = "this machine's key came in an invite, and works only with that root\n  To set it \
                              aside:\n    swoosh leave\n  Then:\n    swoosh join";
 
-/// The refusal of another root's invite bound to a key that came in an invite: that root lists the key now.
+/// The refusal of another root's invite bound to a key that came in an invite: that root signed the key, and
+/// the revoke takes `<name>`, never the invite's unsigned name.
 const LISTS_IT: &str = "this machine's key came in an invite, and works only with that root\n  \
-                        The root that made your invite lists this machine's key as me/laptop.\n  \
-                        To revoke it, run this where the invite's root is kept:\n    swoosh revoke me/laptop\n  \
+                        The root that made this invite has signed this machine's key.\n  \
+                        To revoke it, run this where the invite's root is kept:\n    swoosh revoke me/<name>\n  \
                         To set this machine's key aside:\n    swoosh leave\n  Then:\n    swoosh join";
 
 /// What bare `join` prints at a terminal for a key it found, up to the line that says where `name` came from.
@@ -1042,8 +1043,8 @@ async fn join_refuses_an_invite_whose_standing_has_passed() {
     refused_before_writing(
         &ran,
         &format!(
-            "this invite ended on {}\n  With your root, run:\n    swoosh invite laptop\n  For a device that \
-             starts from its invite each time, run:\n    swoosh invite laptop --new-key\n  Then join what it \
+            "this invite ended on {}\n  With your root, run:\n    swoosh invite <name>\n  For a device that \
+             starts from its invite each time, run:\n    swoosh invite <name> --new-key\n  Then join what it \
              prints.",
             swoosh::root::Date(until)
         ),
@@ -1100,7 +1101,7 @@ async fn join_refuses_a_key_carrying_invite_on_a_machine_with_a_key() {
         &format!(
             "this invite carries its own key, and this machine already has one\n  Use the invite on a \
              fresh machine, with an empty --home <dir>.\n  Or invite this machine's key:\n    swoosh invite \
-             runner {}",
+             <name> {}",
             node(OWN)
         ),
         &home,
@@ -1140,11 +1141,15 @@ async fn join_refuses_a_bound_invite_for_another_key() {
         &ran,
         &format!(
             "this invite is for another machine's key\n  This machine is {own}.\n  To invite this \
-             machine:\n    swoosh invite laptop {own}",
+             machine:\n    swoosh invite <name> {own}",
             own = node(OWN)
         ),
         &home,
         &before,
+    );
+    assert!(
+        !ran.refusal().contains("laptop"),
+        "the invite's unsigned name is in no command"
     );
 }
 
@@ -1156,7 +1161,7 @@ async fn join_refuses_a_bound_invite_on_a_machine_with_no_key() {
     refused_before_writing(
         &ran,
         "this invite is for a key this machine does not have yet\n  Ask for an invite with its key \
-         inside:\n    swoosh invite laptop --new-key",
+         inside:\n    swoosh invite <name> --new-key",
         &home,
         &before,
     );
@@ -1270,14 +1275,22 @@ async fn join_refuses_another_root_without_switch() {
     );
 }
 
+/// The revoke this refusal prints names this machine as the root's list does, never as the invite does.
 #[tokio::test]
 async fn join_refuses_an_earlier_date_on_the_same_root() {
     let home = scratch("earlier");
     let held = now() + 90 * DAY;
     let earlier = now() + 30 * DAY;
     device_of(&home, ROOT, held).await;
+    fold(
+        &swoosh::home::HomeWrite::take(&home).await.unwrap(),
+        &home,
+        &update(ROOT, 1, "laptop"),
+    )
+    .await
+    .unwrap();
     let before = snapshot(home.dir());
-    let ran = join(&home, &bound(ROOT, node(OWN), "laptop", earlier)).await;
+    let ran = join(&home, &bound(ROOT, node(OWN), "evil", earlier)).await;
     refused_before_writing(
         &ran,
         &format!(
@@ -1291,6 +1304,51 @@ async fn join_refuses_an_earlier_date_on_the_same_root() {
         &home,
         &before,
     );
+    assert!(
+        !ran.refusal().contains("evil"),
+        "the invite's unsigned name is in no command"
+    );
+}
+
+/// A `me` table written into `contacts.toml` names nothing in the revoke: with no list held the refusal
+/// prints `<name>`, and with one it prints the list's name.
+#[tokio::test]
+async fn an_earlier_date_refusal_ignores_a_planted_me_table() {
+    let home = scratch("earlier-planted");
+    let held = now() + 90 * DAY;
+    let earlier = now() + 30 * DAY;
+    device_of(&home, ROOT, held).await;
+    let plant = |home: &Home| {
+        std::fs::write(
+            home.contacts(),
+            format!("[me]\nplanted = \"{}\"\n", node(OWN)),
+        )
+        .unwrap();
+    };
+    let tail = "this with your root:\n    swoosh revoke me/";
+    plant(&home);
+    let before = snapshot(home.dir());
+    let ran = join(&home, &bound(ROOT, node(OWN), "evil", earlier)).await;
+    refused_before_writing(&ran, &format!("{tail}<name>\n"), &home, &before);
+
+    fold(
+        &swoosh::home::HomeWrite::take(&home).await.unwrap(),
+        &home,
+        &update(ROOT, 1, "laptop"),
+    )
+    .await
+    .unwrap();
+    plant(&home);
+    let before = snapshot(home.dir());
+    let ran = join(&home, &bound(ROOT, node(OWN), "evil", earlier)).await;
+    refused_before_writing(&ran, &format!("{tail}laptop\n"), &home, &before);
+    for word in ["planted", "evil"] {
+        assert!(
+            !ran.refusal().contains(word),
+            "{word} is in no command: {}",
+            ran.refusal()
+        );
+    }
 }
 
 #[tokio::test]

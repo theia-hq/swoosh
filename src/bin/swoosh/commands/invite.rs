@@ -8,10 +8,10 @@
 //! invite                     list what is due, one line each; writes nothing
 //! ```
 //!
-//! Only the root adds or renews a device, so every form but the bare one is a root act that cuts: it asks
-//! your devices for a newer list first, refuses before the passphrase whatever the records refuse, signs,
-//! writes, prints the invite, and then offers the cut to your other devices. The bare form reads the root's
-//! records with no lock and no prompt.
+//! Only the root adds or renews a device, so every form but the bare one is a root act that cuts: it refuses
+//! before the passphrase whatever the records held here refuse, asks your devices for a newer list, checks
+//! the records again, signs, writes, prints the invite, and then offers the cut to your other devices. The
+//! bare form reads the root's records with no lock and no prompt.
 
 use core::time::Duration;
 use std::io::{self, Write};
@@ -172,8 +172,9 @@ impl InviteCmd {
         Ok(())
     }
 
-    /// Add, renew or rekey the named device: refuse before the passphrase whatever the records refuse, sign,
-    /// write, print the invite on `out`, then offer the cut through `dial`. Every other line goes to `err`.
+    /// Add, renew or rekey the named device: refuse before the passphrase whatever the records held here
+    /// refuse, check them again after the sync, sign, write, print the invite on `out`, then offer the cut
+    /// through `dial`. Every other line goes to `err`.
     pub(crate) async fn issue(
         self,
         home: &Home,
@@ -245,8 +246,8 @@ impl InviteCmd {
                 Minted::Finished => present(home, place, prompt, dial, err, &name, ask).await?,
             }
         } else {
-            // This machine's own name, read with no lock, so asking for it costs no passphrase.
-            refuse_this_machines_name(home, place.clone(), &name, ask).await?;
+            // What the records held here refuse, read with no lock, so asking for it costs no passphrase.
+            refuse_before_the_prompt(home, place.clone(), &name, ask).await?;
             // Before the prompt, which is the stop: a lapsed device a renewal lets back in, read with no lock.
             if prompt.terminal() {
                 warn_lapsed(home, place.clone(), &name, ask, err).await?;
@@ -483,7 +484,7 @@ impl Issued {
     }
 }
 
-/// Present the root to `invite`, planning the act on its records before the passphrase.
+/// Present the root to `invite`, planning the act on the records it signs from, after the unlock and the sync.
 async fn present<E: Paint>(
     home: &Home,
     place: RootPlace,
@@ -651,22 +652,27 @@ fn refuse_before_the_first_root(
     Ok(())
 }
 
-/// Refuse a new device under this machine's own name from the records read with no lock and no prompt, as
-/// the act will check them again after its unlock: the read costs no passphrase. A root that cannot be read
-/// refuses nothing here; the act refuses it before its prompt.
-async fn refuse_this_machines_name(
+/// Refuse a new device that the records held here already refuse, read with no lock and no prompt, so the
+/// refusal costs no passphrase: this machine's own name, a revoked key, a key already a device, a name taken,
+/// too many devices, or a rekey refused. A renewal is not checked here.
+///
+/// A courtesy only, never the check that counts: the records here may be behind, so a pass means only that
+/// the prompt is asked, and the act plans again on the records it signs from, after the unlock and the sync
+/// ([`present`]). Nothing this read plans is kept or passed on. A root that cannot be read refuses nothing
+/// here; the act refuses it when it reads the root again.
+async fn refuse_before_the_prompt(
     home: &Home,
     place: RootPlace,
     name: &DeviceLabel,
     ask: Ask,
 ) -> Result<(), RootError> {
-    let Some(new) = ask.new_device() else {
+    if ask.new_device().is_none() {
         return Ok(());
-    };
+    }
     let Ok(inspected) = Root::inspect(home, place).await else {
         return Ok(());
     };
-    inspected.records().check_own_name(name, new)
+    plan(&inspected.records(), name, ask, &mut Vec::new()).map(drop)
 }
 
 /// What the first invite says once its root is made, or finished by signing this machine's row: what it did,
