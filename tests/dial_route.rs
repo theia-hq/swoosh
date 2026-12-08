@@ -718,29 +718,34 @@ async fn an_untrusted_socket_reads_no_key() {
 }
 
 /// `serve` answers the run's one probe, its `Whoami`, then stops before the first Open: the run ends on
-/// the line for `serve` stopped, exit 1, and never falls back to a bind of its own. A connect landing
-/// between the probe's reply and the lock's release would read a freed lock instead; the run's file reads
-/// make that window microseconds against milliseconds, so the row runs several times to catch it should
-/// it widen.
+/// the line for `serve` stopped, exit 1, and never falls back to a bind of its own. The lock is freed, and
+/// seen free, before the probe's reply, so the run's next connect always finds no socket and a free lock;
+/// the row runs several times.
 #[tokio::test]
 async fn serve_gone_after_the_probe_is_the_stopped_line() {
     let home = device("gone-after-probe", 60).await;
     for run in 0..5 {
         let (lock, listener) = claimed(&home).await;
-        let resident = tokio::spawn(async move {
-            let (mut conn, _) = listener.accept().await.unwrap();
-            let probe = matches!(Request::read(&mut conn).await, Ok(Request::Whoami));
-            if probe {
-                let _ = Response::Whoami {
-                    node_id: TestNode::seeded(RESIDENT).node_id(),
+        let resident = tokio::spawn({
+            let home = home.clone();
+            async move {
+                let (mut conn, _) = listener.accept().await.unwrap();
+                let probe = matches!(Request::read(&mut conn).await, Ok(Request::Whoami));
+                // The lock first: freeing it removes the socket, so no later connect finds a listener.
+                drop(lock);
+                drop(listener);
+                // A sibling test's fork can hold a copy of the lock until its exec: take it once, so it
+                // is free in fact before the reply lets the run go on.
+                drop(held(&home, false).await);
+                if probe {
+                    let _ = Response::Whoami {
+                        node_id: TestNode::seeded(RESIDENT).node_id(),
+                    }
+                    .write(&mut conn)
+                    .await;
                 }
-                .write(&mut conn)
-                .await;
+                probe
             }
-            // The lock first: freeing it removes the socket, so no later connect finds a listener.
-            drop(lock);
-            drop(listener);
-            probe
         });
         let (status, stderr) = swoosh(&home, &["ping", "me/nas", "-c", "1"]).await;
         assert!(
