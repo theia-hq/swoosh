@@ -36,6 +36,7 @@ use tightbeam::identity::AsVerifyKey as _;
 use crate::commands::lock::{key_locks, root_locks};
 use crate::commands::serve::{ReachRows, Scope};
 use crate::commands::service_state::{ReadError, ReadMode, ServiceState};
+use crate::commands::through_serve::Unreached;
 use crate::screen::{Block, Cell, Paint, Screen};
 
 /// Where the head blocks' values start, the column the `reach` block and serve's banner use.
@@ -523,6 +524,16 @@ impl Report {
                 serving(&state)
             }
             Err(ReadError::Daemon(error)) => self.serving_unknown(&error),
+            // A held `serve.lock` with no answer is a `serve` here, never `when swoosh serve runs`: the
+            // row says so, and the finder's lines say why on stderr. Anything else the finder met
+            // (a key being replaced, a `serve` that took no request) is a `serve` that could not be read.
+            Err(ReadError::Unreached(report)) => match report.downcast_ref::<Unreached>() {
+                Some(Unreached::NoRoot { .. } | Unreached::Nothing { .. }) => {
+                    self.notices.push(report.to_string());
+                    "swoosh serve runs here, but this command cannot reach it".to_owned()
+                }
+                Some(Unreached::Replacing) | None => self.serving_unknown(&report),
+            },
             Err(error) => {
                 self.notices.push(serving_file_notice(home, error));
                 "unknown".to_owned()
@@ -967,9 +978,10 @@ fn revoked_device(device: &RevokedDevice) -> DeviceRow {
     }
 }
 
-/// For a device whose key came in its invite, in the 14 days before that invite ends: what to do if it
-/// starts from that invite each time. Read from `invite_until`, never `until`: a bound renewal moves the
-/// row's date, not the date its invite stops working.
+/// For a device whose key came in its invite, in the 14 days before that invite ends: how to renew it if it
+/// keeps running, and what to do if it starts from that invite each time. A `--new-key` renewal moves the
+/// name to a key a running machine does not have, so the plain renewal comes first. Read from `invite_until`,
+/// never `until`: a bound renewal moves the row's date, not the date its invite stops working.
 fn invite_ends(row: &Member, now: u64) -> Option<Nag> {
     let ends = row.invite_until;
     let warns = row.seeded()
@@ -982,6 +994,8 @@ fn invite_ends(row: &Member, now: u64) -> Option<Nag> {
                 "me/{name}'s key came in its invite, which {}.",
                 ends_line(ends, now)
             )),
+            Said::line("If it keeps running, renew it where your root is kept:"),
+            Said::command(format!("swoosh invite {name}")),
             Said::line("If it starts from that invite each time (a CI job, for example), run:"),
             Said::command(format!("swoosh invite {name} --new-key")),
             Said::line("Then set its secret again."),

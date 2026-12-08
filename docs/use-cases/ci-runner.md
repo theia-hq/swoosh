@@ -128,13 +128,15 @@ $ swoosh revoke me/ci-runner
 
 A running `swoosh serve` here refuses the runner without a restart, and the runner's key can never be added
 as a device again. To rotate the key instead, run `swoosh invite ci-runner --new-key` again and set the new
-invite as the secret. The old invite keeps working until the date that command prints; to end it sooner,
-revoke the device and invite the runner again.
+invite as the secret. A job still running on the old secret keeps working until the date that command
+prints, but it is no longer `me/ci-runner`: `ssh me/ci-runner` and `stop me/ci-runner` do not reach it. To end
+the old secret now, revoke the runner and invite it again.
 
 ## The limit
 
 The runner is a whole device: it can reach every service your other devices serve, a shell included where one is served. Anyone
-who can read the `SWOOSH_INVITE` secret becomes `me/ci-runner` until its date, so scope the secret to the job
+who can read the `SWOOSH_INVITE` secret becomes one of your devices until its date, even after you rotate the
+key, so scope the secret to the job
 that needs it and give the invite a short `--expires`. If the secret leaks, revoke the runner as above. A device
 that has not learned of the revoke keeps admitting the runner until its date. See [Who gets in](../keys.md#who-gets-in).
 

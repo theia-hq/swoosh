@@ -151,6 +151,12 @@ on macOS. It was `~/.config/swoosh`.
 - **Dependencies are updated for advisories.** russh is 0.65.4 and rustix 1.1.6, where v0.14.1 had 0.63.1 and
   1.1.4 (RUSTSEC-2026-0495, RUSTSEC-2026-0486, GHSA-m6v5-wqxv-mffh). noq-proto and noq-udp come from a patched fork
   (RUSTSEC-2026-0523, RUSTSEC-2026-0524, RUSTSEC-2026-0538).
+- **A `--new-key` renewal leaves the old key admitted until its date.** `me/<name>` moves to the new key at once, and
+  `invite` prints the old key whole with its date. `swoosh revoke me/<name>` ends both. `join` on a machine that
+  runs on the old key refuses and gives the steps.
+- **`swoosh stop` and `swoosh status` no longer say serve is not running when it runs but cannot be reached.** `stop`
+  prints the block `ping` prints and says nothing was stopped, with `kill <pid>` only for a swoosh process of yours;
+  `status` says serve runs here and cannot be reached.
 
 <!-- FOUNDER: closing line at the tag -->
 

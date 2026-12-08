@@ -1674,8 +1674,8 @@ async fn invited(tag: &str, seed: [u8; 32]) -> Home {
 
 /// A key that came in an invite is never put in an `invite` command and never joins another root: not by bare
 /// `join` at a terminal, not by an invite from another root, keyed or bound, with or without `--switch`, not by
-/// one from its own root for another key, and not after a join that stopped once its key was written. Red when
-/// any of them joins, or prints the key.
+/// one from its own root bound to another key, and not after a join that stopped once its key was written. Red
+/// when any of them joins, or prints the key.
 #[tokio::test]
 async fn a_key_from_an_invite_is_never_offered_to_another_root() {
     let seed = [0x7b; 32];
@@ -1713,7 +1713,6 @@ async fn a_key_from_an_invite_is_never_offered_to_another_root() {
             &["--switch"][..],
             ONLY_ITS_ROOT,
         ),
-        (carrying([0x7c; 32], "runner"), &[][..], ONLY_ITS_ROOT),
         (
             bound(ROOT, node(STRANGER), "laptop", now() + 90 * DAY),
             &[][..],
@@ -1747,6 +1746,135 @@ async fn a_key_from_an_invite_is_never_offered_to_another_root() {
     let ran = join(&home, &carrying(seed, "runner")).await;
     refused_before_writing(&ran, ONLY_ITS_ROOT, &home, &before);
     for home in [home, stopped] {
+        let _ = std::fs::remove_dir_all(home.dir());
+    }
+}
+
+/// An invite from this machine's own root that carries another key is refused with the steps, and never
+/// taken: its name is unsigned, so nothing in it proves it was made for this machine. The key stays and the
+/// home is unchanged. The stop step prints only while a `serve` holds this home. A same-root invite whose
+/// standing does not sign the key it carries is no invite, never "the same root". Red when the join takes the
+/// new key, or the refusal says `works only with that root`.
+#[tokio::test]
+async fn a_new_key_from_the_same_root_is_refused_and_the_key_stays() {
+    let seed = [0x7b; 32];
+    let carried = NodeId::from_ed25519_secret(&seed);
+    let home = invited("invite-key-same-root", seed).await;
+    let head = "this machine already has a key from this root's invite\n  This invite carries another key from \
+                the same root.\n  A machine keeps one key until it leaves.\n  Whoever made or saw an invite \
+                holds its key.\n  Use this one only if it was made for this machine.\n";
+    let steps = "  To set this machine's key aside:\n    swoosh leave\n  Then run this again, and paste the \
+                 invite:\n    swoosh join\n  Then start swoosh serve:\n    swoosh serve\n  Skip the revoke \
+                 that swoosh leave prints: it would end this invite's key.";
+    let renewed = carrying([0x7c; 32], "runner");
+    let before = snapshot(home.dir());
+    let ran = join(&home, &renewed).await;
+    refused_before_writing(&ran, &format!("{head}{steps}"), &home, &before);
+    assert!(
+        !ran.refusal().contains("works only with that root"),
+        "{}",
+        ran.refusal()
+    );
+
+    let serving = swoosh::testkit::serving(&home, None);
+    let before = snapshot(home.dir());
+    let ran = join(&home, &renewed).await;
+    let stop = "  First stop swoosh serve, which runs here:\n    swoosh stop\n";
+    refused_before_writing(&ran, &format!("{head}{stop}{steps}"), &home, &before);
+    drop(serving);
+
+    // Signed by this root, but for another key than the one it carries.
+    let unsigned = Invite::keyed(
+        [0x7c; 32],
+        node(FROM),
+        "runner".parse().unwrap(),
+        standing(ROOT, node(STRANGER), now() + 90 * DAY),
+    )
+    .to_string();
+    let before = snapshot(home.dir());
+    let ran = join(&home, &unsigned).await;
+    refused_before_writing(&ran, "this is not a swoosh invite", &home, &before);
+    assert_eq!(
+        swoosh::testkit::stored_key(&swoosh::key_file::KeyFile::machine(&home)),
+        carried,
+        "the machine keeps its key"
+    );
+    let _ = std::fs::remove_dir_all(home.dir());
+}
+
+/// A same-root invite carrying another key that no join could take is refused for what it is, without the
+/// steps that set this machine's key aside: one that ended, one whose key this machine revoked, and one whose
+/// root it revoked. The key stays. After a `leave`, a revoked invite still never joins. Red when any refusal
+/// gives `swoosh leave`, the key moves, or the revoked invite joins.
+#[tokio::test]
+async fn a_spent_invite_from_the_same_root_gives_no_steps() {
+    use tightbeam::identity::AsVerifyKey as _;
+
+    use crate::commands::leave::leave_tests;
+
+    const REVOKED: &str =
+        "this invite was revoked on this machine\n  Ask whoever holds the root for a new invite.";
+    let seed = [0x7b; 32];
+    let carried = NodeId::from_ed25519_secret(&seed);
+    let home = invited("invite-key-spent", seed).await;
+    let spent = [0x7e; 32];
+    let spent_key = NodeId::from_ed25519_secret(&spent);
+    let no_steps = |ran: &Ran| {
+        assert!(!ran.refusal().contains("swoosh leave"), "{}", ran.refusal());
+    };
+
+    // Its date passed: the clock is past the 90 days it runs.
+    let stdin = format!("{}\n", carrying(spent, "runner"));
+    let before = snapshot(home.dir());
+    let ran = run(
+        &home,
+        Setup {
+            stdin: &stdin,
+            now: at(now() + 91 * DAY),
+            ..Setup::default()
+        },
+    )
+    .await;
+    refused_before_writing(&ran, "this invite ended on ", &home, &before);
+    no_steps(&ran);
+
+    let revoke = |home: &Home, key: nauthy::VerifyKey| {
+        swoosh::revoked::add(
+            &swoosh::testkit::lock(),
+            home,
+            [nauthy::Revocation::Key(key)],
+        )
+        .unwrap();
+    };
+    revoke(&home, spent_key.verify_key().unwrap());
+    let before = snapshot(home.dir());
+    let ran = join(&home, &carrying(spent, "runner")).await;
+    refused_before_writing(&ran, REVOKED, &home, &before);
+    no_steps(&ran);
+
+    revoke(&home, TestRoot::seeded(ROOT).verify_key());
+    let before = snapshot(home.dir());
+    let ran = join(&home, &carrying([0x7f; 32], "runner")).await;
+    let root_revoked = format!(
+        "root:{} was revoked on this machine\n  Recovery is a new root.",
+        root(ROOT)
+    );
+    refused_before_writing(&ran, &root_revoked, &home, &before);
+    no_steps(&ran);
+    assert_eq!(
+        swoosh::testkit::stored_key(&swoosh::key_file::KeyFile::machine(&home)),
+        carried,
+        "the machine keeps its key"
+    );
+
+    // The same revoked invite after the steps were followed anyway: `leave` keeps the revocations.
+    let left = invited("invite-key-spent-left", seed).await;
+    revoke(&left, spent_key.verify_key().unwrap());
+    leave_tests::leave(&left, &[]).await.left();
+    let before = snapshot(left.dir());
+    let ran = join(&left, &carrying(spent, "runner")).await;
+    refused_before_writing(&ran, REVOKED, &left, &before);
+    for home in [home, left] {
         let _ = std::fs::remove_dir_all(home.dir());
     }
 }

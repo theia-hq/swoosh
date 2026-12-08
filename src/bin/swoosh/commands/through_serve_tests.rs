@@ -2115,7 +2115,7 @@ async fn the_probe_rule_is_one_table() {
         assert!(matches!(rule(probed, Some(Lock::Free)), Ok(Found::Absent)));
     }
     for (probed, line) in unanswered() {
-        let refused = rule(probed, Some(Lock::Serving)).err().unwrap();
+        let refused = rule(probed, Some(Lock::Serving(None))).err().unwrap();
         assert_eq!(printed(&refused), line);
     }
     for (probed, line) in unanswered() {
@@ -2129,7 +2129,7 @@ async fn the_probe_rule_is_one_table() {
     let locks = [
         None,
         Some(Lock::Free),
-        Some(Lock::Serving),
+        Some(Lock::Serving(None)),
         Some(Lock::Replacing),
     ];
     // Another version is its line whatever the lock says, and never no `serve`.
@@ -2145,7 +2145,7 @@ async fn the_probe_rule_is_one_table() {
     let silent = || Probed::Silent {
         phase: "response read",
     };
-    for lock in [None, Some(Lock::Serving), Some(Lock::Replacing)] {
+    for lock in [None, Some(Lock::Serving(None)), Some(Lock::Replacing)] {
         let refused = rule(silent(), lock).err().unwrap();
         assert_eq!(
             printed(&refused),
@@ -2162,7 +2162,7 @@ async fn the_probe_rule_is_one_table() {
         printed(&rule(Probed::Dropped, Some(Lock::Replacing)).err().unwrap()),
         REPLACING
     );
-    for lock in [None, Some(Lock::Serving)] {
+    for lock in [None, Some(Lock::Serving(None))] {
         let refused = rule(Probed::Dropped, lock).err().unwrap();
         assert_eq!(
             printed(&refused),

@@ -41,6 +41,8 @@ fn read_report(home: &Home, error: ReadError) -> eyre::Report {
             error.into()
         }
         ReadError::Daemon(error) => eyre::eyre!("{}", Escaped(&error.to_string())),
+        // The finder's own lines: a `serve` holds this home and nothing answered.
+        ReadError::Unreached(report) => report,
         // A definition or list refusal names no file, so the line under it says where it is. Its text is
         // swoosh's own, an operand's position and cause, never the file's.
         error @ (ReadError::File(ServeTomlError::Definition(_)) | ReadError::List(_)) => {

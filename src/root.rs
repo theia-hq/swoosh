@@ -1150,8 +1150,10 @@ impl Root {
     }
 
     /// Hand the live device named `name`, whose key came in its invite, a new key made here, running
-    /// `duration` from now. The old key leaves the row and is not revoked: its ids stay in the row, so its
-    /// invite works to its own date and a revoke of the device still ends it.
+    /// `duration` from now. The old key leaves the row and is not revoked: its ids stay in the row, so it
+    /// stays admitted to its last standing's end and a revoke of the device still ends it. That end is the
+    /// row's `until`, never `invite_until`: a bound renewal moves the first and not the second, and any
+    /// holder of the old key picks that renewal up.
     pub fn rekey(&mut self, name: &DeviceLabel, duration: Duration) -> Result<Rekeyed, RootError> {
         self.act.records().check_own_name(name, NewDevice::NewKey)?;
         self.act.records().check_rekey(name)?;
@@ -1163,7 +1165,8 @@ impl Root {
         let until = now.saturating_add(duration.as_secs());
         let (standing, id) = self.sign_member(key, until)?;
         let row = &mut self.act.book.rows[index];
-        let old_invite_until = row.invite_until;
+        let old_key = row.node;
+        let old_until = row.until;
         self.act.replaced.push(row.node);
         row.node = key;
         row.ids.retain(|id| id.expires > now);
@@ -1178,7 +1181,8 @@ impl Root {
             standing,
             seed,
             until,
-            old_invite_until,
+            old_key,
+            old_until,
         })
     }
 
@@ -2751,8 +2755,11 @@ pub struct Rekeyed {
     pub seed: Zeroizing<[u8; 32]>,
     /// When the new standing ends, in unix seconds.
     pub until: u64,
-    /// When the invite that carried the old key ended, in unix seconds; 0 if none did.
-    pub old_invite_until: u64,
+    /// The key the device held before: still one of the devices until `old_until`, though no longer named.
+    pub old_key: VerifyKey,
+    /// When the old key's last standing ends, in unix seconds: the end of its admission, read before the
+    /// row moved to the new key.
+    pub old_until: u64,
 }
 
 /// A fresh random device key: its seed, and the key.
