@@ -107,6 +107,18 @@ swoosh join --switch
 `--switch` makes this machine a device of the new root and stops it trusting the old one. A `swoosh serve` here
 ends the sessions it admitted under the old root.
 
+## this invite was revoked on this machine
+
+<!-- pending live-run: revoked-invite -->
+```
+error: this invite was revoked on this machine
+  Ask whoever holds the root for a new invite.
+```
+
+This machine's own revocations, or the list it holds from the invite's root, revoke this invite or the key it is
+for. `swoosh leave` keeps this machine's own revocations, so it does not clear a refusal that comes from them.
+Ask whoever holds the root for a new invite.
+
 ## this invite ends sooner than this machine's current one
 
 <!-- pending live-run: R10 -->
