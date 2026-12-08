@@ -412,6 +412,18 @@ fn a_wide_path_prints_whole_and_names_no_command() {
         typed_path_row("copy", &at(300)),
         format!("  copy\n    {}", at(300).display())
     );
+    // `copy` and `file` are one block with one value column: a copy that fits beside its label stacks
+    // with a file that does not, never beside it.
+    let near = KeyFile::copy(&at(72));
+    assert_eq!(
+        near.refuse(loose()).to_string(),
+        format!(
+            "the copy's key file gives other users access\n  copy\n    {}\n  file\n    {}\n  \
+             Take that access off the file.",
+            at(72).display(),
+            near.path().display()
+        )
+    );
 }
 
 /// A refusal has no source, so `{report:#}` prints its words alone, and its `Debug` names whose file and the
