@@ -131,7 +131,7 @@ fn serving_block(
 ) -> eyre::Result<String> {
     let mut out = Vec::new();
     crate::screen::Screen::default()
-        .block(Serving::of(started, saved, manifest).block())
+        .block(Serving::of(started, saved, &[], manifest).block())
         .write(&mut out)?;
     Ok(String::from_utf8(out)?)
 }
@@ -163,7 +163,7 @@ fn render_banner(serving: &Serving<'_>, name: Option<&str>, stop: Stop) -> Strin
 /// takes, as a pipe reads it.
 pub(crate) fn banner_for(reach: &Reachable) -> String {
     let manifest = default_manifest();
-    let serving = Serving::of(&swoosh::serve::Started::Default, None, &manifest);
+    let serving = Serving::of(&swoosh::serve::Started::Default, None, &[], &manifest);
     let rows = ReachRows::of(reach, Scope::Banner);
     let mut out = Vec::new();
     banner(
@@ -389,7 +389,7 @@ fn status_lists_this_computer_beside_unknown() {
 #[test]
 fn the_whole_banner_holds_the_law() {
     let manifest = default_manifest();
-    let serving = Serving::of(&swoosh::serve::Started::Default, None, &manifest);
+    let serving = Serving::of(&swoosh::serve::Started::Default, None, &[], &manifest);
     let key = "ed01w5exaalx3vluasmzukqiau3bzrvxovdjqj6js46cg337q5ujmlwq";
     let ends = [
         None,
@@ -566,6 +566,7 @@ fn the_banner_frames_selection_actual_targets_and_how_to_stop() {
     let serving = Serving::of(
         &swoosh::serve::Started::Default,
         Some(&swoosh::serve::Started::Default),
+        &[],
         &manifest,
     );
     // `reach` sits under the key, with its values in the key's column; the stop line is a block of its
@@ -614,7 +615,7 @@ fn the_banner_frames_selection_actual_targets_and_how_to_stop() {
 #[test]
 fn the_head_names_this_machine() {
     let manifest = default_manifest();
-    let serving = Serving::of(&swoosh::serve::Started::Default, None, &manifest);
+    let serving = Serving::of(&swoosh::serve::Started::Default, None, &[], &manifest);
     let named = render_banner(&serving, Some("me/miraclx-mbp"), at_a_terminal());
     assert!(
         named.starts_with(
@@ -704,7 +705,7 @@ fn serving_rows_keep_bound_only_and_adjacent_saved_alternatives() {
     // At a terminal `anyone` is styled as a risk, and nothing else in the block but its title.
     let mut terminal = anstream::AutoStream::always(Vec::new());
     crate::screen::Screen::default()
-        .block(Serving::of(&started, Some(&saved), &manifest).block())
+        .block(Serving::of(&started, Some(&saved), &[], &manifest).block())
         .write(&mut terminal)
         .unwrap();
     let styled = String::from_utf8(terminal.into_inner()).unwrap();
@@ -724,6 +725,20 @@ fn serving_rows_keep_bound_only_and_adjacent_saved_alternatives() {
     assert!(!unavailable.contains("saved for bare start"));
     assert!(!unavailable.contains("saved services  apply"));
     assert!(unavailable.contains("file:/some logs"));
+    // An off service reads `off`, over `anyone` too, as `status` marks it; the rest read as before.
+    let off = ["logs".to_owned()];
+    let mut marked = Vec::new();
+    crate::screen::Screen::default()
+        .block(Serving::of(&started, Some(&saved), &off, &manifest).block())
+        .write(&mut marked)
+        .unwrap();
+    assert_eq!(
+        String::from_utf8(marked).unwrap(),
+        out.replace(
+            "  logs            anyone                file:/some logs\n",
+            "  logs            off                   file:/some logs\n"
+        )
+    );
 }
 
 #[test]
@@ -772,7 +787,7 @@ fn a_banner_on_a_closed_pipe_is_an_error() {
     use crate::commands::through_serve::tests::Unwritable;
 
     let manifest = default_manifest();
-    let serving = Serving::of(&swoosh::serve::Started::Default, None, &manifest);
+    let serving = Serving::of(&swoosh::serve::Started::Default, None, &[], &manifest);
     let reach = ReachRows::of(
         &reachable(Internet::On, Lan::Announced, host(&[LOOPBACK])),
         Scope::Banner,
@@ -828,7 +843,7 @@ fn press_ctrl_c_only_for_a_person() {
     assert_eq!(Reader::of(supervised(env(&[])), false), Reader::Log);
     // Only a person's banner closes on the line.
     let manifest = default_manifest();
-    let serving = Serving::of(&swoosh::serve::Started::Default, None, &manifest);
+    let serving = Serving::of(&swoosh::serve::Started::Default, None, &[], &manifest);
     let person = render_banner(&serving, None, at_a_terminal());
     assert!(person.ends_with("\n\nPress ctrl-c to stop.\n"), "{person}");
     let log = render_banner(
@@ -868,7 +883,7 @@ fn serve_help_points_at_the_login_page() {
             .is_file()
     );
     let manifest = default_manifest();
-    let serving = Serving::of(&swoosh::serve::Started::Default, None, &manifest);
+    let serving = Serving::of(&swoosh::serve::Started::Default, None, &[], &manifest);
     let banner = render_banner(&serving, Some("me/nas"), at_a_terminal());
     assert!(
         !banner.contains("login") && !banner.contains("reboot"),

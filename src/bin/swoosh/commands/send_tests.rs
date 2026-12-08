@@ -567,12 +567,12 @@ async fn send_ends_when_the_machine_is_unreached_before_any_file() {
                     "no route",
                 )))
             },
-            "connect to peer: no route".to_owned(),
+            "could not reach me/nas".to_owned(),
         ),
         (
             "to",
             || Answer::Refuse(OpenRefusal::Timeout),
-            "connect to peer: timed out".to_owned(),
+            "could not reach me/nas".to_owned(),
         ),
     ];
     for (tag, answer, line) in cases {
@@ -609,13 +609,7 @@ async fn send_ends_when_the_machine_is_unreached_before_any_file() {
     let home = empty_home("unreached");
     let ran = by_own_bind(&hostile, &peers, &home, node.node_id(), &machine).await;
     let report = ran.ended.expect_err("the run ended non-zero");
-    assert!(
-        format!("{report:#}").starts_with(&format!(
-            "could not reach {}: connect to peer: closed by peer",
-            hostile.peer
-        )),
-        "{report:#}"
-    );
+    assert_eq!(format!("{report:#}"), "could not reach that machine");
     assert_eq!(ran.err, "", "no skip line");
 
     // By own bind: the machine takes every request and answers none, so each open runs out of time.
@@ -873,7 +867,7 @@ async fn send_skips_an_unreached_file_after_one_was_admitted() {
     assert_eq!(skipped.len(), 1, "{}", ran.err);
     let (name, line) = skipped[0];
     assert!(!sent.contains(&name), "{name} was sent and skipped");
-    assert_eq!(line, "connect to peer: no route");
+    assert_eq!(line, "could not reach me/nas");
     let heard = tokio::time::timeout(ROW_BOUND, resident)
         .await
         .unwrap()
@@ -1435,12 +1429,12 @@ async fn a_hostile_refusal_prints_escaped() {
     );
 }
 
-/// A peer that closes the dial gives a reason, and the run ends with the connect chain that carries it:
-/// a carriage return, an ESC CSI sequence and a bidi override there print as escapes, so the reason
-/// cannot erase the error and draw a `sent` line in its place. Driven by own bind over a transport whose
-/// dial fails with that reason, so it is `send`'s own dial this pins.
+/// A peer that closes the dial gives a reason, holding a carriage return, an ESC CSI sequence and a bidi
+/// override, and the run ends on the head alone: none of the reason reaches the line, so it cannot erase
+/// the error and draw a `sent` line in its place. Driven by own bind over a transport whose dial fails
+/// with that reason, so it is `send`'s own dial this pins.
 #[tokio::test]
-async fn a_hostile_connect_failure_prints_escaped() {
+async fn a_hostile_connect_failure_prints_none_of_the_peers_text() {
     let at = HostilePeer::node_id().to_string();
     let cmd = send(&["/etc/hosts", &at]);
     let peer = cmd.peer.machine(&Contacts::default()).unwrap();
@@ -1456,13 +1450,7 @@ async fn a_hostile_connect_failure_prints_escaped() {
         "{:#}",
         ran.ended.expect_err("an unreached machine ends the run")
     );
-    assert!(
-        error.starts_with(&format!(
-            "could not reach {}: connect to peer: closed by peer: no\\r",
-            cmd.peer
-        )),
-        "{error}"
-    );
+    assert_eq!(error, "could not reach that machine");
     assert!(
         !error.contains('\r') && !error.contains('\u{1b}'),
         "{error:?}"

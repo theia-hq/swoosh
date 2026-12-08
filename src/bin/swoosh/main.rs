@@ -3018,6 +3018,25 @@ mod tests {
             "DEBUG swoosh::cause: error chain=could not reach me/nas: a peer said\\r\\nERROR \
              forged\\u{1b}[31m\n"
         );
+        // A dial that reached nothing prints the head alone, so how it failed reaches the log there.
+        let machine = swoosh::peer::Peer::Raw(bifrost::NodeId::from_ed25519_secret(&[0x1a; 32]))
+            .machine(&swoosh::contacts::Contacts::default())
+            .unwrap();
+        let bound = swoosh::transport::Bound {
+            local: false,
+            reach: swoosh::transport::Reach::default(),
+        };
+        assert_eq!(
+            formatted(Some("swoosh::cause=debug"), || {
+                let _line = swoosh::reach::open_failed(
+                    &machine,
+                    swoosh::peers::OpenError::Unreachable(swoosh::peers::DialFailure::TimedOut),
+                    &bound,
+                );
+            }),
+            "DEBUG swoosh::cause: error chain=could not reach that machine: timed out after 10s with no \
+             response\n"
+        );
     }
 
     /// A key nobody can hold is refused where it enters: typed (as a contact's root or device) with the

@@ -362,10 +362,7 @@ fn one_open_table_for_the_probe_verbs() {
             &own,
         )
         .await;
-        assert_eq!(
-            speed.error.as_deref(),
-            Some("could not reach me/nas: timed out after 10s with no response")
-        );
+        assert_eq!(speed.error.as_deref(), Some("could not reach me/nas"));
     });
 }
 
