@@ -224,7 +224,8 @@ async fn a_group_or_world_readable_key_is_refused_with_a_chmod_hint() {
     assert_eq!(
         format!("{error:#}"),
         format!(
-            "this machine's key file gives other users access\n  file   {0}\n\nTo fix it:\n  chmod 600 -- '{0}'",
+            "this machine's key file gives other users access\n{}\n\nTo fix it:\n  chmod 600 -- '{}'",
+            crate::escape::typed_path_row("file", &path),
             path.display()
         )
     );
@@ -1716,11 +1717,8 @@ async fn a_make_refused_by_its_key_file_says_the_files_words() {
     assert_eq!(
         printed,
         format!(
-            "could not access this machine's key file\n  file   {}\n  {}",
-            crate::escape::peer_cell(
-                &file.path().to_string_lossy(),
-                crate::escape::room("  file   ".len())
-            ),
+            "could not access this machine's key file\n{}\n  {}",
+            crate::escape::typed_path_row("file", file.path()),
             super::MADE_NO_KEY
         )
     );
@@ -1749,7 +1747,7 @@ async fn a_make_refused_with_a_fix_keeps_the_fix_last() {
     assert_eq!(
         printed,
         "this machine's key file gives other users access\n  \
-         file   /h/machine/key\n  \
+         file  /h/machine/key\n  \
          This command made no key.\n\n\
          To fix it:\n  \
          chmod 600 -- /h/machine/key"

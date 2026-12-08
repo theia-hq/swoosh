@@ -8,7 +8,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use clap::Args;
-use swoosh::escape::{command_path, path_cell};
+use swoosh::escape::{command_path, typed_path_row};
 use swoosh::home::Home;
 use swoosh::root::Copied;
 
@@ -36,16 +36,16 @@ impl BackupCmd {
 /// What a backup into `dir` says: where the root is now, and, when a key the copy held was replaced by this
 /// machine's, whatever locked it, a warning, never silence.
 pub(super) fn said(dir: &Path, copied: Copied) -> String {
-    // The directory as its row shows it, escaped and cut to the row's room; as a command names it, so the
-    // command runs as pasted.
-    let (row, typed) = (path_cell(dir), command_path(dir));
+    // The directory as its row shows it, escaped and whole; as a command names it, so the command runs as
+    // pasted.
+    let (row, typed) = (typed_path_row("copy", dir), command_path(dir));
     let lines = format!(
-        "Copied your root.\n  copy   {row}\nYour root is still on this machine.\nTo take it off:\n  swoosh root \
+        "Copied your root.\n{row}\nYour root is still on this machine.\nTo take it off:\n  swoosh root \
          forget {typed}\n"
     );
     match copied {
         Copied::Replaced => format!(
-            "{lines}warning: the copy was locked differently or damaged, so it was replaced\n  copy   {row}\n  It \
+            "{lines}warning: the copy was locked differently or damaged, so it was replaced\n{row}\n  It \
              now opens with your root's passphrase on this machine.\n  If you gave the copy its own passphrase, \
              set it again:\n    swoosh root lock passphrase {typed}\n"
         ),
