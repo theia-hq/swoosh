@@ -228,12 +228,15 @@ Connection closed by UNKNOWN port 65535
 
 `nas` does not list the service. Run that command on `nas`.
 
-<!-- pending live-run: R10 -->
+<!-- live-run: sample output from a Mac; `nas` stands in for the machine's name, and keys differ on every run -->
 ```
+First connection to me/nas; its key:
+  ed012f2dq3gxepxgdep2ecnfxwhszspski47kdkrw2agxo2qrzh6ysja
 error: me/nas refused ssh
   ssh was turned off or removed on nas, or nas is too busy to take it now.
   On nas, run this to see which:
     swoosh status
+Connection closed by UNKNOWN port 65535
 ```
 
 ```
@@ -305,7 +308,7 @@ If it lists the service and the probe still fails, stop `swoosh serve` there and
 
 ## warning: a connection to me/nas failed
 
-<!-- pending live-run: R10 -->
+<!-- live-run: sample output from a Mac; `nas` stands in for the machine's name -->
 ```
 warning: a connection to me/nas failed: unreachable
   Still listening for new connections.

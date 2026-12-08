@@ -13,13 +13,13 @@ Usage: swoosh leave [OPTIONS]
 **Example.** `swoosh leave` on a machine you no longer use as a device prints the root it left, whole, and
 how to remove it from your root:
 
-<!-- pending live-run: R4 -->
+<!-- live-run: sample output from a Mac; `laptop` stands in for this computer's name, and the key and date differ on every run -->
 ```console
 $ swoosh leave
 This machine no longer trusts this root:
-  root:ed01gp5qknxyaz6hkcitt2cwafw3p4mqrdv7eoj5nlsb2u3yfxhqmwtc
+  root:ed01qoi6hnvbngko76gw7bcy2rih3ooods4qaf4bx75zl3amjcvvkzaq
 
-Your root still lists this machine as me/laptop until 28 Feb 2027.
+Your root still lists this machine as me/laptop until 8 Mar 2027.
 To revoke it, run this where your root is kept:
   swoosh revoke me/laptop
 ```

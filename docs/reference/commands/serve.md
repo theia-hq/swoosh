@@ -78,8 +78,8 @@ lines are dropped and a line says how many.
 The banner prints on stdout when `serve` is ready. It gives this machine's name when it has one, its key,
 how it is reached under `reach`, and what it serves. The `selection` row says where the list came from: `this run
 only (not saved)`, `saved services, adjusted for this run`, `saved services` or `default services`. Each service
-shows who it is open to: `your devices`, or `anyone` where `--public` or `--public-unsafe` opened it. With `--expires` the banner ends with when `serve`
-stops. At a terminal, with no service manager running `serve`, it ends with `Press ctrl-c to stop.` To start
+shows who it is open to: `your devices`, `anyone` where `--public` or `--public-unsafe` opened it, or `off`.
+With `--expires` the banner ends with when `serve` stops. At a terminal, with no service manager running `serve`, it ends with `Press ctrl-c to stop.` To start
 `serve` at login, see [Run swoosh at login](../../use-cases/run-at-login.md). Output from a new home with no
 name, run from a script, so without the ctrl-c line:
 

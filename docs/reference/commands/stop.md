@@ -12,10 +12,10 @@ Usage: swoosh stop [OPTIONS] [me/<name>]
 
 **Example.** End a CI runner's hold early, from your laptop:
 
-<!-- pending live-run: R9 -->
+<!-- live-run: sample output from a Mac; the key differs on every run -->
 ```console
 $ swoosh stop me/ci-runner
-Stopped me/ci-runner (ed01q7m2xk4p…).
+Stopped me/ci-runner (ed01vzbtwxts…).
 It serves again when swoosh serve next runs on ci-runner.
 ```
 
@@ -30,7 +30,7 @@ stopped it: `Stopped by me/laptop (ed01h9v2d8t3…).`
 Just after swoosh serve starts, a machine does not take a stop from another device until it has
 [synced with your devices](sync.md). Each refusal puts one sentence on a line:
 
-<!-- pending live-run: R9 -->
+<!-- live-run: sample output from a Mac; the three errors come from three runs, and the first also prints the usage -->
 ```console
 $ swoosh stop ci-runner
 error: swoosh stop takes one of your machines: swoosh stop me/ci-runner
