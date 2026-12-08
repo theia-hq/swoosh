@@ -1234,9 +1234,10 @@ fn serve_ends() -> Vec<(&'static str, String, String)> {
 }
 
 /// A `file:` target typed to name a file that is not there refuses before the lock: exit 1, the path as it
-/// was typed, and no lock file or socket left. A path under a file, not a directory, is not there either. A
-/// path that cannot be checked starts as it always did, and so does a file that is there. Red when the run
-/// starts, or the path prints anchored.
+/// was typed, and no lock file or socket left. So does a named `recv:` directory that is not there, which is
+/// never made; `recv:` alone is the inbox, made when absent, so it is never refused. A path under a file,
+/// not a directory, is not there either. A path that cannot be checked starts as it always did, and so does
+/// a file that is there. Red when the run starts, or the path prints anchored.
 #[test]
 fn a_missing_file_target_refuses_before_bind() {
     let scratch = ProcessScratch::new("missing");
@@ -1245,9 +1246,13 @@ fn a_missing_file_target_refuses_before_bind() {
     std::fs::write(scratch.base.join("here.txt"), "bytes").expect("a file to serve");
     let absent = scratch.base.join("gone.txt");
     let with = format!("doc=file:{}", absent.display());
+    let no_dir = scratch.base.join("no").join("such");
+    let recv = format!("recv:{}", no_dir.display());
     for (args, typed) in [
         (vec!["doc=file:missing.txt"], "missing.txt".to_owned()),
         (vec!["--with", &with], absent.display().to_string()),
+        (vec![recv.as_str()], no_dir.display().to_string()),
+        (vec!["drop=recv:missing"], "missing".to_owned()),
         (
             vec!["doc=file:here.txt/inside"],
             "here.txt/inside".to_owned(),
@@ -1268,6 +1273,11 @@ fn a_missing_file_target_refuses_before_bind() {
         assert!(!home.serve_lock().exists(), "{args:?} takes no lock");
         assert!(!socket.exists(), "{args:?} leaves no socket");
     }
+    assert!(!no_dir.exists(), "a named directory is never made");
+    assert!(
+        swoosh::serve::MissingFile::check(["drop=recv:"]).is_ok(),
+        "the inbox is made when absent, never refused"
+    );
     let shut = scratch.base.join("shut");
     std::fs::create_dir(&shut).expect("a directory to close");
     let _closed = Closed::shut(&shut);
