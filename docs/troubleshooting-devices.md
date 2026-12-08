@@ -109,7 +109,7 @@ ends the sessions it admitted under the old root.
 
 ## this invite was revoked on this machine
 
-<!-- pending live-run: revoked-invite -->
+<!-- live-run: sample output from a Mac -->
 ```
 error: this invite was revoked on this machine
   Ask whoever holds the root for a new invite.
