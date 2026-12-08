@@ -28,7 +28,7 @@ Usage: swoosh root backup [OPTIONS] <dir>
   <dir>  The directory to copy your root into
 ```
 
-<!-- pending live-run: R5 -->
+<!-- live-run: sample output from a Mac; keys, times, ports and addresses differ on every run -->
 ```console
 $ swoosh root backup /Volumes/backup/swoosh-root
 Copied your root.
@@ -56,10 +56,11 @@ Usage: swoosh root forget [OPTIONS] <dir>
   <dir>  The copy's own directory, which root backup made
 ```
 
-<!-- pending live-run: R5 -->
+<!-- live-run: sample output from a Mac; keys, times, ports and addresses differ on every run -->
 ```console
 $ swoosh root forget /Volumes/backup/swoosh-root
 Passphrase for the copy in /Volumes/backup/swoosh-root:
+
 Removed your root from this machine.
 Your root is now kept in:
   /Volumes/backup/swoosh-root
@@ -120,7 +121,7 @@ Usage: swoosh root lock [OPTIONS] [method] [dir]
 On macOS, `touch-id` is a second method. A bare `swoosh root lock` shows the locks and changes nothing. It
 asks for no passphrase and no touch:
 
-<!-- pending live-run: R5 -->
+<!-- live-run: sample output from a Mac; keys, times, ports and addresses differ on every run -->
 ```console
 $ swoosh root lock
 Your root opens with a passphrase.
@@ -142,13 +143,16 @@ a method nor a directory (a directory has a `/`) is refused with `not a lock met
 `swoosh root lock passphrase` asks for the current passphrase, then a new one. Other copies keep the old
 one. Name a copy to change that copy instead: `swoosh root lock passphrase <dir>`.
 
-<!-- pending live-run: R5 -->
+<!-- live-run: sample output from a Mac; keys, times, ports and addresses differ on every run -->
 ```console
 $ swoosh root lock passphrase
 Root passphrase:
+
 Choose a passphrase of at least 15 characters, or press Enter for one.
 Passphrase:
+
 Type it again:
+
 Changed your root's passphrase on this machine.
 Other copies keep the old one.
 ```

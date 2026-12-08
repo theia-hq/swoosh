@@ -17,11 +17,13 @@ flags through. Everything after `--` goes to ssh as it is.
 The first time this home connects to a machine, `ssh` prints on stderr the machine's key, whole, on the line
 after its name, then runs ssh:
 
-<!-- pending live-run: R9 -->
+<!-- live-run: sample output; the first connection to a machine; the command's own output follows the stderr lines; keys differ on every run -->
 ```console
-$ swoosh ssh me/desk -- ls
-First connection to me/desk; its key:
-  ed01slc6uxmtglqlm77rtvyq6mkcwkd5nhumkipcpkgoemdmxchhoa6a
+$ swoosh ssh me/nas -- echo hello-from-nas
+First connection to me/nas; its key:
+  ed012f2dq3gxepxgdep2ecnfxwhszspski47kdkrw2agxo2qrzh6ysja
+Warning: Permanently added 'ed012f2dq3gxepxgdep2ecnfxwhszspski47kdkrw2agxo2qrzh6ysja' (ED25519) to the list of known hosts.
+hello-from-nas
 ```
 
 A machine you gave as a key or a link reads `that machine`. The line records the key. It does not say the key was
@@ -35,6 +37,7 @@ connection ssh records the machine's ssh key there, filed under its swoosh key s
 ssh key on a later connection is refused.
 
 If the system has no `ssh`, `swoosh ssh` stops with `error: ssh is not on your PATH`. Any other failure to start it prints
-`error: could not run ssh`, with the reason when swoosh has words for it.
+`error: could not run ssh`, with the reason when swoosh has words for it. When swoosh refuses the connection, ssh
+adds its own last line, `Connection closed by UNKNOWN port 65535`, and the exit code is 255.
 
 See also [Commands index](../commands.md) and [Common options](../commands.md#common-options).

@@ -14,11 +14,11 @@ Usage: swoosh join [OPTIONS] [invite]
 **Example.** `swoosh join < laptop.invite` reads the invite from a file. It prints the root this machine now
 trusts, once and whole:
 
-<!-- pending live-run: R4 -->
+<!-- live-run: sample output from a Mac; keys, times, ports and addresses differ on every run -->
 ```console
 $ swoosh join < laptop.invite
-This machine is now me/laptop, a device of this root, until 28 Feb 2027:
-  root:ed01gp5qknxyaz6hkcitt2cwafw3p4mqrdv7eoj5nlsb2u3yfxhqmwtc
+This machine is now me/laptop, a device of this root, until 8 Mar 2027:
+  root:ed01sm4c3hobultxwwkplaetwvux7rqvc5q5uad7mtwcynhneuulxxca
 
 An invite alone does not prove who sent it.
 On the machine that keeps your root, check that swoosh status shows that root.

@@ -16,7 +16,7 @@ one service on their machine, and they get nothing on yours.
 On their machine, install swoosh ([Getting started](../getting-started.md)). `swoosh join` makes the machine's
 key and prints the command to run on your own machine:
 
-<!-- pending live-run: R4 -->
+<!-- live-run: sample output from a terminal; the name `grandma-pc` stands in for this computer's hostname, and the key differs on every run -->
 ```console
 $ swoosh join
 Made this machine's key, with no lock.
@@ -24,7 +24,7 @@ Made this machine's key, with no lock.
 To get an invite for this machine, run this where your root is kept,
 or on your first machine if you have no root yet:
 
-  swoosh invite grandma-pc ed01xit3ttgrt4l2amqm3dne66e2ohl3y2w7g7khznwcxqszwxskcpma
+  swoosh invite grandma-pc ed0137rfucihibjwsdw5nfjkzhx6m5azcpy5ebmhsjmlpytntbl7rodq
 
 The name comes from this machine's hostname.
 

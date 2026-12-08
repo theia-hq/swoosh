@@ -44,16 +44,16 @@ root once from the `key` row under `your root` in `swoosh status` on her own mac
 `swoosh contact add` saves any key it is given, and the link then goes to whoever holds that key. Check the
 key with her by another channel, not the message it came in, before you save it:
 
-<!-- pending live-run: R8 -->
+<!-- live-run: sample output; the link is cut, and keys, times and dates differ on every run -->
 ```console
-$ swoosh contact add mum root:ed01zibx54izhzvodbuvdr73lm5ni5wogaogvwldra55m6r3m3dqomca
-Saved root:ed01zibx54iz… as mum's root.
+$ swoosh contact add mum root:ed01ks3falbutbzycnigcha26hwq6ai463m47efibk2oevp6peauee6q
+Saved root:ed01ks3falbu… as mum's root.
 
 $ swoosh share tv mum --expires 30d
-All of mum's machines can reach tv (127.0.0.1:8096 on this machine) until 6 Jan 2027 (30d).
+All of mum's machines can reach tv (127.0.0.1:8096 on this machine) until 7 Jan 2027 (30d).
 The link works while this machine serves tv.
 
-swoosh:ed016uhcii7rrh32jb76cdssftkzbdrlkfc7nad3veish26j5jtw54ua.clvqecx6aefa6ylvorug64tjor4v6ytpovxgicrymvsdaml2nfrhqnju…
+swoosh:ed01d5vj42hujwxoit7id6qkxw4rxzu7s3phqfxfrozuxyhwb737qenq.clvqecx6aefa6ylvorug64tjor4v6ytpovxgicrymvsdamllomzwmylm…
 
 To stop sharing with mum:
   swoosh revoke mum
@@ -90,7 +90,7 @@ Take mum off in one step. This ends every link this box gave her, on all her mac
 machine of yours gave her ends only when you revoke there too. It ends the connection, not anything she
 copied:
 
-<!-- pending live-run: R7 -->
+<!-- live-run: sample output; the link is cut, and keys, times and dates differ on every run -->
 ```console
 $ swoosh revoke mum
 Revoked mum.
@@ -106,7 +106,8 @@ Revoked mum.
   with each device (`swoosh share tv mum/phone`) instead of with mum. `swoosh revoke mum/phone` then ends
   that device's links only.
 - **A revoke needs no restart.** A running `swoosh serve` refuses the revoked link from its next
-  connection and ends the sessions open under it. See [who gets in](../keys.md#who-gets-in).
+  connection and ends the sessions open under it. A service you serve with `--public` is open to anyone, so a revoke
+  does not close it. See [who gets in](../keys.md#who-gets-in).
 
 ## Next
 
