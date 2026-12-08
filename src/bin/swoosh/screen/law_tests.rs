@@ -201,6 +201,11 @@ fn the_lock_lines_hold_the_law() {
             panic!("{breach}\n{line}");
         }
         for sentence in line.lines() {
+            // A copy's prompt sets its path whole on a line of its own at indent two: the person's text,
+            // not a sentence of ours.
+            if sentence == format!("  {}", dir.display()) {
+                continue;
+            }
             assert!(
                 sentence.starts_with(char::is_uppercase),
                 "a capital: {sentence}"

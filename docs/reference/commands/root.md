@@ -56,10 +56,12 @@ Usage: swoosh root forget [OPTIONS] <dir>
   <dir>  The copy's own directory, which root backup made
 ```
 
-<!-- live-run: sample output from a Mac; keys, times, ports and addresses differ on every run -->
+<!-- pending live-run: copy-prompt -->
 ```console
 $ swoosh root forget /Volumes/backup/swoosh-root
-Passphrase for the copy in /Volumes/backup/swoosh-root:
+Passphrase for the copy in:
+  /Volumes/backup/swoosh-root
+Passphrase:
 Removed your root from this machine.
 Your root is now kept in:
   /Volumes/backup/swoosh-root
@@ -83,10 +85,12 @@ Usage: swoosh root restore [OPTIONS] <dir>
   <dir>  The copy's own directory, which root backup made
 ```
 
-<!-- live-run: sample output from a Mac; the passphrase is typed hidden, and keys differ on every run -->
+<!-- pending live-run: copy-prompt -->
 ```console
 $ swoosh root restore /Volumes/backup/swoosh-root
-Passphrase for the copy in /Volumes/backup/swoosh-root:
+Passphrase for the copy in:
+  /Volumes/backup/swoosh-root
+Passphrase:
 Restored root:ed014i3lccsd… on this machine.
 No device answered.
 Your other devices learn of this machine the next time you use your root.
