@@ -262,18 +262,19 @@ revoke a device you no longer use; that blocks its key for good. For the others,
 link ends, or replace your root with the steps in `swoosh revoke --help`. Replacing is the costly choice: every
 device is invited again and every contact saves your new root.
 
-<!-- pending live-run: R10 -->
+<!-- live-run: sample output from a Mac; the date differs on every run -->
 ```
-error: me/laptop has <n> renewals in force
-  The earliest ends on 25 Feb 2027.
+error: me/ci-runner has 4 renewals in force
+  The earliest ends on 8 Mar 2027.
   To hand it a new key now:
-    swoosh revoke me/laptop
+    swoosh revoke me/ci-runner
   Then invite a new key:
-    swoosh invite laptop --new-key
+    swoosh invite ci-runner --new-key
 ```
 
-A device has as many renewals in force as it can hold. Wait for the earliest to end, or revoke the device and
-invite a new key.
+`swoosh invite <name> --new-key` prints this for a device whose key came in its invite. Each such invite holds
+a renewal until its date, and a device holds four at most. Wait for the earliest to end, or revoke the device
+and invite a new key.
 
 ## the list of your devices changed while this ran
 
