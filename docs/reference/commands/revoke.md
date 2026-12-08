@@ -92,15 +92,22 @@ then asks you to type the 8 characters after the key's `ed01`. Then:
 - on one of that root's devices, the machine leaves it for good;
 - for a contact's root, or a root this machine does not know, this machine never trusts it.
 
-<!-- pending live-run: R7 -->
+<!-- live-run: sample output from a Mac; the keys and the name differ on every run -->
 ```console
-$ swoosh revoke root:ed01gp5qknxyaz6hkcitt2cwafw3p4mqrdv7eoj5nlsb2u3yfxhqmwtc
-this machine is me/laptop, a device of root:ed01gp5qknxy…; it leaves that root and can never join it again.
-Type gp5qknxy to revoke this root for good: gp5qknxy
-left root:ed01gp5qknxy… for good.
+$ swoosh revoke root:ed01qoi6hnvbngko76gw7bcy2rih3ooods4qaf4bx75zl3amjcvvkzaq
+this machine is me/box, a device of root:ed01qoi6hnvb…; it leaves that root and can never join it again.
+Type qoi6hnvb to revoke this root for good: qoi6hnvb
+left root:ed01qoi6hnvb… for good.
 to join a new root:
   swoosh join
+Sessions from devices of root:ed01qoi6hnvb… end now,
+yours too if you reached this machine as one.
+Sessions through links this machine made stay open.
 ```
+
+The last three lines print only when `swoosh serve` runs on this machine and this machine trusted that root
+until now. They say that sessions from that root's
+devices end now, yours too if you reached this machine as one, and that sessions through links stay open.
 
 Given the key of a device this machine knows, yours or a contact's, and no root it knows, it refuses and
 names the command to use instead.
