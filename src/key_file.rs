@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use keystore::{Method, NewLock, Protection, PublicKey, Secret, Stored, Unlock};
 
-use crate::escape::{Escaped, columns, path_cell, room, typed_path_row};
+use crate::escape::{Escaped, columns, path_cell, room, typed_path_row, typed_path_rows};
 use crate::home::Home;
 
 /// Whose key a key file holds, as a person knows it: the words every refusal of the file is said in.
@@ -494,9 +494,15 @@ impl Refused {
         }
     }
 
-    /// The `file` row: swoosh's own path, escaped, never the path the key store acted on.
-    fn file_row(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "\n{}", typed_path_row("file", &self.0.path))
+    /// The `copy` row, for a copy, then the `file` row: swoosh's own path, escaped, never the path the key
+    /// store acted on. One block, so both values share one column, beside their labels or stacked.
+    fn path_rows(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let file = ("file", self.0.path.as_path());
+        let rows = match &self.0.whose {
+            Whose::Copy(dir) => typed_path_rows(PATH_COLUMN, &[("copy", dir.as_ref()), file]),
+            Whose::Machine | Whose::Root => typed_path_rows(PATH_COLUMN, &[file]),
+        };
+        write!(f, "\n{rows}")
     }
 
     /// The home holding the file: the directory above `machine/` for this machine's key, the one holding
@@ -531,26 +537,22 @@ impl fmt::Display for Refused {
             // keep off the line.
             Cause::Link => {
                 write!(f, "{file} is a link")?;
-                self.copy_row(f)?;
-                self.file_row(f)?;
+                self.path_rows(f)?;
                 return f.write_str("\n  The key file must be the file itself, not a link to it.");
             }
         };
         match error {
             Error::Io { .. } => {
                 write!(f, "could not access {file}")?;
-                self.copy_row(f)?;
-                self.file_row(f)
+                self.path_rows(f)
             }
             Error::NotAFile { .. } => {
                 write!(f, "{file} is not a regular file")?;
-                self.copy_row(f)?;
-                self.file_row(f)
+                self.path_rows(f)
             }
             Error::Permissive { .. } => {
                 write!(f, "{file} gives other users access")?;
-                self.copy_row(f)?;
-                self.file_row(f)?;
+                self.path_rows(f)?;
                 // A command a person pastes runs as printed, or is not printed: one cut to fit its line
                 // would not run. Without one, the screen still says what to do.
                 match crate::escape::shell_operand(&self.0.path) {
@@ -562,8 +564,7 @@ impl fmt::Display for Refused {
             }
             Error::Owner { .. } => {
                 write!(f, "{file} belongs to another user")?;
-                self.copy_row(f)?;
-                self.file_row(f)
+                self.path_rows(f)
             }
             Error::Format { .. } => {
                 write!(f, "{file} is not one this build reads")?;
@@ -689,6 +690,10 @@ fn variant(error: &keystore::Error) -> &'static str {
 
 /// The fix a loose file's refusal prints, before its operand.
 const CHMOD: &str = "  chmod 600 -- ";
+
+/// Where a refusal's `copy` and `file` values start, two after their labels, which are as wide.
+const PATH_COLUMN: usize = "  copy  ".len();
+const _: () = assert!("copy".len() == "file".len());
 
 #[cfg(test)]
 #[path = "key_file_tests.rs"]

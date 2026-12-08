@@ -177,7 +177,8 @@ directory only you can use.
 error: <path> does not exist
 ```
 
-`swoosh serve` was given a `file:` service whose path is not there, and refuses to start. Fix the path or take
+`swoosh serve` was given a `file:` service or a `recv:<dir>` directory that is not there, and refuses to start. For
+`recv:<dir>`, make the directory or mount its volume; `serve` does not create it. Otherwise fix the path or take
 the service out of the command.
 
 ## serve.toml

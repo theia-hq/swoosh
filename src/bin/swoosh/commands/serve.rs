@@ -402,7 +402,8 @@ impl ServeCmd {
         // Additions and exclusions are typed too, so their grammar is refused before the lock as well.
         Started::positional(&self.with, &cwd)?;
         Started::exclusions(&self.without)?;
-        // A typed file that is not there is refused before the lock, so the refusal takes and binds nothing.
+        // A typed file or receive directory that is not there is refused before the lock, so the refusal
+        // takes and binds nothing.
         swoosh::serve::MissingFile::check(typed.iter().chain(&self.with).map(String::as_str))?;
         // A reserved word saved in `serve.toml` is refused here too, reading only, so its refusal creates no
         // lock and binds nothing; the load after the lock stays the authority for every other refusal.

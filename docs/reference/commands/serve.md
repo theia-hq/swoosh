@@ -123,8 +123,11 @@ link this machine made ([`swoosh share`](share.md)), or through a service you op
 - A direct connection shows the caller this machine's address, and a relay may carry a connection and sees who
   connects to whom.
 
-A `file:` path you type that does not exist, or sits under something that is not a directory, refuses the
-start with `error: <path> does not exist` and exit 1; a target saved in `serve.toml` is not checked.
+A `file:` path or a `recv:<dir>` directory you type that does not exist, or sits under something that is not a
+directory, refuses the start with `error: <path> does not exist` and exit 1, before `serve` binds. `serve` never
+creates a named `recv:` directory, so a volume that is not mounted fails instead of filling the disk under it.
+Plain `recv:` is the default inbox, and `serve` makes it when it is absent. A target saved in `serve.toml` is not
+checked.
 Every `serve` holds its home's lock, so `swoosh stop` and `swoosh status` find it, and a second `serve` for
 the same home refuses; backgrounding is the supervisor's job. On Linux it needs `XDG_RUNTIME_DIR` set to a private directory.
 Nothing typed after `serve` is kept for the next one: the services, `--with`, `--without`, `--public`,
