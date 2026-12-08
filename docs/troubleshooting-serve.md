@@ -73,7 +73,7 @@ The command found that `swoosh serve` holds this home but could not find its soc
 through `XDG_RUNTIME_DIR`, so the two shells need the same value. If it is unset the line says so and names
 `/run/user/$(id -u)`. `swoosh stop` and `swoosh status` meet the same case. `stop` adds `Nothing was stopped.`,
 then `kill <pid>` or the line that says to end the `swoosh serve` process where it runs. `status` shows it on its
-`serving` row and prints this block on stderr.
+`serving` row and prints the same lines on stderr, without `error:` and without the lines after the third.
 
 ## swoosh serve on this machine is a different version, swoosh serve did not answer here
 

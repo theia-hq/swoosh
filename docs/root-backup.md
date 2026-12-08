@@ -19,7 +19,7 @@ that signs with your root asks for the passphrase, such as adding or revoking a 
 ```console
 $ swoosh root backup /Volumes/backup/swoosh-root
 Copied your root.
-  copy   /Volumes/backup/swoosh-root
+  copy  /Volumes/backup/swoosh-root
 Your root is still on this machine.
 To take it off:
   swoosh root forget /Volumes/backup/swoosh-root
