@@ -77,9 +77,13 @@ Added ssh to the saved list.
 Then [run `swoosh serve` at login](run-at-login.md), so the machine is reachable whenever it is on. That is
 the last thing they ever have to touch.
 
-If you cannot be on a call, `swoosh invite grandma-pc --new-key` makes an invite that carries the machine's
-key. Anyone holding it becomes `me/grandma-pc` until its date, so send it privately. On their machine, which
-must not have a key yet, `swoosh join` reads it.
+If you cannot be on a call, `swoosh invite grandma-pc --new-key` makes an invite that carries a new key for
+the machine. Anyone holding it becomes `me/grandma-pc` until its date, so send it privately. On their machine,
+which must not have a key yet, `swoosh join` reads it.
+
+A machine joined this way is not renewed on its own. Before its date, run `swoosh invite grandma-pc` where your
+root is kept; their machine picks the renewal up. Never run `--new-key` for it again: that moves
+`me/grandma-pc` to a key their machine does not have.
 
 ## Fix it from home, any time
 

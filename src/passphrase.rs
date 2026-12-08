@@ -28,7 +28,7 @@ use keystore::{Health, Locked, Method, Passphrase};
 use rand::Rng as _;
 use zeroize::Zeroizing;
 
-use crate::escape::EscapedPath;
+use crate::escape::EscapedComplete;
 use crate::key_file::{Kind, Refused};
 use crate::touch::{Touch, TouchHere, Touched};
 
@@ -95,11 +95,15 @@ pub enum Asked<'a> {
 }
 
 impl Asked<'_> {
-    /// The prompt for the passphrase that opens this key.
+    /// The prompt for the passphrase that opens this key. A copy's path stands whole on its own line, never
+    /// cut, since the person may copy it; one form for every path, so a long one does not change the shape.
     pub fn prompt(self) -> String {
         match self {
             Self::Root => "Root passphrase: ".to_owned(),
-            Self::Copy(dir) => format!("Passphrase for the copy in {}: ", EscapedPath(dir)),
+            Self::Copy(dir) => format!(
+                "Passphrase for the copy in:\n  {}\nPassphrase: ",
+                EscapedComplete(&dir.to_string_lossy())
+            ),
             Self::MachineKey => "Passphrase for this machine's key: ".to_owned(),
         }
     }
