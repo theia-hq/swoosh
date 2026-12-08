@@ -326,12 +326,13 @@ done
 # lines exempt, and only in this file: every other line here, comments included, is checked
 # like any file. The same-line allow marker is NOT honored. A new layer is one row in every copy.
 LAYERS='
+lib keystore  | keystore     |
 lib nauthy    | nauthy       |
 lib quirk     | quirk        |
 lib bifrost   | bifrost      |
-lib tightbeam | tightbeam    | bifrost nauthy
+lib tightbeam | tightbeam    | bifrost keystore nauthy
 lib services  | sshh         | bifrost nauthy tightbeam
-app swoosh    | swoosh sheer | bifrost nauthy services tightbeam
+app swoosh    | swoosh sheer | bifrost keystore nauthy services tightbeam
 app qat       | qat          | swoosh
 '
 LAYER_ROW='^(lib|app) [a-z]+ +\| [a-z ]+\|[a-z ]*$'

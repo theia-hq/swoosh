@@ -108,11 +108,12 @@ impl JoinCmd {
                     if from.is_some() {
                         eyre::bail!("{ONLY_ITS_ROOT}");
                     }
+                    // The invite's name is unsigned: anyone who relays it can rewrite it, so no command
+                    // printed here carries it, and the person fills in a name they know.
                     eyre::bail!(
                         "this invite carries its own key, and this machine already has one\n  Use the invite \
                          on a fresh machine, with an empty --home <dir>.\n  Or invite this machine's key:\n    \
-                         swoosh invite {} {stored}",
-                        invite.name
+                         swoosh invite <name> {stored}"
                     );
                 }
                 carried
@@ -120,8 +121,7 @@ impl JoinCmd {
             (None, Some(stored)) => stored,
             (None, None) => eyre::bail!(
                 "this invite is for a key this machine does not have yet\n  Ask for an invite with its key \
-                 inside:\n    swoosh invite {} --new-key",
-                invite.name
+                 inside:\n    swoosh invite <name> --new-key"
             ),
         };
         let until = match invite.standing.cap().expiry() {
@@ -137,20 +137,20 @@ impl JoinCmd {
             .is_ok();
         // A key that came in an invite joins no other root, even in an invite that carries that same key: whoever
         // made the first invite may hold it, and would be this device there too. A mark that cannot be read names
-        // no root, so it joins none. Another root that signed this key in an invite of its own lists it now, so the
-        // refusal says first where to revoke it.
+        // no root, so it joins none. Another root that signed this key in an invite of its own may list it now, so
+        // the refusal says first where to revoke it. What is checked is that root's signature on this key, not a
+        // list, and the invite's name is unsigned, so the revoke prints `<name>` for the person to fill in.
         if from.is_some_and(|from| from.root != Some(root)) {
             if bound && invite.seed.is_none() {
                 eyre::bail!(
                     "this machine's key came in an invite, and works only with that root\n  \
-                     The root that made your invite lists this machine's key as me/{name}.\n  \
+                     The root that made this invite has signed this machine's key.\n  \
                      To revoke it, run this where the invite's root is kept:\n    \
-                     swoosh revoke me/{name}\n  \
+                     swoosh revoke me/<name>\n  \
                      To set this machine's key aside:\n    \
                      swoosh leave\n  \
                      Then:\n    \
-                     swoosh join",
-                    name = invite.name
+                     swoosh join"
                 );
             }
             eyre::bail!("{ONLY_ITS_ROOT}");
@@ -164,18 +164,16 @@ impl JoinCmd {
                 None if from.is_some() => eyre::bail!("{ONLY_ITS_ROOT}"),
                 None => eyre::bail!(
                     "this invite is for another machine's key\n  This machine is {own}.\n  To invite this \
-                     machine:\n    swoosh invite {name} {own}",
-                    name = invite.name
+                     machine:\n    swoosh invite <name> {own}"
                 ),
             }
         }
         if until <= io.now {
             eyre::bail!(
-                "this invite ended on {}\n  With your root, run:\n    swoosh invite {name}\n  For a device that \
-                 starts from its invite each time, run:\n    swoosh invite {name} --new-key\n  Then join what \
+                "this invite ended on {}\n  With your root, run:\n    swoosh invite <name>\n  For a device that \
+                 starts from its invite each time, run:\n    swoosh invite <name> --new-key\n  Then join what \
                  it prints.",
-                Date(unix(until)),
-                name = invite.name
+                Date(unix(until))
             );
         }
         if swoosh::config::is_revoked(home, root)? {
@@ -196,14 +194,19 @@ impl JoinCmd {
             Standing::Unpinned => switching,
             Standing::Device { pin, until: held } => {
                 if pin == root && until < held {
+                    // The pin is the invite's root, so the name the verified list under it gives this key is
+                    // this device's own; with no list held, `<name>`. Never the invite's unsigned name: a
+                    // revoke by a name anyone could have written ends whichever device holds it.
+                    let name = swoosh::renewal::own_label(home)
+                        .await
+                        .map_or_else(|| "<name>".to_owned(), |label| label.to_string());
                     eyre::bail!(
                         "this invite ends sooner than this machine's current one\n  This invite ends {}.\n  \
                          This machine's current one ends {}.\n  It changes nothing here.\n  To end this \
                          device sooner, run this with your root:\n    swoosh revoke me/{name}\n  Then run this \
                          here:\n    swoosh leave --new-key\n  Then invite the new key.",
                         Date(unix(until)),
-                        Date(unix(held)),
-                        name = invite.name
+                        Date(unix(held))
                     );
                 }
                 if pin != root && !self.switch {

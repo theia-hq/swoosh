@@ -548,9 +548,9 @@ async fn invite_answering(
     }
 }
 
-/// Assert `ran` refused with `line`, after one prompt at most, leaving `home` as `before`. A refusal the
-/// records make comes after the passphrase, which comes before the sync that brings them forward; one the
-/// command line or the standing makes comes before it.
+/// Assert `ran` refused with `line`, after one prompt at most, leaving `home` as `before`. A refusal comes
+/// before the passphrase when the command line, the standing or the records held here make it, and after it
+/// when only the records the sync brings forward do.
 fn refused_before_writing(ran: &Ran, line: &str, home: &Home, before: &BTreeMap<PathBuf, Vec<u8>>) {
     let refusal = ran.refusal();
     assert!(refusal.contains(line), "{refusal}");
@@ -1807,7 +1807,7 @@ async fn a_key_in_revoked_keys_is_not_re_admitted() {
         )),
         "{refusal}"
     );
-    assert_eq!(ran.prompts, 1, "the records refuse after the passphrase");
+    assert_eq!(ran.prompts, 0, "the records refuse before the passphrase");
 }
 
 #[tokio::test]
@@ -1857,6 +1857,10 @@ async fn invite_for_a_key_under_another_name_is_refused() {
         ),
         &home,
         &before,
+    );
+    assert_eq!(
+        ran.prompts, 0,
+        "the records held here refuse before the passphrase"
     );
 }
 

@@ -23,20 +23,21 @@ fail=0
 # follow the table's order, lowest layer first.
 expected_above() {
   case "$1" in
-    1) echo "4 5 6 7" ;;
-    2) echo "" ;;
-    3) echo "4 5 6 7" ;;
-    4) echo "5 6 7" ;;
-    5) echo "6 7" ;;
-    6) echo "7" ;;
-    7) echo "" ;;
+    1) echo "5 6 7 8" ;;
+    2) echo "5 6 7 8" ;;
+    3) echo "" ;;
+    4) echo "5 6 7 8" ;;
+    5) echo "6 7 8" ;;
+    6) echo "7 8" ;;
+    7) echo "8" ;;
+    8) echo "" ;;
   esac
 }
 
 # The kind of each row: the libraries sit below the apps built on them.
 expected_kind() {
   case "$1" in
-    6 | 7) echo app ;;
+    7 | 8) echo app ;;
     *) echo lib ;;
   esac
 }
@@ -93,8 +94,8 @@ expect() {
   fi
 }
 
-if [ "$row_count" -ne 7 ]; then
-  printf 'FAIL  the gate has %s layer rows; this fixture encodes 7. Update expected_above.\n' "$row_count"
+if [ "$row_count" -ne 8 ]; then
+  printf 'FAIL  the gate has %s layer rows; this fixture encodes 8. Update expected_above.\n' "$row_count"
   exit 1
 fi
 if [ -z "$org" ]; then
@@ -109,16 +110,16 @@ fi
 # Every layer computes the forbidden set its dependents give it, and a word from any other row
 # fails exactly when that row depends on it.
 r=1
-while [ "$r" -le 7 ]; do
+while [ "$r" -le 8 ]; do
   kind=""
-  [ "$r" -eq 5 ] && kind=ws
+  [ "$r" -eq 6 ] && kind=ws
   want=""
   for a in $(expected_above "$r"); do want="$want $(words_of "$a")"; done
   want=$(printf '%s\n' $want | sort -u | tr '\n' ' ' | sed 's/ $//')
   mkrepo "set-$r" "$r" "$kind"
   expect "set-$r" 0 "forbids: ${want:-(nothing)}" "row $r computes its forbidden set"
   m=1
-  while [ "$m" -le 7 ]; do
+  while [ "$m" -le 8 ]; do
     if [ "$m" -ne "$r" ]; then
       mkrepo "word-$r-$m" "$r" "$kind"
       plant "word-$r-$m" src/lib.rs "//! see $(first_word_of "$m") here"
@@ -132,8 +133,8 @@ while [ "$r" -le 7 ]; do
   r=$((r + 1))
 done
 
-top=$(first_word_of 6)
-last=$(first_word_of 7)
+top=$(first_word_of 7)
+last=$(first_word_of 8)
 upper() { printf '%s' "$1" | tr '[:lower:]' '[:upper:]'; }
 capital() { printf '%s%s' "$(upper "$(printf '%s' "$1" | cut -c1)")" "$(printf '%s' "$1" | cut -c2-)"; }
 
@@ -147,7 +148,7 @@ mkrepo underscore 1
 plant underscore src/lib.rs "const V: &str = \"$(printf '%s' "$top" | tr '[:lower:]' '[:upper:]')_HOME\";"
 expect underscore 1 "src/lib.rs:2:" "an uppercase word before an underscore is caught"
 mkrepo hyphen 1
-plant hyphen src/lib.rs "//! a $(first_word_of 4)-handler crate"
+plant hyphen src/lib.rs "//! a $(first_word_of 5)-handler crate"
 expect hyphen 1 "src/lib.rs:2:" "a word before a hyphen is caught"
 
 # A word is caught as one hump of an identifier, in every casing a name takes.
@@ -215,9 +216,9 @@ expect unknown 1 "no LAYERS row" "an unlisted root package fails"
 
 # Check 5. Every library refuses the org's name as its own word, and every app is skipped.
 r=1
-while [ "$r" -le 7 ]; do
+while [ "$r" -le 8 ]; do
   kind=""
-  [ "$r" -eq 5 ] && kind=ws
+  [ "$r" -eq 6 ] && kind=ws
   if [ "$(kind_of "$r")" != "$(expected_kind "$r")" ]; then
     fail=$((fail + 1))
     printf 'FAIL  row %s is a %s, want a %s\n' "$r" "$(kind_of "$r")" "$(expected_kind "$r")"
@@ -296,9 +297,9 @@ expect org-broken 1 "check 5: git grep failed" "a failed git grep fails check 5"
 # Check 6. Every library refuses each house word, and every app is skipped.
 for hw in $house; do
   r=1
-  while [ "$r" -le 7 ]; do
+  while [ "$r" -le 8 ]; do
     kind=""
-    [ "$r" -eq 5 ] && kind=ws
+    [ "$r" -eq 6 ] && kind=ws
     mkrepo "house-$hw-$r" "$r" "$kind"
     plant "house-$hw-$r" src/lib.rs "//! mint one for the $hw"
     if [ "$(expected_kind "$r")" = lib ]; then
