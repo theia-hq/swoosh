@@ -373,12 +373,14 @@ error: this removes your root from this machine, so it needs a terminal: over sw
 error: your root is not on this machine.
 ```
 
-<!-- pending live-run: R10 -->
 ```
 error: the copy is on the same disk as this machine's home
   copy   <dir>
   If this disk is lost, your root is lost with it.
   Copy your root to another disk first.
+  If the copy is in iCloud Drive or a synced folder, choose Remove Download.
+  Then run:
+    swoosh root forget <dir>
 ```
 
 ```
