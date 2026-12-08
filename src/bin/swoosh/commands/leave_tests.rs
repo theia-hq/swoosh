@@ -739,8 +739,9 @@ async fn leave_new_key_on_an_empty_home_refuses() {
     assert!(ran.out.is_empty() && ran.err.is_empty());
 }
 
-/// Before a list of your devices lands, `leave` names no `revoke` command: the only name it has is the
-/// one the invite carried, unsigned, and it may name another device.
+/// Before a list of your devices lands, `leave` still says the root lists this machine, and its `revoke`
+/// reads `<name>`: the only name it has is the one the invite carried, unsigned, and it may name another
+/// device.
 #[tokio::test]
 async fn leave_builds_no_revoke_on_the_invites_name() {
     let home = scratch("hinted");
@@ -758,15 +759,25 @@ async fn leave_builds_no_revoke_on_the_invites_name() {
     .unwrap();
     config::write_signet(&swoosh::testkit::lock(), &home, root.node_id()).unwrap();
     std::fs::write(home.invited_by(), format!("{}\ndesk\n", node(0x41))).unwrap();
+    let Standing::Device { until, .. } = read(&home).await else {
+        panic!("a device");
+    };
+    let until = until
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
     let ran = leave(&home, &[]).await;
     ran.left();
     assert_eq!(
         ran.err,
         format!(
-            "This machine no longer trusts this root:\n  root:{}\n",
-            root.node_id()
+            "This machine no longer trusts this root:\n  root:{}\n\nYour root still lists this machine as \
+             me/<name> until {}.\nTo revoke it, run this where your root is kept:\n  swoosh revoke me/<name>\n",
+            root.node_id(),
+            swoosh::root::Date(until)
         )
     );
+    assert!(!ran.err.contains("desk"), "{}", ran.err);
 }
 
 /// Where `root.key` is kept, `devices` and `devices.conflict` are the root's list and what its next number
