@@ -28,14 +28,14 @@ and takes no `[who]`. A link lasts one hour unless `--expires` says otherwise, f
 
 **Example.**
 
-<!-- pending live-run: R8 -->
+<!-- live-run: sample output; the link is cut, and keys, times and dates differ on every run -->
 ```console
 $ swoosh share ssh bob/laptop
-bob/laptop can open a shell on this machine until 15:04 (1h).
+bob/laptop can open a shell on this machine until 04:24 (1h).
 The link works while this machine serves ssh.
 That shell can reach your other devices.
 
-swoosh:ed01…
+swoosh:ed01d5vj42hu…
 
 To stop sharing with bob/laptop:
   swoosh revoke bob/laptop
@@ -63,12 +63,12 @@ exists: `error: ssh.link exists already; --save writes only a new file`.
   devices need no link, and `me` as `[who]` is refused: your devices already reach it.
 - **Taking it back.** [`swoosh revoke`](revoke.md) acts on the machine it is run on, and on the links that
   machine made. That machine refuses the revoked link or device from its next connection, and ends sessions already
-  open under it.
+  open under it. A service served with `--public` still answers anyone.
 - **What `anyone` refuses.** A link to `anyone` is refused by what the service is: the shell, `ping`, `speed`
   and file receiving. A forward to a local port (`tcp:` or `unix:`) is not refused, so that link reaches the
   port for whoever holds it.
 
-<!-- pending live-run: R3 -->
+<!-- live-run: sample output; the link is cut, and keys, times and dates differ on every run -->
 ```console
 $ swoosh share ssh anyone
 error: ssh cannot be shared with anyone

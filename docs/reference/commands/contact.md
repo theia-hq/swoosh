@@ -14,9 +14,9 @@ Usage: swoosh contact [OPTIONS] <COMMAND>
 
 **Example.** The result goes to stderr, and stdout stays empty:
 
-<!-- pending live-run: R8 -->
+<!-- live-run: sample output from a Mac; keys, times, ports and addresses differ on every run -->
 ```console
-$ swoosh contact add alice/desk ed01hcq6balrlxwadoj6w5kuws7teeydqwewgekucw2duevh72yu6k2q
+$ swoosh contact add alice/desk ed01mxd3jevlegp2trp56eoaw3h4gvxbzytynyw6pkh66pledepiz5la
 Added alice/desk.
 $ swoosh contact add alice root:ed01hcq6balrlxwadoj6w5kuws7teeydqwewgekucw2duevh72yu6k2q
 Saved root:ed01hcq6balr… as alice's root.

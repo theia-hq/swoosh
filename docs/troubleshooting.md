@@ -195,14 +195,13 @@ for a machine that did not answer; no line of its own goes to stdout.
 
 ## could not reach with --local
 
-<!-- pending live-run: R10 -->
 ```
-error: could not reach alice/nas
+error: could not reach ed01rzdqulw7…
   With --local or SWOOSH_LOCAL, swoosh looks for it on this network,
   or at an address you give.
-  On alice/nas, swoosh status lists its addresses under reach.
+  On that machine, swoosh status lists its addresses under reach.
   Add one of those addresses to your command:
-    --peer <key>=<address>
+    --peer ed01rzdqulw7kniowxuhygtv5rr5pqdfgawckxap2mgyoegfbo3xzwoa=<address>
 ```
 
 On the machine named, run `swoosh status` while its `swoosh serve` runs, and add one address from `reach` to your
@@ -217,12 +216,14 @@ error: me/nas refused ssh
 
 A machine answered and would not take the service. The reply does not say why, so swoosh asks one of your own
 devices, and the detail line under the head says what it found. `ssh` stands for whatever service you asked for.
+Under `swoosh ssh`, OpenSSH adds its own last line, `Connection closed by UNKNOWN port 65535`, and the exit code
+is 255.
 
-<!-- pending live-run: R10 -->
 ```
 error: me/nas does not serve ssh
   Only nas can add it; on nas, run:
     swoosh service add ssh
+Connection closed by UNKNOWN port 65535
 ```
 
 `nas` does not list the service. Run that command on `nas`.
@@ -235,10 +236,12 @@ error: me/nas refused ssh
     swoosh status
 ```
 
-<!-- pending live-run: R10 -->
 ```
+First connection to me/nas; its key:
+  ed012f2dq3gxepxgdep2ecnfxwhszspski47kdkrw2agxo2qrzh6ysja
 error: me/nas refused ssh
   nas does not count this machine as one of your devices.
+Connection closed by UNKNOWN port 65535
 ```
 
 `nas` does not trust this machine's key as one of your devices. This can be a mistake (this machine was never
@@ -250,10 +253,12 @@ shows for itself proves nothing if `nas` is not yours.
 
 For a machine that is not yours, the head is all swoosh knows:
 
-<!-- pending live-run: R10 -->
 ```
+First connection to bob/nas; its key:
+  ed01mxd3jevlegp2trp56eoaw3h4gvxbzytynyw6pkh66pledepiz5la
 error: bob/nas refused ssh
   It does not serve ssh, or its owner has not shared ssh with you.
+Connection closed by UNKNOWN port 65535
 ```
 
 Ask its owner. For a link, the second line reads `It does not serve ssh, or it does not accept this link.`
@@ -339,17 +344,18 @@ the reason where swoosh has words for it.
 
 ## warning: did not send <file>
 
-<!-- pending live-run: R10 -->
 ```
-warning: did not send a.txt: could not open it: permission denied
+Sent notes.txt (12 B) to me/nas.
+warning: did not send old.txt: peer rejected the transfer
 error: 1 item could not be sent
   The others were sent.
 ```
 
-`swoosh send` skipped a file or path and sent the rest. The reason is one of `could not open it: <reason>`,
+`swoosh send` skipped a file and sent the rest: one inside a folder you named that it could not read, or one
+the receiver refused, as above. The reason is `peer rejected the transfer` or one of `could not open it: <reason>`,
 `could not read it: <reason>` or, for a folder, `could not read directory <dir>: <reason>`, with the reasons
 listed at the top of this page. A reason too long for the line goes on its own `reason` row. The run exits 1
-when anything was skipped. A path that is not there stops the run before it connects:
+when anything was skipped. A path you named that is not there, or cannot be read, stops the run before it connects:
 
 ```
 error: no such path: <path>
@@ -400,6 +406,8 @@ already open under it ([who gets in](keys.md#who-gets-in)).
 - A device is admitted by all your devices. Where your root is kept, `swoosh revoke me/<name>` tells them and says
   which took it. The others learn at their next sync, and until then each keeps admitting that device up to its
   date. On a device that missed it, `swoosh sync` brings it in now.
+- The service is opened with `--public`. It answers anyone, so a revoke does not close it. Restart `serve` without
+  `--public` for that service.
 
 ## Next
 

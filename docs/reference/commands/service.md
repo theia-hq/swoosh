@@ -36,7 +36,7 @@ so does a [revoke](revoke.md) of the link or device it came in on. They act on t
 
 Each result is on stderr, one sentence to a line. `off` for a name that is not saved says so on a second line:
 
-<!-- pending live-run: R14 -->
+<!-- live-run: sample output from a Mac; keys, times, ports and addresses differ on every run -->
 ```console
 $ swoosh service add web=tcp:127.0.0.1:3000
 Added web to the saved list.

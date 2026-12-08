@@ -13,14 +13,14 @@ Usage: swoosh send [OPTIONS] <path>... <machine>
 
 **Example.** `send` prints one `Sent` line per file, on stderr:
 
-<!-- pending live-run: R9 -->
+<!-- live-run: sample output from a Mac; keys, times, ports and addresses differ on every run -->
 ```console
-$ swoosh send app.tar me/deploybox
-Sent app.tar (200.0 KiB) to me/deploybox.
+$ swoosh send app.tar me/nas
+Sent app.tar (200.0 KiB) to me/nas.
 ```
 
 A directory sends every file under it, each named from the directory's own name.
-While a connection takes over a second to open, `send` shows `Reaching me/deploybox…` on stderr at a terminal, and
+While a connection takes over a second to open, `send` shows `Reaching me/nas…` on stderr at a terminal, and
 erases it when the connection opens or fails.
 
 **Things to know.** The receiver stays online with `swoosh serve recv:/srv/releases` (saving into that
@@ -37,10 +37,10 @@ is swoosh's, such as `could not open it: permission denied`, `could not read it:
 the receiver holds. A reason that does not fit beside the name goes on its own row, `  reason   <text>`. Then `send` ends with `error: 1 item could not be sent` (or `error: <n> items could not be sent`), with
 `The others were sent.` under it when some landed, and exits non-zero.
 
-<!-- pending live-run: R9 -->
+<!-- live-run: sample output from a Mac; keys, times, ports and addresses differ on every run -->
 ```console
-$ swoosh send notes.txt old.txt me/deploybox
-Sent notes.txt (1.5 KiB) to me/deploybox.
+$ swoosh send notes.txt old.txt me/nas
+Sent notes.txt (12 B) to me/nas.
 warning: did not send old.txt: peer rejected the transfer
 error: 1 item could not be sent
   The others were sent.
