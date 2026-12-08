@@ -11,14 +11,14 @@ Usage: swoosh key [OPTIONS]
 
 **Example.** On a home with no key, `swoosh key` makes one, says so, and prints it:
 
-<!-- pending live-run: R4 -->
+<!-- live-run: sample output from a Mac; keys, times, ports and addresses differ on every run -->
 ```console
 $ swoosh key
 Made this machine's key, with no lock.
-To lock it with a passphrase:
-  swoosh lock passphrase
+To lock it with Touch ID:
+  swoosh lock touch-id
 
-ed01w5exaalx3vluasmzukqiau3bzrvxovdjqj6js46cg337q5ujmlwq
+ed01l6e3ts2r5i3or44dmkytvefzrcqmyaoivdnfa6u23s7ipufjfnhq
 ```
 
 The lock step names Touch ID on a Mac not reached over ssh, and the passphrase anywhere else.

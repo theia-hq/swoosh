@@ -54,36 +54,38 @@ of it; copy it. Leave this running.
 On the other machine, ping and speed-test machine A by its key. There is nothing to set up on B and no
 credential to present:
 
-<!-- pending live-run: R2 -->
+<!-- live-run: sample output from a Mac; keys, times, ports and addresses differ on every run -->
 ```console
 $ swoosh ping <key> -c 4
 ed01jchm2w6v…, direct
 
-  273.1 ms
-    0.9 ms
-    0.8 ms
-    0.7 ms
+    4.0 ms
+    1.0 ms
+    5.0 ms
+    1.4 ms
 
-4 of 4 answered   min 0.7 ms   avg 68.9 ms   max 273.1 ms
+4 of 4 answered   min 1.0 ms   avg 2.8 ms   max 5.0 ms
 ```
 
-<!-- pending live-run: R2 -->
+<!-- live-run: sample output from a Mac; keys, times, ports and addresses differ on every run -->
 ```console
 $ swoosh speed <key> --down -t 5
 ed01jchm2w6v…, download
 
-  1 s    38.2 MiB/s
+  1 s    23.6 MiB/s
+  2 s    24.2 MiB/s
 
-path       direct
-download   40.0 MiB/s   64.0 MiB in 1.6 s
+path       now direct
+download   24.0 MiB/s   64.0 MiB in 2.7 s
 ```
 
 A `speed` service open to anyone is capped at 64 MiB per direction per stream, so the test may stop before `-t`.
-This one did, after 1.6 s.
+This one did, after 2.7 s.
 
-Each probe prints its round-trip time in ms. The first is slower because it sets up the connection. The
-first line of `ping` and the `path` row of `speed` say whether the link was `direct` or `relayed`. A
-connection that takes over a second shows `Reaching <machine>…` at the terminal until it opens.
+Each probe prints its round-trip time in ms. The first can be slower, because it sets up the connection. The
+first line of `ping` and the `path` row of `speed` say whether the link was `direct` or `relayed`; `now direct`
+means it became direct during the run. A connection that takes over a second shows `Reaching that machine…`
+(the name, for a saved machine) at the terminal until it opens.
 
 That is a real round trip and real throughput to another machine, reached by key alone, with no account
 anywhere. That is your first success.

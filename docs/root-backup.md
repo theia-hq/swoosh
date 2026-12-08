@@ -15,7 +15,7 @@ that signs with your root asks for the passphrase, such as adding or revoking a 
 
 `swoosh root backup <dir>` copies your root to a new directory. It asks for nothing:
 
-<!-- pending live-run: R5 -->
+<!-- live-run: sample output from a Mac; keys and dates differ on every run, and the passphrase is typed hidden -->
 ```console
 $ swoosh root backup /Volumes/backup/swoosh-root
 Copied your root.
@@ -49,11 +49,16 @@ On a machine that keeps no root, or is a device of this one, restore from the di
 copy's passphrase, puts your root on this machine, and asks your other devices for their newest list. A
 machine with no key of its own gets one first.
 
-<!-- pending live-run: R5 -->
+<!-- live-run: sample output from a Mac; keys and dates differ on every run, and the passphrase is typed hidden -->
 ```console
 $ swoosh root restore /Volumes/backup/swoosh-root
 Passphrase for the copy in /Volumes/backup/swoosh-root:
-Restored root:ed01gp5qknxy… on this machine.
+
+Made this machine's key, with no lock.
+To lock it with Touch ID:
+  swoosh lock touch-id
+
+Restored root:ed01sm4c3hob… on this machine.
 No device answered.
 Your other devices learn of this machine the next time you use your root.
 A copy of your root, locked with its passphrase, is wherever the lost copy is.
@@ -61,6 +66,8 @@ A strong passphrase holds; a weak or seen one does not.
 To read how to replace your root:
   swoosh revoke --help
 ```
+
+The lock hint names Touch ID on a Mac not reached over ssh, and the passphrase anywhere else.
 
 A restored root's devices still admit it, with nothing to re-run on them. A machine that was not already one
 of your devices is admitted by your other devices after the next time you use your root.
@@ -81,9 +88,9 @@ nothing.
 
 **Stops.** You cannot add another device. Only the root signs one, and `swoosh invite` refuses anywhere else:
 
-<!-- pending live-run: R4 -->
+<!-- live-run: sample output from a Mac; keys and dates differ on every run, and the passphrase is typed hidden -->
 ```console
-$ swoosh invite tv ed01hcq6balrlxwadoj6w5kuws7teeydqwewgekucw2duevh72yu6k2q
+$ swoosh invite tv ed0137rfucihibjwsdw5nfjkzhx6m5azcpy5ebmhsjmlpytntbl7rodq
 error: your root is not on this machine
   Run this where it is kept, or give a copy with --root <dir>.
 ```
