@@ -388,8 +388,8 @@ fn refused_line<'a>(after: Block<'a>, refused: &str, target: &str) -> Block<'a> 
 }
 
 /// The two lines for services a `swoosh serve` here admits anyone to, `open`, a comma apart; none when
-/// `open` is empty. The first is wrapped after the last comma that fits 80, the rest of it flush left; a
-/// name is never split, so one too wide for its line runs past alone.
+/// `open` is empty. The first is wrapped before any name, the first too, that would pass 80, the rest of it
+/// flush left; a name is never split, so one too wide for any line runs past alone.
 fn open_lines(open: &[String]) -> Vec<String> {
     let Some((last, before)) = open.split_last() else {
         return Vec::new();
@@ -400,10 +400,9 @@ fn open_lines(open: &[String]) -> Vec<String> {
         .chain([format!("{last}: swoosh serve here admits anyone.")]);
     let mut lines = Vec::new();
     let mut line = "Whoever you revoked can still use".to_owned();
-    for (at, piece) in pieces.enumerate() {
-        // The first name stays beside the words it completes; each later one breaks only where it would
-        // pass 80.
-        if at > 0 && columns(&line) + 1 + columns(&piece) > LINE_WIDTH {
+    for piece in pieces {
+        // Each name, the first too, breaks to a line of its own only where it would pass 80.
+        if columns(&line) + 1 + columns(&piece) > LINE_WIDTH {
             lines.push(core::mem::replace(&mut line, piece));
         } else {
             line.push(' ');
