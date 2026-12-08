@@ -100,6 +100,10 @@ On the deploy box, receive pushed files into a directory:
 $ swoosh serve recv:/srv/releases
 ```
 
+The runner learns your devices when it joins, from the machine that made the invite, so run `swoosh serve` on
+that machine first. If it is not serving then, the runner has no list until it runs `swoosh sync`. A device you
+added after the join is unknown to the runner until it runs `swoosh sync` in the job, before `send`.
+
 From the runner, push the artifact to the deploy box by name. The runner is one of your devices, so the box
 admits it:
 
