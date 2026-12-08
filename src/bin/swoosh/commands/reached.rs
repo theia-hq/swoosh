@@ -10,6 +10,7 @@
 use std::io;
 
 use nauthy::Revocation;
+use swoosh::escape::{LINE_WIDTH, columns};
 use swoosh::home::Home;
 use swoosh::reach_report::{Missed, Reach, Why};
 use swoosh::root::{Date, RootError};
@@ -49,6 +50,9 @@ impl Revoked {
 #[derive(Debug)]
 pub(crate) struct Blocked {
     target: Revoked,
+    /// The services a `swoosh serve` here admits anyone to among those the revoke took back: they still
+    /// answer whoever was revoked, so the screen says so. Empty when none, or when no `serve` answered.
+    open: Vec<String>,
 }
 
 impl Blocked {
@@ -74,7 +78,15 @@ impl Blocked {
                 target.name()
             );
         }
-        Ok(Self { target })
+        Ok(Self {
+            target,
+            open: Vec::new(),
+        })
+    }
+
+    /// The screen also names `open`, the services a `swoosh serve` here admits anyone to.
+    pub(crate) fn open_to_anyone(self, open: Vec<String>) -> Self {
+        Self { open, ..self }
     }
 
     /// The screen for where the revoke reached, on `err`: the revoke and its rows, each only where it has
@@ -107,7 +119,10 @@ impl Blocked {
             .column(COLUMN)
             .text(format!("Revoked {target}."))
             .row([Cell::Word("this machine"), Cell::Word("blocks it now")]);
-        let after = Block::default();
+        // What the rows claim does not hold on a service open to anyone, so that comes first below them.
+        let after = open_lines(&self.open)
+            .into_iter()
+            .fold(Block::default(), Block::text);
         let (rows, after) = match reach {
             Reach::Complete => (
                 here.row([
@@ -186,13 +201,27 @@ impl Blocked {
     /// The line for a link whose device your root revoked already: blocked here, and no further, so no
     /// screen of rows follows. Held behind the read-back like the screen, so it cannot print before it.
     pub(crate) fn already(&self, err: &mut impl io::Write) -> io::Result<()> {
-        writeln!(err, "revoked the link: {ALREADY}")
+        writeln!(err, "revoked the link: {ALREADY}")?;
+        self.still_open(err)
     }
 
     /// The line for a root that was never this machine's own, a contact's or one it does not know, once its
     /// latch reads back: revoked here, for good.
     pub(crate) fn for_good(&self, err: &mut impl io::Write) -> io::Result<()> {
-        writeln!(err, "revoked {} here for good.", self.target.name())
+        writeln!(err, "revoked {} here for good.", self.target.name())?;
+        self.still_open(err)
+    }
+
+    /// After a one-line result, the lines for the services open to anyone, a blank line below it; nothing
+    /// when there are none.
+    fn still_open(&self, err: &mut impl io::Write) -> io::Result<()> {
+        let lines = open_lines(&self.open);
+        if lines.is_empty() {
+            return Ok(());
+        }
+        let block = lines.into_iter().fold(Block::default(), Block::text);
+        writeln!(err)?;
+        print(Screen::default().block(block), err)
     }
 
     /// The line for the root this machine was a device of, once it has left and its latch reads back: left,
@@ -356,6 +385,34 @@ fn refused_line<'a>(after: Block<'a>, refused: &str, target: &str) -> Block<'a> 
     after.text(format!(
         "A device that refused it may still admit {target}."
     ))
+}
+
+/// The two lines for services a `swoosh serve` here admits anyone to, `open`, a comma apart; none when
+/// `open` is empty. The first is wrapped after the last comma that fits 80, the rest of it flush left; a
+/// name is never split, so one too wide for its line runs past alone.
+fn open_lines(open: &[String]) -> Vec<String> {
+    let Some((last, before)) = open.split_last() else {
+        return Vec::new();
+    };
+    let pieces = before
+        .iter()
+        .map(|name| format!("{name},"))
+        .chain([format!("{last}: swoosh serve here admits anyone.")]);
+    let mut lines = Vec::new();
+    let mut line = "Whoever you revoked can still use".to_owned();
+    for (at, piece) in pieces.enumerate() {
+        // The first name stays beside the words it completes; each later one breaks only where it would
+        // pass 80.
+        if at > 0 && columns(&line) + 1 + columns(&piece) > LINE_WIDTH {
+            lines.push(core::mem::replace(&mut line, piece));
+        } else {
+            line.push(' ');
+            line.push_str(&piece);
+        }
+    }
+    lines.push(line);
+    lines.push("To close it, restart swoosh serve without opening it to anyone.".to_owned());
+    lines
 }
 
 /// The names of the devices that missed the cut for `why`, a comma apart; empty when none did.

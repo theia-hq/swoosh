@@ -75,6 +75,14 @@ If your root cannot be used, a revoke from where it is kept prints the device as
 says why your devices were not told, names how to finish, and exits 1. A revoked device's key can never be
 your device again: that machine runs `swoosh leave --new-key` at its console to be invited back.
 
+When `swoosh serve` here has a service open to anyone (`--public`), the revoke says so, because that
+service still answers whoever you revoked:
+
+```console
+Whoever you revoked can still use ping, speed: swoosh serve here admits anyone.
+To close it, restart swoosh serve without opening it to anyone.
+```
+
 **Ending a root.** `swoosh revoke root:<key>` cannot be undone, so it runs only at a terminal. It acts on
 this machine only: run it on each machine that trusts the root. It says what this machine is to that root,
 then asks you to type the 8 characters after the key's `ed01`. Then:

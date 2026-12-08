@@ -802,6 +802,8 @@ async fn revoke_a_bare_key_that_is_a_root_takes_back_only_links() {
     );
     for line in err.lines().chain(mine.lines()) {
         assert!(!line.contains("swoosh revoke root:"), "{line}");
+        // No `swoosh serve` runs here, so nothing is said about a service open to anyone.
+        assert!(!line.contains("Whoever you revoked"), "{line}");
     }
     let revoked = swoosh::revoked::open(&home).unwrap();
     assert!(
