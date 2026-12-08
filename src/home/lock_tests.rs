@@ -148,7 +148,9 @@ async fn presence_uses_the_flock_without_mutating_or_retaining_it() {
             ServeLock::presence(&guard, &home).unwrap(),
             match text.is_empty() {
                 true => super::ResidentPresence::Replacing,
-                false => super::ResidentPresence::Serving,
+                false => super::ResidentPresence::Serving(
+                    text.lines().next().and_then(|line| line.parse().ok())
+                ),
             }
         );
         assert_eq!(std::fs::read_to_string(home.serve_lock()).unwrap(), text);
@@ -157,9 +159,12 @@ async fn presence_uses_the_flock_without_mutating_or_retaining_it() {
     let held = take_within_bound(&guard, &home).await.unwrap();
     held.record(&guard, Some(TestRoot::seeded(0x43).node_id()))
         .unwrap();
+    // The pid comes from the probe's own read of the record.
     assert_eq!(
         ServeLock::presence(&guard, &home).unwrap(),
-        super::ResidentPresence::Serving
+        super::ResidentPresence::Serving(Some(
+            super::ProcessId::try_from(std::process::id()).unwrap()
+        ))
     );
     drop(held);
     drop(guard);
@@ -328,7 +333,7 @@ async fn presence_refuses_a_lock_file_another_user_owns() {
     std::fs::write(home.serve_lock(), b"\n").unwrap();
     assert_eq!(
         ServeLock::presence(&guard, &home).unwrap(),
-        super::ResidentPresence::Serving
+        super::ResidentPresence::Serving(None)
     );
     drop(held);
     drop(guard);

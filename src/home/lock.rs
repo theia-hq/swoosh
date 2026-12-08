@@ -146,7 +146,11 @@ pub struct Recorded {
 pub enum ResidentPresence {
     /// The flock is held and the record is not empty: a `serve`, since a `serve` takes the lock and
     /// records itself under one `home.lock`. A record that does not parse is still this, never `Free`.
-    Serving,
+    ///
+    /// The pid its first line records, read on the probe's own fd once the owner was checked; `None` when
+    /// it does not parse. A claim, never proof of which process holds the lock: the lock belongs to an
+    /// open file, and a pid from another namespace or host parses the same.
+    Serving(Option<ProcessId>),
     /// The flock is held and the record is empty: a command replacing this machine's key, which takes
     /// the lock and records nothing. A `serve` stopping empties its record just before it lets the lock
     /// go, so that moment reads this too; both refuse.
@@ -256,10 +260,17 @@ impl ServeLock {
             .take(RECORD_CAP + 1)
             .read_to_end(&mut record)
             .map_err(|source| failed(&path, source))?;
-        Ok(match record.is_empty() {
-            true => ResidentPresence::Replacing,
-            false => ResidentPresence::Serving,
-        })
+        if record.is_empty() {
+            return Ok(ResidentPresence::Replacing);
+        }
+        let pid = match record.len() as u64 > RECORD_CAP {
+            true => None,
+            false => core::str::from_utf8(&record)
+                .ok()
+                .and_then(|text| text.lines().next())
+                .and_then(|line| line.parse().ok()),
+        };
+        Ok(ResidentPresence::Serving(pid))
     }
 
     /// Whether `serve.lock` is absent, by a stat that takes no lock and makes nothing. The stat does not
