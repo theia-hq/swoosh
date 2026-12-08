@@ -1275,20 +1275,13 @@ async fn join_refuses_another_root_without_switch() {
     );
 }
 
-/// The revoke this refusal prints names this machine as the root's list does, never as the invite does.
+/// With no list held, the revoke this refusal prints takes `<name>`, never the invite's name.
 #[tokio::test]
 async fn join_refuses_an_earlier_date_on_the_same_root() {
     let home = scratch("earlier");
     let held = now() + 90 * DAY;
     let earlier = now() + 30 * DAY;
     device_of(&home, ROOT, held).await;
-    fold(
-        &swoosh::home::HomeWrite::take(&home).await.unwrap(),
-        &home,
-        &update(ROOT, 1, "laptop"),
-    )
-    .await
-    .unwrap();
     let before = snapshot(home.dir());
     let ran = join(&home, &bound(ROOT, node(OWN), "evil", earlier)).await;
     refused_before_writing(
@@ -1296,7 +1289,7 @@ async fn join_refuses_an_earlier_date_on_the_same_root() {
         &format!(
             "this invite ends sooner than this machine's current one\n  This invite ends {}.\n  This \
              machine's current one ends {}.\n  It changes nothing here.\n  To end this device sooner, run \
-             this with your root:\n    swoosh revoke me/laptop\n  Then run this here:\n    swoosh leave \
+             this with your root:\n    swoosh revoke me/<name>\n  Then run this here:\n    swoosh leave \
              --new-key\n  Then invite the new key.",
             swoosh::root::Date(earlier),
             swoosh::root::Date(held)
