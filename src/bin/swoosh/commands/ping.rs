@@ -116,7 +116,7 @@ impl PingCmd {
             slip: self.peer.self_present(),
         };
         let open = source.observed(&ask);
-        let opened = screen::waiting(&machine::named(machine), err.at_terminal(), err, open).await;
+        let opened = screen::waiting(&machine.named(), err.at_terminal(), err, open).await;
         let (session, follow) = match opened {
             Ok(observed) => observed,
             Err(unopened) => {

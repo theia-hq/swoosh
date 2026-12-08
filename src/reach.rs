@@ -14,7 +14,7 @@ use nauthy::{Link, Service};
 use tightbeam::tunnel::{self, Connector};
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 
-use crate::escape::{Escaped, beside, causes, escaped_report};
+use crate::escape::{Escaped, causes, escaped_report, log_causes};
 use crate::peer::{Kind, Machine};
 use crate::peers::{Hints, OpenError};
 use crate::serve::CONTROL_SERVE_SERVICE;
@@ -37,29 +37,21 @@ pub const SPEED_SERVICE: &str = "speed";
 pub const FOLLOW_UP_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The error for an open through the run's [`Peers`](crate::peers::Peers) that gave no stream: a dial that
-/// reached no session reads `could not reach <machine>`, with the fix `bound` needs; any other failure keeps
-/// its chain, escaped, since it can carry the peer's text.
+/// reached no session reads as [`could_not_reach`] does, so every verb prints one line for a machine it did
+/// not reach; any other failure keeps its chain, escaped, since it can carry the peer's text.
 pub fn open_failed(machine: &Machine, error: OpenError, bound: &transport::Bound) -> eyre::Report {
     match error {
-        OpenError::Unreachable(failure) => hint(
-            machine,
-            unreached(machine, eyre::Report::new(failure)),
-            bound,
-        ),
+        OpenError::Unreachable(failure) => {
+            // How the dial failed is a transport's text, which the person cannot act on and the peer can
+            // write (the reason it gave for closing): the log has it, escaped, and the line has the head.
+            log_causes(
+                &eyre::Report::new(failure)
+                    .wrap_err(format!("could not reach {}", machine.named())),
+            );
+            could_not_reach(machine, Some(bound))
+        }
         other => escaped_report(other.into()),
     }
-}
-
-/// The error for a machine the dial did not reach: the connect's cause chain under `could not reach
-/// <machine>`. The chain can carry the peer's text (the reason it gave for closing), so it prints as a peer
-/// cell, escaped and cut to the room the `error:` line leaves; the label is this machine's own word for the
-/// peer and prints as it is.
-fn unreached(machine: &Machine, error: eyre::Report) -> eyre::Report {
-    let words = format!("could not reach {}: ", machine.label());
-    eyre::eyre!(
-        "{}",
-        beside("error: ".len(), &words, &format!("{error:#}"), "")
-    )
 }
 
 /// The connector for `service` on `key` presenting `present` in slot 1 and, when given, `membership` in
@@ -287,7 +279,7 @@ fn local_miss(machine: &Machine) -> eyre::Report {
          On {on}, swoosh status lists its addresses under reach.\n  \
          Add one of those addresses to your command:\n    \
          --peer {key}=<address>",
-        label = machine.label(),
+        label = machine.named(),
         key = machine.key(),
     )
 }
@@ -334,7 +326,7 @@ impl Outcome {
 /// reach [`hint`] of `bound`, the run's own bind. A run with no bind of its own, such as one through a
 /// local resident, passes none: no bind's reach setting can be the cause, so none is named.
 pub fn could_not_reach(machine: &Machine, bound: Option<&transport::Bound>) -> eyre::Report {
-    let head = eyre::eyre!("could not reach {}", machine.label());
+    let head = eyre::eyre!("could not reach {}", machine.named());
     match bound {
         Some(bound) => hint(machine, head, bound),
         None => head,
