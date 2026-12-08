@@ -32,7 +32,7 @@ Usage: swoosh root backup [OPTIONS] <dir>
 ```console
 $ swoosh root backup /Volumes/backup/swoosh-root
 Copied your root.
-  copy   /Volumes/backup/swoosh-root
+  copy  /Volumes/backup/swoosh-root
 Your root is still on this machine.
 To take it off:
   swoosh root forget /Volumes/backup/swoosh-root
@@ -85,7 +85,7 @@ Usage: swoosh root restore [OPTIONS] <dir>
   <dir>  The copy's own directory, which root backup made
 ```
 
-<!-- pending live-run: copy-prompt -->
+<!-- live-run: sample output from a Mac; keys differ on every run, and the passphrase is typed hidden -->
 ```console
 $ swoosh root restore /Volumes/backup/swoosh-root
 Passphrase for the copy in:
