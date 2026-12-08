@@ -919,9 +919,11 @@ impl Root {
             .map(|(root, ())| root)
     }
 
-    /// [`present_to`](Self::present_to), with `check` run on the records as the act will sign from them,
-    /// after every other check and before the prompt: a refusal it returns costs no prompt, and what it
-    /// prints comes before one. What it returns comes back with the root.
+    /// [`present_to`](Self::present_to), with `check` run on the records the act signs from: after the
+    /// unlock and, for an act that cuts, the sync, and before anything is written. It writes nothing itself.
+    /// A refusal it returns comes after the prompt; an act that would refuse sooner reads the records held
+    /// here with [`inspect`](Self::inspect) first, and this check still runs. What it returns comes back with
+    /// the root.
     pub async fn present_with<W: Write, T>(
         home: &Home,
         place: RootPlace,

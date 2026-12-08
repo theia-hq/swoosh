@@ -135,6 +135,9 @@ on macOS. It was `~/.config/swoosh`.
   works only from there and cannot be copied.
 - **An invite made with `--new-key` is a whole device for whoever holds it, until its date.** `join` refuses it
   as an argument, because other processes can read a command line.
+- **`join` no longer prints an invite's name in a command.** Its refusals print `<name>` where they gave the
+  invite's name, and `swoosh revoke` is named only with a name your root's list gives. `invite` also refuses a
+  key or name your list already rejects before it asks for the passphrase.
 - **An error prints its reason, not the chain of causes.** `RUST_LOG=swoosh::cause=debug` shows the chain.
 - **A pushed file lands only as a new file inside the receiving directory.** A name already taken is refused. A
   push could replace a file there, or write outside it through a symlink.

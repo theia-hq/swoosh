@@ -2,7 +2,8 @@
 
 Back to [troubleshooting](troubleshooting.md). These are the lines `join`, `leave`, `sync` and the expiry of a
 device print, and what to do about each. An invite is made where your root is kept; `join` runs on the machine
-that is joining ([keys](keys.md#device)). `<name>` and `<key>` stand for what swoosh printed there.
+that is joining ([keys](keys.md#device)). `<key>` stands for what swoosh printed there; `<name>` is the device's
+name, which you fill in.
 
 ## this machine stopped being one of your devices
 
@@ -48,8 +49,8 @@ error: this invite ended on 25 Feb 2027
 ```
 
 An invite works until its date. swoosh prints this line before it checks which root made the invite, so an old
-invite from any root prints it. The name in the commands comes from the invite, which does not prove it. Before
-you run either command, check that the invite came from your root and that `<name>` is one of your devices:
+invite from any root prints it. The commands print `<name>` because the invite's name is not proved. Before you
+run either command, check that the invite came from your root and that `<name>` is one of your devices:
 `swoosh status`, where your root is kept, lists them.
 
 The first command renews a device that keeps its own key. The second makes a new device in your root, with a
@@ -77,8 +78,8 @@ error: this invite is for another machine's key
 
 The invite names a different key from this machine's. The key in the second line is this machine's own, and
 `swoosh key` prints the same one. Where your root is kept, run the command with a name you choose for this
-machine, not the name the invite carried: the invite does not prove it. A name that already belongs to another
-of your devices is refused ([taken by](troubleshooting-root.md#me-name-is-taken-by-key)).
+machine. A name that already belongs to another of your devices is refused
+([taken by](troubleshooting-root.md#me-name-is-taken-by-key)).
 
 ## this invite is from a different root
 
@@ -122,9 +123,9 @@ error: this invite ends sooner than this machine's current one
 `join` never shortens a device's time. Nothing was changed. Only follow the steps if you want this device to
 end sooner.
 
-The name in `swoosh revoke me/<name>` comes from the invite, which does not prove it, and a revoke is for good.
-Check that `<name>` is this machine's own: in `swoosh status` here, the title row of the `this machine` block
-reads `me/<name>`. Run the revoke only if they match.
+The command prints this machine's name from your root's list when this machine holds one, and `<name>` when it
+does not. A revoke is for good: before you run it, check that `<name>` is this machine's own in `swoosh status`
+where your root is kept.
 
 `swoosh leave --new-key` sets this machine's key aside, so this machine is no longer one of your devices until
 you invite its new key. It refuses while `swoosh serve` runs. A machine you reach only through swoosh needs its
@@ -142,9 +143,9 @@ error: this machine's key came in an invite, and works only with that root
 
 An invite made with `--new-key` carries this machine's key, so whoever made it may hold the key too. That key
 joins no other root. `swoosh leave` sets the key aside, and `swoosh join` then makes a key of this machine's own.
-Where the invite's root lists the key, the refusal also gives `swoosh revoke me/<name>` to run where that root
-is kept. That ends the old key for good there. The name comes from the invite: check in `swoosh status` that it
-is the device you meant before you run it.
+Where the invite's root has signed the key, the refusal also gives `swoosh revoke me/<name>` to run where that
+root is kept. That ends the old key for good there. Fill in `<name>` from `swoosh status` where that root is
+kept, and check it is the device you meant.
 
 ```
 error: this machine's key came in an invite from a root it does not trust
@@ -162,8 +163,8 @@ error: this invite carries its own key, and this machine already has one
 ```
 
 An invite made with `--new-key` brings its own key, and this machine has one. Use the invite on a fresh
-machine, or ask for an invite for this machine's key. The name in that command comes from the invite, which does
-not prove it: use a name you choose for this machine.
+machine, or ask for an invite for this machine's key. Use a name you choose for this machine in place of
+`<name>`.
 
 ## this invite is for a key this machine does not have yet
 
@@ -174,9 +175,8 @@ error: this invite is for a key this machine does not have yet
 ```
 
 The invite was made for a key that is not here, and carries none. Ask for one made with `--new-key`, or run
-`swoosh join` bare to see this machine's key and the `swoosh invite` line for it. The name in the printed command
-comes from the invite, which does not prove it: use a name you choose, and send a keyed invite only to the
-machine you mean it for.
+`swoosh join` bare to see this machine's key and the `swoosh invite` line for it. Use a name you choose in place
+of `<name>`, and send a keyed invite only to the machine you mean it for.
 
 ## this is not a swoosh invite
 
