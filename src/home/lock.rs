@@ -146,6 +146,7 @@ pub struct Recorded {
 pub enum ResidentPresence {
     /// The flock is held and the record is not empty: a `serve`, since a `serve` takes the lock and
     /// records itself under one `home.lock`. A record that does not parse is still this, never `Free`.
+    ///
     /// The pid its first line records, read on the probe's own fd once the owner was checked; `None` when
     /// it does not parse. A claim, never proof of which process holds the lock: the lock belongs to an
     /// open file, and a pid from another namespace or host parses the same.

@@ -506,8 +506,8 @@ async fn local_stop_refusal_and_response_timeout_never_return_a_success_line() {
 /// root: no socket and a free `serve.lock`, never a silent success. A held lock with no socket is a `serve`
 /// this command cannot reach, never `not running`: the finder's lines, `Nothing was stopped.`, then
 /// `kill <pid>` only for a live swoosh process of this user (this test binary records itself), else no
-/// pid (pid 1 is another user's, or not swoosh). Red when a held lock reads as not running, or a pid that
-/// fails the checks is printed.
+/// pid (pid 1 is another user's, or not swoosh; a `sleep` of this user is not swoosh). Red when a held lock
+/// reads as not running, or a pid that fails the checks is printed.
 #[tokio::test]
 async fn bare_stop_without_resident_is_teaching() {
     let base = scratch("teach");
@@ -543,6 +543,22 @@ async fn bare_stop_without_resident_is_teaching() {
     );
     std::fs::write(home.serve_lock(), b"1\n").unwrap();
     let stopped = bare_stop().run_local(&home, None).await.unwrap_err();
+    assert_eq!(
+        format!("{stopped:#}"),
+        format!(
+            "{finder}\n  Nothing was stopped.\n  To stop it, end the swoosh serve process for this home \
+             where it runs."
+        )
+    );
+    // A live process of this user that is not swoosh is never named.
+    let mut other = std::process::Command::new("sleep")
+        .arg("30")
+        .spawn()
+        .unwrap();
+    std::fs::write(home.serve_lock(), format!("{}\n", other.id())).unwrap();
+    let stopped = bare_stop().run_local(&home, None).await.unwrap_err();
+    other.kill().unwrap();
+    other.wait().unwrap();
     assert_eq!(
         format!("{stopped:#}"),
         format!(

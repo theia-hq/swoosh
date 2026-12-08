@@ -63,7 +63,7 @@ error: swoosh serve is running for this home, but this command cannot reach it
 <!-- pending live-run: R10 -->
 ```
 error: swoosh serve is running for this home, but this command cannot reach it
-  Nothing answers at /var/folders/nx/6whq7tfd2x7_zlsnj1q8w8g00000gn/T/swoosh-501/2f002fcdd7f89d20/control.sock.
+  Nothing answers at <path>.
   If swoosh serve has just started, run this command again.
   Nothing was stopped.
   To stop it, end the swoosh serve process for this home where it runs.
