@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 
 use super::DEFAULT_SERVICES;
 use super::definition::{
-    DefinitionCause, DefinitionError, Operand, Target, ValidatedDefinition, service_name,
+    DefinitionCause, DefinitionError, Operand, Receive, Target, ValidatedDefinition, service_name,
 };
 use super::scheme::Scheme;
 use crate::escape::EscapedPath;
@@ -126,36 +126,39 @@ impl Mistyped {
     }
 }
 
-/// A `file:` target typed on this command line that names nothing: refused before anything is taken or
-/// bound, since serving it would answer every caller with an error. The path prints as it was typed.
+/// A `file:` target or a named `recv:` directory typed on this command line that names nothing: refused
+/// before anything is taken or bound, since serving it would answer every caller with an error. A named
+/// directory is never made: one on a volume not mounted must fail here, not fill the disk under it. The
+/// path prints as it was typed.
 #[derive(Debug, thiserror::Error)]
 #[error("{} does not exist", EscapedPath(.0))]
 pub struct MissingFile(PathBuf);
 
 impl MissingFile {
-    /// Refuse the first typed `file:` target whose path does not exist, read once, now: nothing there, or a
-    /// file where the path needs a directory. A path that cannot be checked otherwise (a directory this
-    /// user may not read) is not called absent: it starts as it would have, and a file that appears or goes
-    /// after this is served as it is then.
+    /// Refuse the first typed `file:` target or named `recv:` directory whose path does not exist, read
+    /// once, now: nothing there, or a file where the path needs a directory. A path that cannot be checked
+    /// otherwise (a directory this user may not read) is not called absent: it starts as it would have, and
+    /// a path that appears or goes after this is used as it is then. `recv:` alone is the inbox, made when
+    /// absent, so it is never refused here.
     ///
     /// # Errors
     ///
-    /// The first typed `file:` path that does not exist, as typed.
+    /// The first typed `file:` or `recv:` path that does not exist, as typed.
     pub fn check<'e>(entries: impl IntoIterator<Item = &'e str>) -> Result<(), Self> {
         for entry in entries {
             // A typed entry that does not parse was refused before this, by its grammar.
-            let Ok(ValidatedDefinition {
-                target: Target::Primitive(spec),
-                ..
-            }) = ValidatedDefinition::parse(entry)
-            else {
+            let Ok(definition) = ValidatedDefinition::parse(entry) else {
                 continue;
             };
-            let Some((Scheme::File, path)) = Scheme::parse(spec.as_str()) else {
-                continue;
+            let path = match &definition.target {
+                Target::Primitive(spec) => match Scheme::parse(spec.as_str()) {
+                    Some((Scheme::File, path)) => Path::new(path),
+                    _ => continue,
+                },
+                Target::Receive(Receive::Path(path)) => path.as_path(),
+                _ => continue,
             };
             // Relative to the cwd, as anchoring would make it.
-            let path = Path::new(path);
             match path.try_exists() {
                 Ok(false) => return Err(Self(path.to_owned())),
                 Err(error) if error.kind() == io::ErrorKind::NotADirectory => {
