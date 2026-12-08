@@ -548,9 +548,9 @@ async fn invite_answering(
     }
 }
 
-/// Assert `ran` refused with `line`, after one prompt at most, leaving `home` as `before`. A refusal the
-/// records held here make, the command line or the standing makes comes before the passphrase; one only the
-/// records the sync brings forward make comes after it.
+/// Assert `ran` refused with `line`, after one prompt at most, leaving `home` as `before`. A refusal comes
+/// before the passphrase when the command line, the standing or the records held here make it, and after it
+/// when only the records the sync brings forward do.
 fn refused_before_writing(ran: &Ran, line: &str, home: &Home, before: &BTreeMap<PathBuf, Vec<u8>>) {
     let refusal = ran.refusal();
     assert!(refusal.contains(line), "{refusal}");

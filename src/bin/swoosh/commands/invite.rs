@@ -506,7 +506,7 @@ async fn present<E: Paint>(
     .await
 }
 
-/// What `ask` does to the records, or why they refuse it; and the lines that come before the passphrase.
+/// What `ask` does to the records, or why they refuse it; and the lines the act prints once it has them.
 fn plan(
     records: &Records<'_>,
     name: &DeviceLabel,
