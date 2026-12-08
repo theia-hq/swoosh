@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 use clap::Parser as _;
 use keystore::{KeyFile, Passphrase, Protection};
 use nauthy::{Link, VerifyKey};
-use swoosh::escape::path_cell;
 use swoosh::home::Home;
 use swoosh::roster::RosterDoc;
 use swoosh::standing::Standing;
@@ -1077,9 +1076,9 @@ async fn root_backup_after_a_restore_keeps_the_copy() {
     assert_eq!(
         String::from_utf8(err).unwrap(),
         format!(
-            "Copied your root.\n  copy   {}\nYour root is still on this machine.\nTo take it off:\n  swoosh \
+            "Copied your root.\n{}\nYour root is still on this machine.\nTo take it off:\n  swoosh \
              root forget {}\n",
-            path_cell(&dir),
+            swoosh::escape::typed_path_row("copy", &dir),
             dir.display()
         ),
         "the copy is kept, and no warning prints"
@@ -1108,9 +1107,9 @@ async fn restore_refuses_a_copy_whose_key_changes_during_the_prompt() {
     assert_eq!(
         format!("{refused:#}"),
         format!(
-            "the copy changed while it was read\n  copy   {}\n  Nothing was restored.\n  Run it again:\n    \
+            "the copy changed while it was read\n{}\n  Nothing was restored.\n  Run it again:\n    \
              swoosh root restore {}",
-            path_cell(&dir),
+            swoosh::escape::typed_path_row("copy", &dir),
             dir.display()
         )
     );
@@ -1305,13 +1304,13 @@ fn restore_refusals_put_the_command_alone() {
     for (dir, typed) in [(SPACED, SPACED_TYPED), (PLAIN, PLAIN)] {
         refused_with(
             RestoreError::NoCopy { dir: dir.into() },
-            &format!("no copy of your root\n  copy   {dir}\n  Make one first:"),
+            &format!("no copy of your root\n  copy  {dir}\n  Make one first:"),
             &format!("    swoosh root backup {typed}"),
         );
         refused_with(
             RestoreError::Changed { dir: dir.into() },
             &format!(
-                "the copy changed while it was read\n  copy   {dir}\n  Nothing was restored.\n  Run it again:"
+                "the copy changed while it was read\n  copy  {dir}\n  Nothing was restored.\n  Run it again:"
             ),
             &format!("    swoosh root restore {typed}"),
         );

@@ -32,20 +32,24 @@ use std::path::PathBuf;
 
 use bifrost::NodeId;
 use clap::Args;
-use nauthy::{Link, Revocation, RevocationId, VerifyKey};
+use nauthy::{Link, Revocation, RevocationId, Service, VerifyKey};
 use swoosh::contacts::{ContactRef, ContactsStore, DeviceLabel, ME, Petname, ResolveError};
 use swoosh::grants::{GrantKind, GrantRecord, Grants};
 use swoosh::home::{Home, HomeWrite};
 use swoosh::identity::Carried;
+use swoosh::names::Name;
+use swoosh::node_client::{ControlClient, NodeClient as _};
 use swoosh::passphrase::Prompt;
 use swoosh::reach_report::Reach;
 use swoosh::root::{Root, RootError, RootPlace, RootVerb};
 use swoosh::root_key::{RootKey, RootKeyError};
 use swoosh::roster::Epoch;
+use swoosh::serve::control_codec::DisabledList;
 use swoosh::standing::{Standing, StandingError};
 use swoosh::sync::{Answer, Dial, ExchangeError};
 use swoosh::transport::ReachArgs;
 use tightbeam::identity::AsVerifyKey as _;
+use tightbeam::tunnel::Posture;
 
 use crate::commands::reached::{Blocked, Revoked};
 use crate::commands::token;
@@ -316,13 +320,14 @@ impl RevokeCmd {
                     eyre::bail!("{}", swoosh::standing::CHANGED);
                 }
                 let links = match &kind {
-                    Kind::Contact(_) => given_to(home, &[key.to_string()]).await?,
+                    Kind::Contact(_) => given(home, &[key.to_string()]).await?,
                     _ => Vec::new(),
                 };
+                let services: Vec<_> = links.iter().map(|record| record.target.clone()).collect();
                 let latch = Revocation::Key(key.verify_key()?);
                 let written: Vec<_> = links
                     .into_iter()
-                    .map(Revocation::Id)
+                    .map(|record| Revocation::Id(record.root_id))
                     .chain([latch])
                     .collect();
                 swoosh::revoked::add(&home_lock, home, written.iter().cloned())?;
@@ -331,8 +336,14 @@ impl RevokeCmd {
                     // Said only once `revoked`, which leaving keeps, reads back the latch.
                     Blocked::read(home, Revoked::Named(root.clone()), &written)?.left(err)?;
                 } else {
-                    // Said only once `revoked` reads back the latch and the links it ends.
-                    Blocked::read(home, Revoked::Named(root.clone()), &written)?.for_good(err)?;
+                    // Said only once `revoked` reads back the latch and the links it ends. A root this
+                    // machine was never a device of shuts out only the holders of the links given to it.
+                    let blocked = Blocked::read(home, Revoked::Named(root.clone()), &written)?;
+                    // The revoke and its read-back are done: a `serve` slow to answer holds no lock.
+                    drop(home_lock);
+                    blocked
+                        .open_to_anyone(open_here(home, Took::Services(&services)).await)
+                        .for_good(err)?;
                 }
             }
         }
@@ -382,7 +393,26 @@ impl RevokeCmd {
             self.no_root()?;
             let home_lock = HomeWrite::take(home).await?;
             let written = revoke_link(&home_lock, home, link)?;
-            Blocked::read(home, Revoked::Link, &written)?.landed(
+            let blocked = Blocked::read(home, Revoked::Link, &written)?;
+            drop(home_lock);
+            // The link's own row names the service it reached; a link no row records reached any. The
+            // revoke is written, so a ledger that does not read names every open service, never fails it.
+            let row = match (
+                link.cap().root_revocation_id(),
+                Grants::at(home.links()).load().await,
+            ) {
+                (Some(id), Ok(records)) => records.into_iter().find(|record| record.root_id == id),
+                (_, Err(error)) => {
+                    tracing::debug!(%error, "the ledger did not read for the revoked link's service");
+                    None
+                }
+                (None, Ok(_)) => None,
+            };
+            let took = match &row {
+                Some(record) => Took::Services(core::slice::from_ref(&record.target)),
+                None => Took::All,
+            };
+            blocked.open_to_anyone(open_here(home, took).await).landed(
                 &Reach::Complete,
                 unix_now(),
                 err,
@@ -424,8 +454,13 @@ impl RevokeCmd {
                 written.push(Revocation::Key(row.key));
                 swoosh::revoked::add(&home_lock, home, [Revocation::Key(row.key)])?;
             }
-            // Said only once `revoked` reads back what was written.
-            Blocked::read(home, Revoked::Link, &written)?.already(err)?;
+            // Said only once `revoked` reads back what was written. A standing your root signed reached
+            // every service a device does.
+            let blocked = Blocked::read(home, Revoked::Link, &written)?;
+            drop(home_lock);
+            blocked
+                .open_to_anyone(open_here(home, Took::All).await)
+                .already(err)?;
             return Ok(None);
         }
         if let Some(row) = row {
@@ -445,7 +480,11 @@ impl RevokeCmd {
         };
         let home_lock = HomeWrite::take(home).await?;
         let written = revoke_link(&home_lock, home, link)?;
-        Blocked::read(home, Revoked::Link, &written)?.landed(&reach, unix_now(), err)?;
+        let blocked = Blocked::read(home, Revoked::Link, &written)?;
+        drop(home_lock);
+        blocked
+            .open_to_anyone(open_here(home, Took::All).await)
+            .landed(&reach, unix_now(), err)?;
         Ok(None)
     }
 
@@ -513,7 +552,11 @@ impl RevokeCmd {
             }
             None => {
                 let reach = Reach::LocalOnly { until: row.until };
-                Blocked::read(home, target, &entries)?.landed(&reach, unix_now(), err)?;
+                let blocked = Blocked::read(home, target, &entries)?;
+                drop(home_lock);
+                blocked
+                    .open_to_anyone(open_here(home, Took::All).await)
+                    .landed(&reach, unix_now(), err)?;
                 if links {
                     writeln!(err, "{LINKS_LINE}")?;
                 }
@@ -871,7 +914,9 @@ impl Publish {
             }
         };
         let reach = committed.offer(dial).await;
-        Blocked::read(home, self.target, &self.entries)?.landed(&reach, unix_now(), err)?;
+        Blocked::read(home, self.target, &self.entries)?
+            .open_to_anyone(open_here(home, Took::All).await)
+            .landed(&reach, unix_now(), err)?;
         if self.links {
             writeln!(err, "{LINKS_LINE}")?;
         }
@@ -902,17 +947,21 @@ async fn person_links(home: &Home, person: &Petname, err: &mut impl Write) -> ey
         holders.push(root.node.to_string());
     }
     let home_lock = HomeWrite::take(home).await?;
-    let given = given_to(home, &holders).await?;
+    let given = given(home, &holders).await?;
     if given.is_empty() {
         eyre::bail!("no link from this machine was given to {person}; nothing revoked");
     }
-    let entries: Vec<_> = given.into_iter().map(Revocation::Id).collect();
+    let services: Vec<_> = given.iter().map(|record| record.target.clone()).collect();
+    let entries: Vec<_> = given
+        .into_iter()
+        .map(|record| Revocation::Id(record.root_id))
+        .collect();
     swoosh::revoked::add(&home_lock, home, entries.iter().cloned())?;
-    Blocked::read(home, Revoked::Named(person.to_string()), &entries)?.landed(
-        &Reach::Complete,
-        unix_now(),
-        err,
-    )?;
+    let blocked = Blocked::read(home, Revoked::Named(person.to_string()), &entries)?;
+    drop(home_lock);
+    blocked
+        .open_to_anyone(open_here(home, Took::Services(&services)).await)
+        .landed(&Reach::Complete, unix_now(), err)?;
     Ok(())
 }
 
@@ -942,6 +991,7 @@ async fn key_links(
     let given = given(home, &holders).await?;
     let revoked = given.len();
     let rooted = given.iter().any(|record| record.kind == GrantKind::Fleet);
+    let services: Vec<_> = given.iter().map(|record| record.target.clone()).collect();
     let entries: Vec<_> = given
         .into_iter()
         .map(|record| Revocation::Id(record.root_id))
@@ -966,11 +1016,11 @@ async fn key_links(
         ),
         _ => what.to_owned(),
     };
-    Blocked::read(home, Revoked::Named(what), &entries)?.landed(
-        &Reach::Complete,
-        unix_now(),
-        err,
-    )?;
+    let blocked = Blocked::read(home, Revoked::Named(what), &entries)?;
+    drop(home_lock);
+    blocked
+        .open_to_anyone(open_here(home, Took::Services(&services)).await)
+        .landed(&Reach::Complete, unix_now(), err)?;
     for line in trailing {
         writeln!(err, "{line}")?;
     }
@@ -1039,6 +1089,50 @@ async fn given(home: &Home, holders: &[String]) -> eyre::Result<Vec<GrantRecord>
         .into_iter()
         .filter(|record| holders.contains(&record.holder))
         .collect())
+}
+
+/// The services a revoke took back: every one, for a device or a standing your root signed, or those its
+/// links named.
+#[derive(Debug, Clone, Copy)]
+enum Took<'a> {
+    All,
+    Services(&'a [Service]),
+}
+
+/// The services among `took` that the `swoosh serve` running here admits anyone to and does not refuse, in
+/// its order, each once. Only a stored name, so an internal route never prints. Empty when no `serve`
+/// answers, or the read fails, or its off list cannot be read: the line says what it saw, never an absence.
+async fn open_here(home: &Home, took: Took<'_>) -> Vec<String> {
+    let Ok(client) = ControlClient::resolve(home) else {
+        return Vec::new();
+    };
+    let menu = match client.status().await {
+        Ok(status) => status.menu,
+        Err(error) => {
+            tracing::debug!(%error, "the swoosh serve here did not say what it serves");
+            return Vec::new();
+        }
+    };
+    let DisabledList::Known(off) = &menu.disabled else {
+        return Vec::new();
+    };
+    let mut open: Vec<String> = Vec::new();
+    for entry in menu.catalog.entries() {
+        let name = entry.name.as_str();
+        let took = match took {
+            Took::All => true,
+            Took::Services(services) => services.iter().any(|service| service.as_str() == name),
+        };
+        if entry.posture == Posture::Open
+            && took
+            && Name::stored(name).is_ok()
+            && !off.iter().any(|held| held == name)
+            && !open.iter().any(|seen| seen == name)
+        {
+            open.push(name.to_owned());
+        }
+    }
+    open
 }
 
 /// Block `link` in this machine's `revoked` at its narrowest id, so it and everything narrowed from it are

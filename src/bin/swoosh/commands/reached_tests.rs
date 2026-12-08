@@ -187,6 +187,45 @@ fn each_reach_prints_its_rows() {
     for (reach, want) in cases {
         assert_eq!(landed(&blocked, &reach), want, "{reach:?}");
     }
+    // The services open to anyone, a comma apart, each name breaking to the next line flush left only
+    // where it would pass 80, the first too; exactly 80 stays on one line.
+    let close = "To close it, restart swoosh serve without opening it to anyone.";
+    for (open, first) in [
+        (
+            &["ping", "speed"][..],
+            &["Whoever you revoked can still use ping, speed: swoosh serve here admits anyone."][..],
+        ),
+        (
+            &["abcdefghijkl"][..],
+            &["Whoever you revoked can still use abcdefghijkl: swoosh serve here admits anyone."][..],
+        ),
+        (
+            &["abcdefghijklm"][..],
+            &[
+                "Whoever you revoked can still use",
+                "abcdefghijklm: swoosh serve here admits anyone.",
+            ][..],
+        ),
+        (
+            &["ping", "speed", "echo", "web"][..],
+            &[
+                "Whoever you revoked can still use ping, speed, echo,",
+                "web: swoosh serve here admits anyone.",
+            ][..],
+        ),
+    ] {
+        let open: Vec<String> = open.iter().map(|&name| name.to_owned()).collect();
+        let lines = super::open_lines(&open);
+        let want: Vec<&str> = first.iter().copied().chain([close]).collect();
+        assert_eq!(lines, want, "{open:?}");
+        assert!(lines.iter().all(|line| line.len() <= 80), "{lines:?}");
+        let screen = lines.join("\n") + "\n";
+        crate::screen::law::read(&screen).unwrap_or_else(|breach| panic!("{breach}\n{screen}"));
+    }
+    assert!(
+        super::open_lines(&[]).is_empty(),
+        "no open service, no lines"
+    );
 }
 
 /// A device that refused the cut keeps its own row, apart from one that did not answer: a refusal may leave

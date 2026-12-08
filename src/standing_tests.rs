@@ -646,11 +646,8 @@ async fn a_refused_own_key_file_prints_its_own_lines() {
     std::fs::remove_file(home.key()).expect("remove the key file");
     std::fs::create_dir(home.key()).expect("a directory where the key file goes");
     let expected = format!(
-        "this machine's key file is not a regular file\n  file   {}",
-        crate::escape::peer_cell(
-            &home.key().to_string_lossy(),
-            crate::escape::room("  file   ".len())
-        )
+        "this machine's key file is not a regular file\n{}",
+        crate::escape::typed_path_row("file", &home.key())
     );
     let standing = Standing::read(&home)
         .await
