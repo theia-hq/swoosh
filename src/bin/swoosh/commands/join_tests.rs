@@ -1674,8 +1674,8 @@ async fn invited(tag: &str, seed: [u8; 32]) -> Home {
 
 /// A key that came in an invite is never put in an `invite` command and never joins another root: not by bare
 /// `join` at a terminal, not by an invite from another root, keyed or bound, with or without `--switch`, not by
-/// one from its own root for another key, and not after a join that stopped once its key was written. Red when
-/// any of them joins, or prints the key.
+/// one from its own root bound to another key, and not after a join that stopped once its key was written. Red
+/// when any of them joins, or prints the key.
 #[tokio::test]
 async fn a_key_from_an_invite_is_never_offered_to_another_root() {
     let seed = [0x7b; 32];
@@ -1713,7 +1713,6 @@ async fn a_key_from_an_invite_is_never_offered_to_another_root() {
             &["--switch"][..],
             ONLY_ITS_ROOT,
         ),
-        (carrying([0x7c; 32], "runner"), &[][..], ONLY_ITS_ROOT),
         (
             bound(ROOT, node(STRANGER), "laptop", now() + 90 * DAY),
             &[][..],
@@ -1749,6 +1748,58 @@ async fn a_key_from_an_invite_is_never_offered_to_another_root() {
     for home in [home, stopped] {
         let _ = std::fs::remove_dir_all(home.dir());
     }
+}
+
+/// An invite from this machine's own root that carries another key is refused with the steps, and never
+/// taken: its name is unsigned, so nothing in it proves it was made for this machine. The key stays and the
+/// home is unchanged. The stop step prints only while a `serve` holds this home. A same-root invite whose
+/// standing does not sign the key it carries is no invite, never "the same root". Red when the join takes the
+/// new key, or the refusal says `works only with that root`.
+#[tokio::test]
+async fn a_new_key_from_the_same_root_is_refused_and_the_key_stays() {
+    let seed = [0x7b; 32];
+    let carried = NodeId::from_ed25519_secret(&seed);
+    let home = invited("invite-key-same-root", seed).await;
+    let head = "this machine already has a key from this root's invite\n  This invite carries a new key from \
+                the same root.\n  A machine keeps one key until it leaves.\n  Whoever made or saw an invite \
+                holds its key.\n  Use this one only if it was made for this machine.\n";
+    let steps = "  To set this machine's key aside:\n    swoosh leave\n  Then run this again, and paste the \
+                 invite:\n    swoosh join\n  Then start swoosh serve:\n    swoosh serve\n  Skip the revoke \
+                 that swoosh leave prints: it would end this invite's key.";
+    let renewed = carrying([0x7c; 32], "runner");
+    let before = snapshot(home.dir());
+    let ran = join(&home, &renewed).await;
+    refused_before_writing(&ran, &format!("{head}{steps}"), &home, &before);
+    assert!(
+        !ran.refusal().contains("works only with that root"),
+        "{}",
+        ran.refusal()
+    );
+
+    let serving = swoosh::testkit::serving(&home, None);
+    let before = snapshot(home.dir());
+    let ran = join(&home, &renewed).await;
+    let stop = "  First stop swoosh serve, which runs here:\n    swoosh stop\n";
+    refused_before_writing(&ran, &format!("{head}{stop}{steps}"), &home, &before);
+    drop(serving);
+
+    // Signed by this root, but for another key than the one it carries.
+    let unsigned = Invite::keyed(
+        [0x7c; 32],
+        node(FROM),
+        "runner".parse().unwrap(),
+        standing(ROOT, node(STRANGER), now() + 90 * DAY),
+    )
+    .to_string();
+    let before = snapshot(home.dir());
+    let ran = join(&home, &unsigned).await;
+    refused_before_writing(&ran, "this is not a swoosh invite", &home, &before);
+    assert_eq!(
+        swoosh::testkit::stored_key(&swoosh::key_file::KeyFile::machine(&home)),
+        carried,
+        "the machine keeps its key"
+    );
+    let _ = std::fs::remove_dir_all(home.dir());
 }
 
 /// `leave` sets a key that came in an invite aside, so the same invite joins again, over a pipe, and takes its

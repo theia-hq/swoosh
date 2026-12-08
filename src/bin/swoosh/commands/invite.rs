@@ -280,7 +280,7 @@ impl InviteCmd {
                     seed: Some(seed),
                     duration,
                     default: self.expires.is_none(),
-                    old_invite_until: None,
+                    old: None,
                     unchanged: None,
                 }
             }
@@ -294,7 +294,10 @@ impl InviteCmd {
                     seed: Some(rekeyed.seed),
                     duration,
                     default: self.expires.is_none(),
-                    old_invite_until: Some(rekeyed.old_invite_until),
+                    old: Some(OldKey {
+                        key: rekeyed.old_key,
+                        until: rekeyed.old_until,
+                    }),
                     unchanged: None,
                 }
             }
@@ -313,7 +316,7 @@ impl InviteCmd {
                         seed: None,
                         duration: Duration::ZERO,
                         default,
-                        old_invite_until: None,
+                        old: None,
                         unchanged: Some(until),
                     },
                     (None, None) => {
@@ -370,7 +373,7 @@ impl InviteCmd {
             if first.is_none() || invited.is_none() {
                 issued.runs(err, &device, until, ended, now)?;
             }
-            issued.carries(err, &device, until, now)?;
+            issued.carries(err, &name, until, now)?;
         }
 
         let reach = committed.offer(dial).await;
@@ -396,10 +399,18 @@ struct Issued {
     duration: Duration,
     /// Whether `--expires` was left to its default.
     default: bool,
-    /// When a rekeyed device's old invite ends, in unix seconds.
-    old_invite_until: Option<u64>,
+    /// The key a rekeyed device held before, which stays one of the devices to its own end.
+    old: Option<OldKey>,
     /// When a named device that needed no renewal ends: its stored standing is what prints.
     unchanged: Option<u64>,
+}
+
+/// The key a rekeyed device held before, and when it stops being one of the devices.
+struct OldKey {
+    key: VerifyKey,
+    /// The old key's last standing's end, in unix seconds: never its invite's, which a bound renewal of the
+    /// device leaves behind.
+    until: u64,
 }
 
 impl Issued {
@@ -409,7 +420,7 @@ impl Issued {
             seed: None,
             duration,
             default,
-            old_invite_until: None,
+            old: None,
             unchanged: None,
         }
     }
@@ -443,27 +454,76 @@ impl Issued {
     }
 
     /// The lines after [`runs`](Self::runs): for an invite that carries a key, who it makes the device and
-    /// that it is not renewed on its own; for a short one, that a leaked copy dies with it.
-    fn carries(&self, err: &mut impl Paint, device: &str, until: u64, now: u64) -> io::Result<()> {
+    /// that it is not renewed on its own; for a short one, that a leaked copy dies with it. For a device
+    /// handed a new key, also where its name now points, the old key whole while it is still admitted, how
+    /// to end it now, and the steps for a machine that keeps running on it.
+    fn carries(
+        &self,
+        err: &mut impl Paint,
+        name: &DeviceLabel,
+        until: u64,
+        now: u64,
+    ) -> io::Result<()> {
+        let device = format!("me/{name}");
         let date = Date(until);
         let left = date.left(now);
-        match self.old_invite_until {
+        match &self.old {
             // The runner's command reads the invite on its stdin, so it hands over this invite; running the
             // invite again would make another key.
-            Some(old) => Screen::default()
-                .block(
-                    Block::default()
-                        .text(format!("{device}'s new key is inside this invite."))
-                        .text("Send it privately.".to_owned())
-                        .text("If it starts from an invite each time, give it this one.".to_owned())
-                        .text("For a runner, set it as the secret:".to_owned())
-                        .command("gh secret set SWOOSH_INVITE".to_owned())
-                        .text(match Date(old).left(now) {
-                            Some(left) => format!("The old invite ends in {left}."),
-                            None => format!("The old invite works until {}.", Date(old)),
-                        }),
-                )
-                .write(err)?,
+            Some(old) => {
+                let key = old.key.to_string();
+                let carried = Block::default()
+                    .text(format!("{device}'s new key is inside this invite."))
+                    .text("Send it privately.".to_owned())
+                    .text("If it starts from an invite each time, give it this one.".to_owned())
+                    .text("For a runner, set it as the secret:".to_owned())
+                    .command("gh secret set SWOOSH_INVITE".to_owned());
+                let mut named = Block::default()
+                    .text(format!("{device} now names the new key."))
+                    .text(
+                        "A machine on the old key is not reached by name until it joins this invite."
+                            .to_owned(),
+                    );
+                // The old key is admitted to its own end, so it prints whole while that is ahead: the one
+                // way to reach a machine the rename left behind.
+                let admitted = old.until > now;
+                if admitted {
+                    let old_end = Date(old.until);
+                    let when = old_end
+                        .left(now)
+                        .map_or_else(|| format!("Until {old_end}"), |left| format!("For {left}"));
+                    named = named
+                        .text(format!("{when}, reach it at its old key:"))
+                        .row([Cell::Token(&key)])
+                        .text("The old key is still one of your devices until then.".to_owned());
+                }
+                // A device revoke ends every key the row holds, the new one too: no command ends only
+                // the old key.
+                let ending = Block::default()
+                    .text("To end the old key now, run this where your root is kept:".to_owned())
+                    .command(format!("swoosh revoke {device}"))
+                    .text("That ends the new key too, so invite it again:".to_owned())
+                    .command(format!("swoosh invite {name} --new-key"));
+                // `leave` prints `swoosh revoke me/<name>`, which at the root now ends the new key.
+                let steps = Block::default()
+                    .text("If it keeps running, stop swoosh serve on it:".to_owned())
+                    .command("swoosh stop".to_owned())
+                    .text("Then set the old key aside:".to_owned())
+                    .command("swoosh leave".to_owned())
+                    .text("Then paste this invite:".to_owned())
+                    .command("swoosh join".to_owned())
+                    .text("Then start swoosh serve:".to_owned())
+                    .command("swoosh serve".to_owned())
+                    .text(
+                        "Skip the revoke that swoosh leave prints there: it would end the new key."
+                            .to_owned(),
+                    );
+                let mut screen = Screen::default().block(carried).block(named);
+                if admitted {
+                    screen = screen.block(ending);
+                }
+                screen.block(steps).write(err)?
+            }
             None if self.seed.is_some() => writeln!(
                 err,
                 "anyone holding this invite becomes {device} {}: send it privately.",

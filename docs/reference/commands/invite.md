@@ -25,8 +25,11 @@ Usage: swoosh invite [OPTIONS] [name] [key]
   secret. If `me/<name>` is already that key, this renews it. A root's key (`root:ed01…`) is refused: an
   invite is for one machine.
 - `swoosh invite <name> --new-key` adds a machine with no console: the invite carries a new key, so
-  anyone holding it becomes `me/<name>`. Send it privately. On a device whose key came in its invite, it
-  hands that device a new key; the old invite works until its own date.
+  anyone holding it becomes `me/<name>`. Send it privately. For a device whose key came in its invite, it
+  makes a new key and moves `me/<name>` to it at once. A machine still on the old key is no longer reached by
+  name, and stays one of your devices until the date the command prints. Use it for a machine that starts
+  from its invite each time. To renew a machine that keeps running, run `swoosh invite <name>`. If the invite
+  leaked, run `swoosh revoke me/<name>`, then `swoosh invite <name> --new-key`.
 - `swoosh invite <name>` renews that device, whatever its date, one whose date has passed included.
 - `swoosh invite` lists each device due to renew as a `swoosh invite <name>` line. It never asks for the
   passphrase and writes nothing.
@@ -53,8 +56,8 @@ The invite is the one line on stdout. Everything else goes to stderr, so piping 
 `gh secret set SWOOSH_INVITE` stores only the invite. The `warning:` block prints until one of your devices
 has synced with this root.
 
-**Things to know.** An invite made with `--new-key` is a whole device for whoever holds it, until its date:
-send it privately and set a short `--expires`. An invite does not prove who sent it; the machine that joins
+**Things to know.** An invite made with `--new-key` is a whole device for whoever holds it, until its date.
+A later `--new-key` does not end it; a revoke does. Send it privately and set a short `--expires`. An invite does not prove who sent it; the machine that joins
 checks the root it prints, see [`swoosh join`](join.md).
 
 The first `swoosh invite <name> <key>` or `swoosh invite <name> --new-key` on a machine with no root makes
