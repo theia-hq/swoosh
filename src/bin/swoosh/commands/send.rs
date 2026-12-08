@@ -111,8 +111,9 @@ impl SendCmd {
 
     /// Refuse the first named path that cannot be read, before anything is dialed or bound, so a run that
     /// would send nothing of it never reaches the machine. A regular file must open; anything else must
-    /// list as a directory, as the walk reads it, so a FIFO is refused rather than waited on. What went
-    /// wrong beyond `not there` goes to the log, not the line.
+    /// list as a directory, as the walk reads it, so a FIFO is refused rather than waited on. A path that is
+    /// there keeps the system's error as its cause, so the line says why in swoosh's words
+    /// (`could not read a.txt: permission denied`) and the log has the rest.
     ///
     /// # Errors
     ///
@@ -131,7 +132,7 @@ impl SendCmd {
             return Err(if error.kind() == io::ErrorKind::NotFound {
                 eyre::eyre!("no such path: {}", EscapedPath(path))
             } else {
-                eyre::eyre!("could not read {}", EscapedPath(path))
+                eyre::Report::new(error).wrap_err(format!("could not read {}", EscapedPath(path)))
             });
         }
         Ok(())
@@ -247,7 +248,7 @@ impl SendCmd {
             Some(ended) => Some(ended),
             None => {
                 let opened = until(&mut sending, &first.admitted_any);
-                screen::waiting(&machine::named(machine), err.at_terminal(), err, opened).await
+                screen::waiting(&machine.named(), err.at_terminal(), err, opened).await
             }
         };
         while let Some(result) = match ended_first.take() {

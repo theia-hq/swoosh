@@ -76,11 +76,10 @@ impl Route<'_> {
             Unopened::Refused(OpenRefusal::StandingEnded) => StandingEnded(Some(this)).into(),
             Unopened::Refused(OpenRefusal::NotHere) => ThisMachine::of(machine).into(),
             Unopened::Refused(OpenRefusal::Busy) => Busy.into(),
-            Unopened::Refused(OpenRefusal::Unreachable(detail)) => {
-                peer_error(&bifrost::Error::Connect(detail.to_string().into()))
-            }
-            Unopened::Refused(OpenRefusal::Timeout) => {
-                peer_error(&bifrost::Error::Connect("timed out".into()))
+            // Only a `serve` reports these; an own bind's dial that reached nothing is `Own(Unreachable)`.
+            // Either way the line is the one every verb prints for a machine it did not reach.
+            Unopened::Refused(OpenRefusal::Unreachable(_) | OpenRefusal::Timeout) => {
+                reach::could_not_reach(machine, Some(bound))
             }
             Unopened::Refused(
                 OpenRefusal::Broken(detail) | OpenRefusal::PeerUnreadable(detail),

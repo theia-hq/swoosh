@@ -207,7 +207,11 @@ impl LeaveCmd {
             if serving {
                 screen = screen.block(super::join::sessions_end());
             }
-            if let (Was::Device { until, .. }, Some(name)) = (&was, name) {
+            if let Was::Device { until, .. } = &was {
+                // Every device that leaves is still on the root's list, named or not, so the block always
+                // prints. A device that never synced holds no verified list, and the revoke reads `<name>`
+                // for the person to fill in: never the invite's unsigned name, which may be another device's.
+                let name = name.as_deref().unwrap_or("<name>");
                 screen = screen.block(
                     Block::default()
                         .text(match Date(*until).left(unix(now)) {

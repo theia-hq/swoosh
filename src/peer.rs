@@ -541,6 +541,17 @@ impl Machine {
         }
     }
 
+    /// How a line that leads with it names it: its name; `the link's machine` for a link with no name;
+    /// `that machine` for a key with no name. The person typed the key, so its whole form adds nothing, and
+    /// it would break the line.
+    pub fn named(&self) -> String {
+        match (&self.name, self.kind) {
+            (Some(name), _) => name.to_string(),
+            (None, Kind::Link) => "the link's machine".to_owned(),
+            (None, _) => "that machine".to_owned(),
+        }
+    }
+
     /// What kind of machine it is.
     pub fn kind(&self) -> Kind {
         self.kind

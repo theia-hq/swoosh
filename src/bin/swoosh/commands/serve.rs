@@ -774,7 +774,7 @@ impl ServeCmd {
                 .await
                 .map(|name| format!("me/{name}"));
             let key = addr.node.to_string();
-            let serving = Serving::of(&started, enabled.saved_services().as_ref(), &manifest);
+            let serving = Serving::of(&started, enabled.saved_services().as_ref(), &off, &manifest);
             banner(
                 if self.reach.local {
                     "swoosh is serving, with relays off"
@@ -950,11 +950,18 @@ struct Serving<'m> {
     bound: Vec<String>,
     /// The saved list, when this home saved one.
     saved: Option<Vec<String>>,
+    /// The names off at start, as `status` and the notice under the banner read them.
+    off: &'m [String],
     manifest: &'m [ManifestEntry],
 }
 
 impl<'m> Serving<'m> {
-    fn of(started: &Started, saved: Option<&Started>, manifest: &'m [ManifestEntry]) -> Self {
+    fn of(
+        started: &Started,
+        saved: Option<&Started>,
+        off: &'m [String],
+        manifest: &'m [ManifestEntry],
+    ) -> Self {
         let selection = match started {
             Started::Named(_) => "this run only (not saved)",
             Started::Adjusted(_) => "saved services, adjusted for this run",
@@ -969,6 +976,7 @@ impl<'m> Serving<'m> {
             saved: saved
                 .filter(|saved| !matches!(saved, Started::Default))
                 .map(Started::entries),
+            off,
             manifest,
         }
     }
@@ -997,7 +1005,11 @@ impl<'m> Serving<'m> {
                 .manifest
                 .iter()
                 .any(|entry| entry.name == name && entry.posture == Posture::Open);
-            let audience = if open {
+            // An off service admits no one, whatever its posture, so `off` wins over `anyone` and the banner
+            // reads as `status` does. Display only: the gate refuses an off name on its own.
+            let audience = if self.off.iter().any(|off| off == name) {
+                Cell::Word("off")
+            } else if open {
                 Cell::Risk("anyone")
             } else {
                 Cell::Word("your devices")

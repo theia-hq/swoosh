@@ -61,9 +61,8 @@ fn laptop() -> bifrost::NodeId {
 
 // A `--local` dial that reached nothing names both spellings of the setting as the cause, since only the
 // variable may be set, then where the machine lists its addresses and the `--peer` form with its whole key.
-// Named, the title and the pointer name the machine; unnamed, the title holds the short key and the
-// pointer says `that machine`. The dial's cause chain is not shown: it says how the dial failed, which the
-// person cannot act on.
+// Named, the title and the pointer name the machine; unnamed, both say `that machine`, as the key was
+// typed. The dial's cause chain is not shown: it says how the dial failed, which the person cannot act on.
 #[tokio::test]
 async fn a_local_miss_names_status_and_the_peer_form() {
     let named = alice();
@@ -93,23 +92,22 @@ async fn a_local_miss_names_status_and_the_peer_form() {
     assert_eq!(
         shown,
         format!(
-            "could not reach {}\n  \
+            "could not reach that machine\n  \
              With --local or SWOOSH_LOCAL, swoosh looks for it on this network,\n  \
              or at an address you give.\n  \
              On that machine, swoosh status lists its addresses under reach.\n  \
              Add one of those addresses to your command:\n    \
              --peer {}=<address>",
-            crate::credential::short(&HostilePeer::node_id()),
             HostilePeer::node_id()
         )
     );
     assert!(!shown.contains("closed by peer"), "{shown}");
 }
 
-// Outside `--local` a miss keeps its own line, byte for byte: the chain the dial gave, escaped, and the
-// resolver it asked when it is not n0's. None of the `--local` words reach a default bind.
+// Outside `--local` a miss reads as a probe's does, byte for byte: the head, and the resolver it asked when
+// it is not n0's. The chain the dial gave goes to the log. None of the `--local` words reach a default bind.
 #[tokio::test]
-async fn a_default_miss_is_unchanged() {
+async fn a_default_miss_reads_as_a_probes() {
     let (node, machine) = unreachable();
     let over_own = transport::Bound {
         local: false,
@@ -123,15 +121,10 @@ async fn a_default_miss_is_unchanged() {
         },
     };
     for (bound, expected) in [
-        (
-            bound(false),
-            // The peer's text is cut to the room its `error:` line leaves.
-            r"could not reach ed012txmdbu7…: connect to peer: closed by peer: no\r…",
-        ),
+        (bound(false), "could not reach that machine"),
         (
             over_own,
-            "could not reach ed012txmdbu7…: connect to peer: closed by peer: no\\r…\n  \
-             resolver asked: https://dns.example/pkarr",
+            "could not reach that machine\n  resolver asked: https://dns.example/pkarr",
         ),
     ] {
         let peers = crate::peers::Peers::new(&node);
@@ -141,9 +134,12 @@ async fn a_default_miss_is_unchanged() {
         else {
             panic!("a dial the peer closed is an error");
         };
+        let shown = format!("{:#}", open_failed(&machine, error, &bound));
+        assert_eq!(shown, expected);
         assert_eq!(
-            format!("{:#}", open_failed(&machine, error, &bound)),
-            expected
+            shown,
+            format!("{:#}", could_not_reach(&machine, Some(&bound))),
+            "one line for a dial and a probe"
         );
     }
 }
@@ -200,20 +196,10 @@ fn unreachable() -> (bifrost::Node<HostilePeer, bifrost::NoDiscovery>, Machine) 
     (node, machine)
 }
 
-/// The line a target the dial did not reach prints: the connect's cause chain, the peer's reason escaped,
-/// on one line, with the words as they were.
-fn escaped_unreached(target: &Machine) -> String {
-    format!(
-        // Cut to the room its `error:` line leaves; an escape is cut whole.
-        r"could not reach {}: connect to peer: closed by peer: no\r…",
-        target.label()
-    )
-}
-
-// A target an open's dial did not reach prints the connect's cause chain, and a cause can be the peer's
-// own text.
+// A target an open's dial did not reach prints only the head: the connect's cause chain can be the peer's
+// own text, and none of it reaches the line.
 #[tokio::test]
-async fn a_hostile_connect_failure_prints_escaped() {
+async fn a_hostile_connect_failure_prints_none_of_the_peers_text() {
     let (node, machine) = unreachable();
     let bound = bound(false);
     let peers = crate::peers::Peers::new(&node);
@@ -223,10 +209,9 @@ async fn a_hostile_connect_failure_prints_escaped() {
     else {
         panic!("a dial the peer closed is an error");
     };
-    assert_eq!(
-        format!("{:#}", open_failed(&machine, error, &bound)),
-        escaped_unreached(&machine)
-    );
+    let shown = format!("{:#}", open_failed(&machine, error, &bound));
+    assert_eq!(shown, "could not reach that machine");
+    assert!(!shown.contains("closed by peer"), "{shown}");
 }
 
 /// The key of `me/nas` in [`yours`].
