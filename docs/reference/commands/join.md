@@ -51,7 +51,8 @@ machine admits every device of the root in the invite, so compare before you run
 
 A machine that already trusts a root moves to another only with `--switch`, and a machine that keeps your
 root is its own device and joins no other. An invite that has ended is refused, with the `swoosh invite`
-command that renews it.
+command that renews it. An invite that this machine's revocations, or the list it holds from that root,
+revoke is refused too. `swoosh leave` keeps this machine's own revocations.
 
 See also [`swoosh leave`](leave.md), [`swoosh invite`](invite.md), [Commands index](../commands.md) and
 [Common options](../commands.md#common-options).
