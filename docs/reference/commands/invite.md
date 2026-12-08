@@ -66,9 +66,10 @@ came in its invite or one that runs under 30 days: those end on their date. It l
 renewal would not move later, or one already holding four renewals in force, is not signed again: `invite` prints the invite it already has, and
 `me/<name> needs no renewal`.
 
-A name that is a contact's, or this machine's own, is refused before the passphrase is asked for. A key that is
-already one of your devices, and a revoked key, are refused after you type the passphrase, on a root that is
-already made. A device is removed with `swoosh revoke me/<name>`.
+A name that is a contact's, or this machine's own, is refused before the passphrase is asked for. So is anything
+the list of devices held here already refuses: a key that is already a device, a revoked key, a name that is
+taken, or too many devices. The list is checked again after the passphrase. If this machine's list is behind,
+run `swoosh sync`, then invite again. A device is removed with `swoosh revoke me/<name>`.
 
 See also [`swoosh join`](join.md), [`swoosh revoke`](revoke.md), [Commands index](../commands.md) and
 [Common options](../commands.md#common-options).

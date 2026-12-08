@@ -7,8 +7,8 @@ never run a command again.
 
 The setup: make their machine one of *your* devices, so it trusts you and you can reach its shell any time.
 
-This gives their machine full access to yours too: a device reaches every service your other devices serve, a
-shell included. If that is more than you want, a contact and a [link](../keys.md#link) are narrower: you get
+This gives their machine the access your own devices have: a device reaches every service your other devices serve, a
+shell included where one is served. If that is more than you want, a contact and a [link](../keys.md#link) are narrower: you get
 one service on their machine, and they get nothing on yours.
 
 ## Set it up once (on their machine)

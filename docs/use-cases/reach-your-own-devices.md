@@ -143,7 +143,7 @@ start, save it with `swoosh service add ssh`.
 
 ## The limit
 
-A device of yours reaches every service any of your devices serves, a shell included. If a device is lost or
+A device of yours reaches every service any of your devices serves, a shell included where one is served. If a device is lost or
 stolen, revoke it where your root is kept: `swoosh revoke me/laptop`. It blocks the device on this machine,
 asks for your root's passphrase, and says which of your devices have the revoke and which did not answer. A
 running `swoosh serve` here refuses the device without a restart. A device that has not learned of the revoke
