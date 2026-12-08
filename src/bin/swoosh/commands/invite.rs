@@ -510,7 +510,7 @@ impl Issued {
                     .command("swoosh stop".to_owned())
                     .text("Then set the old key aside:".to_owned())
                     .command("swoosh leave".to_owned())
-                    .text("Then paste this invite:".to_owned())
+                    .text("Then paste the newest invite for it:".to_owned())
                     .command("swoosh join".to_owned())
                     .text("Then start swoosh serve:".to_owned())
                     .command("swoosh serve".to_owned())

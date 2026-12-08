@@ -1760,7 +1760,7 @@ async fn a_new_key_from_the_same_root_is_refused_and_the_key_stays() {
     let seed = [0x7b; 32];
     let carried = NodeId::from_ed25519_secret(&seed);
     let home = invited("invite-key-same-root", seed).await;
-    let head = "this machine already has a key from this root's invite\n  This invite carries a new key from \
+    let head = "this machine already has a key from this root's invite\n  This invite carries another key from \
                 the same root.\n  A machine keeps one key until it leaves.\n  Whoever made or saw an invite \
                 holds its key.\n  Use this one only if it was made for this machine.\n";
     let steps = "  To set this machine's key aside:\n    swoosh leave\n  Then run this again, and paste the \
@@ -1800,6 +1800,83 @@ async fn a_new_key_from_the_same_root_is_refused_and_the_key_stays() {
         "the machine keeps its key"
     );
     let _ = std::fs::remove_dir_all(home.dir());
+}
+
+/// A same-root invite carrying another key that no join could take is refused for what it is, without the
+/// steps that set this machine's key aside: one that ended, one whose key this machine revoked, and one whose
+/// root it revoked. The key stays. After a `leave`, a revoked invite still never joins. Red when any refusal
+/// gives `swoosh leave`, the key moves, or the revoked invite joins.
+#[tokio::test]
+async fn a_spent_invite_from_the_same_root_gives_no_steps() {
+    use tightbeam::identity::AsVerifyKey as _;
+
+    use crate::commands::leave::leave_tests;
+
+    const REVOKED: &str =
+        "this invite was revoked on this machine\n  Ask whoever holds the root for a new invite.";
+    let seed = [0x7b; 32];
+    let carried = NodeId::from_ed25519_secret(&seed);
+    let home = invited("invite-key-spent", seed).await;
+    let spent = [0x7e; 32];
+    let spent_key = NodeId::from_ed25519_secret(&spent);
+    let no_steps = |ran: &Ran| {
+        assert!(!ran.refusal().contains("swoosh leave"), "{}", ran.refusal());
+    };
+
+    // Its date passed: the clock is past the 90 days it runs.
+    let stdin = format!("{}\n", carrying(spent, "runner"));
+    let before = snapshot(home.dir());
+    let ran = run(
+        &home,
+        Setup {
+            stdin: &stdin,
+            now: at(now() + 91 * DAY),
+            ..Setup::default()
+        },
+    )
+    .await;
+    refused_before_writing(&ran, "this invite ended on ", &home, &before);
+    no_steps(&ran);
+
+    let revoke = |home: &Home, key: nauthy::VerifyKey| {
+        swoosh::revoked::add(
+            &swoosh::testkit::lock(),
+            home,
+            [nauthy::Revocation::Key(key)],
+        )
+        .unwrap();
+    };
+    revoke(&home, spent_key.verify_key().unwrap());
+    let before = snapshot(home.dir());
+    let ran = join(&home, &carrying(spent, "runner")).await;
+    refused_before_writing(&ran, REVOKED, &home, &before);
+    no_steps(&ran);
+
+    revoke(&home, TestRoot::seeded(ROOT).verify_key());
+    let before = snapshot(home.dir());
+    let ran = join(&home, &carrying([0x7f; 32], "runner")).await;
+    let root_revoked = format!(
+        "root:{} was revoked on this machine\n  Recovery is a new root.",
+        root(ROOT)
+    );
+    refused_before_writing(&ran, &root_revoked, &home, &before);
+    no_steps(&ran);
+    assert_eq!(
+        swoosh::testkit::stored_key(&swoosh::key_file::KeyFile::machine(&home)),
+        carried,
+        "the machine keeps its key"
+    );
+
+    // The same revoked invite after the steps were followed anyway: `leave` keeps the revocations.
+    let left = invited("invite-key-spent-left", seed).await;
+    revoke(&left, spent_key.verify_key().unwrap());
+    leave_tests::leave(&left, &[]).await.left();
+    let before = snapshot(left.dir());
+    let ran = join(&left, &carrying(spent, "runner")).await;
+    refused_before_writing(&ran, REVOKED, &left, &before);
+    for home in [home, left] {
+        let _ = std::fs::remove_dir_all(home.dir());
+    }
 }
 
 /// `leave` sets a key that came in an invite aside, so the same invite joins again, over a pipe, and takes its

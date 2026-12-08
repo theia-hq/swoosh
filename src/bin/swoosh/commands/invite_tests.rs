@@ -1442,8 +1442,8 @@ fn an_invite_ending_within_a_day_says_the_time_left() {
              starts from an invite each time, give it this one.\nFor a runner, set it as the secret:\n  gh \
              secret set SWOOSH_INVITE\n\nme/tv now names the new key.\nA machine on the old key is not \
              reached by name until it joins this invite.\n{named}\nIf it keeps running, stop swoosh serve \
-             on it:\n  swoosh stop\nThen set the old key aside:\n  swoosh leave\nThen paste this \
-             invite:\n  swoosh join\nThen start swoosh serve:\n  swoosh serve\nSkip the revoke that swoosh \
+             on it:\n  swoosh stop\nThen set the old key aside:\n  swoosh leave\nThen paste the \
+             newest invite for it:\n  swoosh join\nThen start swoosh serve:\n  swoosh serve\nSkip the revoke that swoosh \
              leave prints there: it would end the new key.\nit ends in 2h and is not renewed on its own\n"
         )
     };

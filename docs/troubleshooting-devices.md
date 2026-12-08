@@ -159,7 +159,7 @@ error: this machine's key came in an invite from a root it does not trust
 
 ```
 error: this machine already has a key from this root's invite
-  This invite carries a new key from the same root.
+  This invite carries another key from the same root.
   A machine keeps one key until it leaves.
   Whoever made or saw an invite holds its key.
   Use this one only if it was made for this machine.
