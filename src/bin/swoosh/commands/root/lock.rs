@@ -18,9 +18,7 @@ use std::path::{Path, PathBuf};
 
 use clap::Args;
 use keystore::{Health, Method};
-use swoosh::escape::{
-    EscapedComplete, EscapedPath, command_path, peer_cell, room, typed_path_rows,
-};
+use swoosh::escape::{EscapedComplete, command_path, peer_cell, room, typed_path_rows};
 use swoosh::home::Home;
 use swoosh::identity::Locks;
 use swoosh::passphrase::{Prompt, Terminal};
@@ -194,24 +192,38 @@ impl RootLockCmd {
             Method::TouchId => {
                 let (relocked, change) =
                     swoosh::root::lock_touch_id(home, dir, self.remove, prompt).await?;
-                let place = match dir {
+                match dir {
+                    // A copy's path is whole on its own line, never cut, since the person may copy it.
                     Some(dir) if !here(relocked) => {
-                        format!("the copy of your root in {}", EscapedPath(dir))
+                        let path = EscapedComplete(&dir.to_string_lossy()).to_string();
+                        match change {
+                            TouchIdChange::Added => writeln!(
+                                err,
+                                "Added touch-id to the copy of your root in:\n  {path}\nIt opens on this Mac, beside its passphrase."
+                            )?,
+                            TouchIdChange::Removed => writeln!(
+                                err,
+                                "Removed touch-id from the copy of your root in:\n  {path}\nIt now opens with its passphrase only."
+                            )?,
+                            TouchIdChange::NoTouchId => writeln!(
+                                err,
+                                "No touch-id on the copy of your root in:\n  {path}\nNothing was changed."
+                            )?,
+                        }
                     }
-                    _ => "your root".to_owned(),
-                };
-                match change {
-                    TouchIdChange::Added => writeln!(
-                        err,
-                        "added touch-id to {place} on this Mac, beside its passphrase."
-                    )?,
-                    TouchIdChange::Removed => writeln!(
-                        err,
-                        "removed touch-id from {place}, which now opens with its passphrase only."
-                    )?,
-                    TouchIdChange::NoTouchId => {
-                        writeln!(err, "{place} has no touch-id; nothing was changed.")?;
-                    }
+                    _ => match change {
+                        TouchIdChange::Added => writeln!(
+                            err,
+                            "added touch-id to your root on this Mac, beside its passphrase."
+                        )?,
+                        TouchIdChange::Removed => writeln!(
+                            err,
+                            "removed touch-id from your root, which now opens with its passphrase only."
+                        )?,
+                        TouchIdChange::NoTouchId => {
+                            writeln!(err, "your root has no touch-id; nothing was changed.")?;
+                        }
+                    },
                 }
             }
         }

@@ -53,9 +53,11 @@ invite from any root prints it. The commands print `<name>` because the invite's
 run either command, check that the invite came from your root and that `<name>` is one of your devices:
 `swoosh status`, where your root is kept, lists them.
 
-The first command renews a device that keeps its own key. The second makes a new device in your root, with a
-new key inside the invite, so the invite is a secret: send it only to the machine you mean it for, and only
-once you know which machine that is.
+The first command renews the device under the key it has, whether it made that key or got it in an invite. The
+second is for a machine that starts from its invite each time. For a new name it adds a device; for a name
+already in your list it moves that name to a new key, so a machine still running on the old key is no longer
+reached by name. The invite carries that key, so it is a secret: send it only to the machine you mean it for,
+and only once you know which machine that is.
 
 ## root:<key> was revoked on this machine
 
@@ -152,6 +154,29 @@ error: this machine's key came in an invite from a root it does not trust
   To set the key aside:
     swoosh leave
 ```
+
+## this machine already has a key from this root's invite
+
+```
+error: this machine already has a key from this root's invite
+  This invite carries another key from the same root.
+  A machine keeps one key until it leaves.
+  Whoever made or saw an invite holds its key.
+  Use this one only if it was made for this machine.
+  To set this machine's key aside:
+    swoosh leave
+  Then run this again, and paste the invite:
+    swoosh join
+  Then start swoosh serve:
+    swoosh serve
+  Skip the revoke that swoosh leave prints: it would end this invite's key.
+```
+
+This machine's key came in an invite from your root, and this invite carries another key from the same root. A
+machine keeps one key until it leaves. Whoever made or saw an invite holds its key, so run the steps only if it
+was made for this machine. `swoosh stop` applies only while `swoosh serve` runs here. Do not run the
+`swoosh revoke me/<name>` line that `swoosh leave` prints: your root's `me/<name>` already names the new key, so
+it would end the invite you are about to join.
 
 ## this invite carries its own key, and this machine already has one
 
