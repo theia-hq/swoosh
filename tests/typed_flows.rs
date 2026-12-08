@@ -7,7 +7,7 @@
 //! home, `$HOME` and runtime dir, on loopback with `--local` and `--peer` hints, so nothing leaves the host.
 //!
 //! - A stolen device loses access once it is revoked where the root is kept: the revoke reaches the other
-//!   device through `sync` between two running `serve`s, and that device then refuses it.
+//!   device only through its own `sync` from the desk's running `serve`, and that device then refuses it.
 //! - The root change `swoosh revoke --help` gives, typed at the desk against a nas: the new root is admitted,
 //!   and the old root and a device it made are refused. Its laptop, runner and friend lines are left out.
 //!
@@ -17,6 +17,7 @@
 //! prints are read apart from the prompts. Every other command runs in a session of its own, with no
 //! terminal to ask at.
 
+use core::sync::atomic::{AtomicUsize, Ordering};
 use core::time::Duration;
 use std::ffi::OsString;
 use std::fs::File;
@@ -33,6 +34,9 @@ use swoosh::passphrase::{Asked, CHOOSE_AGAIN, CHOOSE_FIRST};
 /// How long one command may take before the test calls it hung: room for a slow machine, and for the dials a
 /// root act makes, each bounded, to devices that are off.
 const HUNG: Duration = Duration::from_secs(120);
+
+/// How long a line that has ended may take to close its pipes and go quiet on its terminal.
+const DRAIN: Duration = Duration::from_secs(30);
 
 /// The passphrase the first root is made under.
 const FIRST_ROOT: &str = "the first root of these machines";
@@ -92,10 +96,19 @@ impl Drop for KillOnDrop {
     }
 }
 
-/// A running `swoosh serve`, killed and reaped on drop, and the hint that reaches it: `<key>=<address>`.
+/// A running `swoosh serve`, killed and reaped on drop, the hint that reaches it, `<key>=<address>`, and the
+/// file its stderr goes to.
 struct Served {
     _child: KillOnDrop,
     hint: String,
+    log: PathBuf,
+}
+
+impl Served {
+    /// What this `serve` has said on stderr so far, for a failure's message.
+    fn said(&self) -> String {
+        logged(&self.log)
+    }
 }
 
 /// One machine: a directory that is its `$HOME` and the cwd of every line it runs, holding its swoosh home
@@ -134,6 +147,9 @@ impl Machine {
             "SWOOSH_QUIET",
             "SWOOSH_SERVICE",
             "RUST_LOG",
+            // Either would style the `error:` line a test reads exactly.
+            "CLICOLOR_FORCE",
+            "NO_COLOR",
         ] {
             command.env_remove(variable);
         }
@@ -141,9 +157,22 @@ impl Machine {
         command
     }
 
+    /// A new file here for one run's output, named `<run>.<what>`.
+    fn log(&self, what: &str) -> (PathBuf, Stdio) {
+        static RUNS: AtomicUsize = AtomicUsize::new(0);
+        let run = RUNS.fetch_add(1, Ordering::Relaxed);
+        let path = self.dir.join(format!("{run}.{what}"));
+        let file = File::create(&path).unwrap();
+        (path, Stdio::from(file))
+    }
+
     /// `swoosh <args>` here with `env`, `stdin` written to it, in a session of its own so `/dev/tty` opens
-    /// for nothing: what it exited with and wrote. Fails past [`HUNG`] rather than hanging the run.
+    /// for nothing: what it exited with and wrote. Its output goes to files, read once it exits, so nothing
+    /// it leaves running can hold the read open. Past [`HUNG`] its session is ended and the test fails with
+    /// what it wrote.
     fn swoosh(&self, args: &[&str], env: &[(&str, &str)], stdin: Option<&str>) -> Output {
+        let (out, stdout) = self.log("out");
+        let (err, stderr) = self.log("err");
         let mut command = self.command(env!("CARGO_BIN_EXE_swoosh"), env);
         command
             .args(args)
@@ -152,8 +181,8 @@ impl Machine {
             } else {
                 Stdio::null()
             })
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+            .stdout(stdout)
+            .stderr(stderr);
         // SAFETY: runs in the forked child before exec and calls only `setsid`, which is async-signal-safe
         // and touches only the child's own session.
         unsafe {
@@ -166,29 +195,31 @@ impl Machine {
         }
         let mut child = KillOnDrop(command.spawn().unwrap());
         if let Some(text) = stdin {
-            // Dropped at the end of this block, which closes it: the command reads to its end.
+            // Dropped at the end of this block, which closes it: the command reads to its end. A command
+            // that exits first refuses the write, and its stderr says why.
             let mut input = child.0.stdin.take().unwrap();
-            input.write_all(text.as_bytes()).unwrap();
-            input.write_all(b"\n").unwrap();
+            let _ = input.write_all(format!("{text}\n").as_bytes());
         }
-        let stdout = drained(child.0.stdout.take().unwrap());
-        let stderr = drained(child.0.stderr.take().unwrap());
         let deadline = Instant::now() + HUNG;
         let status = loop {
             if let Some(status) = child.0.try_wait().unwrap() {
                 break status;
             }
-            assert!(
-                Instant::now() < deadline,
-                "`swoosh {}` was still running after {HUNG:?}",
-                args.join(" ")
-            );
+            if Instant::now() >= deadline {
+                end_session(&child.0);
+                panic!(
+                    "`swoosh {}` was still running after {HUNG:?}:\nstdout: {}\nstderr: {}",
+                    args.join(" "),
+                    logged(&out),
+                    logged(&err)
+                );
+            }
             std::thread::sleep(Duration::from_millis(50));
         };
         Output {
             status,
-            stdout: stdout.join().unwrap(),
-            stderr: stderr.join().unwrap(),
+            stdout: std::fs::read(&out).unwrap(),
+            stderr: std::fs::read(&err).unwrap(),
         }
     }
 
@@ -232,13 +263,14 @@ impl Machine {
 
     /// `swoosh serve --local <entries>` here, once its banner names its key and loopback address.
     fn serve(&self, entries: &[&str]) -> Served {
+        let (log, stderr) = self.log("serve");
         let mut command = self.command(env!("CARGO_BIN_EXE_swoosh"), &[]);
         command
             .args(["serve", "--local"])
             .args(entries)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null());
+            .stderr(stderr);
         let mut child = KillOnDrop(command.spawn().expect("serve spawns"));
         let stdout = child.0.stdout.take().expect("piped stdout");
         // Bound both the wait and queued output; the pipe reader may block, never the deadline owner.
@@ -249,11 +281,27 @@ impl Machine {
                 let _ = sender.send(line);
             }
         });
-        let (key, addr) =
-            swoosh::testkit::banner::read(lines, Instant::now() + Duration::from_secs(60));
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let mut banner = String::new();
+        let (key, addr) = loop {
+            if let Some(found) = swoosh::testkit::banner::key_and_loopback(&banner) {
+                break found;
+            }
+            match lines.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                Ok(Ok(line)) => {
+                    banner.push_str(&line);
+                    banner.push('\n');
+                }
+                _ => panic!(
+                    "serve showed no banner in time:\nstdout: {banner}\nstderr: {}",
+                    logged(&log)
+                ),
+            }
+        };
         Served {
             _child: child,
             hint: format!("{key}={addr}"),
+            log,
         }
     }
 
@@ -361,6 +409,12 @@ impl AtTerminal {
     fn answer(&mut self, prompt: &str, reply: &str) {
         let deadline = Instant::now() + HUNG;
         loop {
+            assert!(
+                Instant::now() < deadline,
+                "`{}` never asked {prompt:?}:\n{}",
+                self.line,
+                self.shown()
+            );
             for at in [TERMINAL, STDOUT, STDERR] {
                 if let Some(found) = find(&self.seen[at][self.asked_to[at]..], prompt.as_bytes()) {
                     self.asked_to[at] += found + prompt.len();
@@ -401,11 +455,25 @@ impl AtTerminal {
             );
             self.take(Duration::from_millis(50));
         };
-        while !(self.ended[STDOUT] && self.ended[STDERR]) && Instant::now() < deadline {
+        let deadline = Instant::now() + DRAIN;
+        while !(self.ended[STDOUT] && self.ended[STDERR]) {
+            assert!(
+                Instant::now() < deadline,
+                "`{}` ended, but its pipes stayed open:\n{}",
+                self.line,
+                self.shown()
+            );
             self.take(deadline.saturating_duration_since(Instant::now()));
         }
         // The terminal never ends while its end is held here.
-        while self.take(Duration::from_millis(200)) {}
+        while self.take(Duration::from_millis(200)) {
+            assert!(
+                Instant::now() < deadline,
+                "`{}` ended, but its terminal never went quiet:\n{}",
+                self.line,
+                self.shown()
+            );
+        }
         Ran {
             line: core::mem::take(&mut self.line),
             code: status.code(),
@@ -428,11 +496,7 @@ impl AtTerminal {
 impl Drop for AtTerminal {
     fn drop(&mut self) {
         if self.child.try_wait().ok().flatten().is_none() {
-            // SAFETY: `kill` reads no memory. The group is the one this line's `setsid` made, and its leader
-            // is not yet reaped, so its id names no other group.
-            unsafe {
-                libc::kill(-(self.child.id() as libc::pid_t), libc::SIGKILL);
-            }
+            end_session(&self.child);
             let _ = self.child.wait();
         }
     }
@@ -464,13 +528,19 @@ fn path() -> OsString {
     std::env::join_paths(core::iter::once(bin).chain(std::env::split_paths(&rest))).unwrap()
 }
 
-/// All of `from`, read on a thread to its end.
-fn drained(mut from: impl Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8>> {
-    std::thread::spawn(move || {
-        let mut all = Vec::new();
-        let _ = from.read_to_end(&mut all);
-        all
-    })
+/// End `child`'s whole process group, which it leads from its own `setsid`, so anything it started goes too.
+/// Only for a child not yet reaped.
+fn end_session(child: &Child) {
+    // SAFETY: `kill` reads no memory. The group is the one the child's `setsid` made, and its leader is not
+    // yet reaped, so its id names no other group.
+    unsafe {
+        libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL);
+    }
+}
+
+/// The text of a run's output file so far.
+fn logged(path: &Path) -> String {
+    text(&std::fs::read(path).unwrap_or_default())
 }
 
 /// `from`'s bytes as they come, tagged `at`, on a thread, then `None` once it ends or fails: a terminal fails
@@ -505,7 +575,7 @@ fn pty() -> (File, File) {
     // owned by the `OwnedFd` alone, and `ptsname`'s buffer is copied out while `held` keeps every other
     // caller here out.
     let (keys, path) = unsafe {
-        let fd = libc::posix_openpt(libc::O_RDWR | libc::O_NOCTTY);
+        let fd = libc::posix_openpt(libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC);
         assert!(fd >= 0, "posix_openpt: {}", std::io::Error::last_os_error());
         let keys = OwnedFd::from_raw_fd(fd);
         assert_eq!(libc::grantpt(fd), 0, "{}", std::io::Error::last_os_error());
@@ -554,9 +624,9 @@ fn fill(line: &str, old: &str, nas: &str) -> String {
     line.replace("ed01OLD…", old).replace("ed01NAS…", nas)
 }
 
-/// A nas whose own `serve` is off while the root revokes a stolen device is told by a sync between the two
-/// running `serve`s, and then refuses the stolen device, which reached it before. Red when the revoke does
-/// nothing, or nas never takes it.
+/// A nas whose own `serve` is off while the root revokes a stolen device takes the revoke by its own `sync`
+/// from the desk's running `serve`, and then refuses the stolen device, which reached it before, while the
+/// desk still reaches it. Red when the revoke or the sync does nothing.
 #[test]
 fn a_stolen_device_loses_access_after_revoke() {
     let scratch = Scratch::new("stolen");
@@ -580,8 +650,9 @@ fn a_stolen_device_loses_access_after_revoke() {
     let before = stolen.swoosh(&["ping", "me/nas", "-c", "1"], &from_stolen, None);
     assert!(
         before.status.success(),
-        "the device reaches nas before the revoke: {}",
-        text(&before.stderr)
+        "the device reaches nas before the revoke: {}\nnas serve: {}",
+        text(&before.stderr),
+        nas_serve.said()
     );
 
     // nas is off while the root revokes, so only a sync brings it the revoke. The desk serves, so its
@@ -595,20 +666,35 @@ fn a_stolen_device_loses_access_after_revoke() {
         "{revoked:#?}"
     );
 
+    // Still with nas's `serve` off, so nothing but this sync can bring the revoke: no `serve` of nas runs a
+    // round of its own or answers the desk, and the report must say it took the newer list.
+    let report = nas.ok(&["sync"], &to_desk);
+    assert!(
+        report.contains("took the newest list of your devices from me/"),
+        "{report}"
+    );
+    // Started after the sync, nas's `serve` reads `revoked` as the sync left it.
     let nas_serve = nas.serve(&["ping"]);
-    nas.ok(&["sync"], &[("SWOOSH_PEER", desk_serve.hint.as_str())]);
-    // nas's running `serve` re-reads `revoked` at most once per debounce.
-    std::thread::sleep(nauthy::STAT_DEBOUNCE + Duration::from_millis(100));
 
+    // The control: nas admits your devices and serves ping, so the refusal below is the revoke's alone.
+    let to_nas = [("SWOOSH_PEER", nas_serve.hint.as_str())];
+    let desk_ping = desk.swoosh(&["ping", "me/nas", "-c", "1"], &to_nas, None);
+    assert!(
+        desk_ping.status.success(),
+        "the desk still reaches nas: {}\nnas serve: {}",
+        text(&desk_ping.stderr),
+        nas_serve.said()
+    );
     let hints = format!("{},{}", desk_serve.hint, nas_serve.hint);
     let from_stolen = [LOCAL, ("SWOOSH_PEER", hints.as_str())];
     let after = stolen.swoosh(&["ping", "me/nas", "-c", "1"], &from_stolen, None);
     let stderr = text(&after.stderr);
-    assert_eq!(after.status.code(), Some(1), "{stderr}");
+    let said = nas_serve.said();
+    assert_eq!(after.status.code(), Some(1), "{stderr}\nnas serve: {said}");
     assert_eq!(
         stderr.lines().next(),
         Some("error: me/nas refused ping"),
-        "{stderr}"
+        "{stderr}\nnas serve: {said}"
     );
 }
 
@@ -648,8 +734,9 @@ fn root_change_end_to_end() {
     let before = phone.swoosh(&["ping", &nas_key, "-c", "1"], &to_nas, None);
     assert!(
         before.status.success(),
-        "the old root's device reaches nas before the change: {}",
-        text(&before.stderr)
+        "the old root's device reaches nas before the change: {}\nnas serve: {}",
+        text(&before.stderr),
+        nas_serve.said()
     );
 
     // The token `revoke root:` asks for: the 8 characters after the key's `ed01`.
@@ -689,18 +776,20 @@ fn root_change_end_to_end() {
     let new = desk.swoosh(&["ping", "me/nas", "-c", "1"], &to_nas, None);
     assert!(
         new.status.success(),
-        "the new root's device reaches nas: {}",
-        text(&new.stderr)
+        "the new root's device reaches nas: {}\nnas serve: {}",
+        text(&new.stderr),
+        nas_serve.said()
     );
     // The old root is refused, and with it the device it made.
     let after = phone.swoosh(&["ping", &nas_key, "-c", "1"], &to_nas, None);
     let stderr = text(&after.stderr);
-    assert_eq!(after.status.code(), Some(1), "{stderr}");
+    let said = nas_serve.said();
+    assert_eq!(after.status.code(), Some(1), "{stderr}\nnas serve: {said}");
     assert!(
         stderr
             .lines()
             .next()
             .is_some_and(|line| line.starts_with("error: ") && line.ends_with(" refused ping")),
-        "{stderr}"
+        "{stderr}\nnas serve: {said}"
     );
 }
