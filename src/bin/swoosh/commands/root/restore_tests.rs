@@ -1077,9 +1077,9 @@ async fn root_backup_after_a_restore_keeps_the_copy() {
     assert_eq!(
         String::from_utf8(err).unwrap(),
         format!(
-            "Copied your root.\n  copy   {}\nYour root is still on this machine.\nTo take it off:\n  swoosh \
+            "Copied your root.\n{}\nYour root is still on this machine.\nTo take it off:\n  swoosh \
              root forget {}\n",
-            path_cell(&dir),
+            swoosh::escape::typed_path_row("copy", &dir),
             dir.display()
         ),
         "the copy is kept, and no warning prints"

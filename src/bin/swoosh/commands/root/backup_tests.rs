@@ -4,7 +4,7 @@
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
-use swoosh::escape::path_cell;
+use swoosh::escape::typed_path_row;
 use swoosh::home::Home;
 
 use super::BackupCmd;
@@ -85,9 +85,9 @@ async fn root_backup_refuses_a_directory_that_is_not_empty() {
     assert_eq!(
         format!("{:#}", refused.unwrap_err()),
         format!(
-            "that directory is not empty\n  dir    {}\n  Name a new directory:\n    swoosh root backup \
+            "that directory is not empty\n{}\n  Name a new directory:\n    swoosh root backup \
              {}/swoosh-root",
-            path_cell(&dir),
+            typed_path_row("dir", &dir),
             dir.display()
         )
     );
@@ -226,9 +226,9 @@ async fn root_backup_says_when_it_replaced_a_relocked_key() {
 /// prints.
 fn copied(dir: &Path) -> String {
     format!(
-        "Copied your root.\n  copy   {}\nYour root is still on this machine.\nTo take it off:\n  swoosh root \
+        "Copied your root.\n{}\nYour root is still on this machine.\nTo take it off:\n  swoosh root \
          forget {}\n",
-        path_cell(dir),
+        typed_path_row("copy", dir),
         dir.display()
     )
 }
@@ -236,10 +236,10 @@ fn copied(dir: &Path) -> String {
 /// The lines a backup prints after [`copied`]'s when it replaced the key the copy in `dir` held.
 fn replaced(dir: &Path) -> String {
     format!(
-        "warning: the copy was locked differently or damaged, so it was replaced\n  copy   {}\n  It now opens \
+        "warning: the copy was locked differently or damaged, so it was replaced\n{}\n  It now opens \
          with your root's passphrase on this machine.\n  If you gave the copy its own passphrase, set it \
          again:\n    swoosh root lock passphrase {}\n",
-        path_cell(dir),
+        typed_path_row("copy", dir),
         dir.display()
     )
 }
@@ -402,4 +402,15 @@ fn root_backup_puts_each_command_alone() {
         );
         crate::screen::law::holds(&said).unwrap_or_else(|breach| panic!("{breach}\n{said}"));
     }
+    // A directory too long for its row prints whole on its own line, four in, never cut.
+    let long = format!("/{}", "d".repeat(99));
+    let said = super::said(Path::new(&long), Copied::New);
+    assert_eq!(
+        said,
+        format!(
+            "Copied your root.\n  copy\n    {long}\nYour root is still on this machine.\nTo take it off:\n  \
+             swoosh root forget {long}\n"
+        )
+    );
+    crate::screen::law::holds(&said).unwrap_or_else(|breach| panic!("{breach}\n{said}"));
 }
