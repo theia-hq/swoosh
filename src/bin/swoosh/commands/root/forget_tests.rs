@@ -773,13 +773,13 @@ fn root_forget_refusals_put_the_command_alone() {
         let forget = format!("    swoosh root forget {typed}");
         refused_with(
             ForgetError::NoCopy { dir: dir.into() },
-            &format!("no copy of your root\n  copy   {dir}\n  Make one first:"),
+            &format!("no copy of your root\n  copy  {dir}\n  Make one first:"),
             &format!("    swoosh root backup {typed}"),
         );
         refused_with(
             ForgetError::Changed { dir: dir.into() },
             &format!(
-                "the copy changed during the checks\n  copy   {dir}\n  Your root is still on this machine.\n  Run \
+                "the copy changed during the checks\n  copy  {dir}\n  Your root is still on this machine.\n  Run \
                  it again:"
             ),
             &forget,
@@ -787,14 +787,14 @@ fn root_forget_refusals_put_the_command_alone() {
         refused_with(
             ForgetError::Synced { dir: dir.into() },
             &format!(
-                "brought the copy up to date\n  copy   {dir}\n  Your root is still on this machine.\n  The copy \
+                "brought the copy up to date\n  copy  {dir}\n  Your root is still on this machine.\n  The copy \
                  is in a synced folder.\n  Once the update reaches the cloud, choose Remove Download on it.\n  \
                  Then run it again:"
             ),
             &forget,
         );
         let same_disk = format!(
-            "the copy is on the same disk as this machine's home\n  copy   {dir}\n  If this disk is lost, your \
+            "the copy is on the same disk as this machine's home\n  copy  {dir}\n  If this disk is lost, your \
              root is lost with it.\n  Copy your root to another disk first."
         );
         if cfg!(target_os = "macos") {

@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use keystore::{Method, NewLock, Protection, PublicKey, Secret, Stored, Unlock};
 
-use crate::escape::{Escaped, columns, path_cell, room};
+use crate::escape::{Escaped, columns, path_cell, room, typed_path_row};
 use crate::home::Home;
 
 /// Whose key a key file holds, as a person knows it: the words every refusal of the file is said in.
@@ -489,14 +489,14 @@ impl Refused {
     /// The `copy` row under the head, for a copy: the head never holds a path, so it stays inside 80 columns.
     fn copy_row(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.0.whose {
-            Whose::Copy(dir) => write!(f, "\n  copy   {}", path_cell(dir)),
+            Whose::Copy(dir) => write!(f, "\n{}", typed_path_row("copy", dir)),
             Whose::Machine | Whose::Root => Ok(()),
         }
     }
 
     /// The `file` row: swoosh's own path, escaped, never the path the key store acted on.
     fn file_row(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "\n  file   {}", path_cell(&self.0.path))
+        write!(f, "\n{}", typed_path_row("file", &self.0.path))
     }
 
     /// The home holding the file: the directory above `machine/` for this machine's key, the one holding

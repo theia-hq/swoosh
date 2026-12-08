@@ -372,11 +372,8 @@ fn a_change_refused_by_its_key_file_says_the_files_words() {
     assert_eq!(
         format!("{refused:#}"),
         format!(
-            "could not access this machine's key file\n  file   {}",
-            crate::escape::peer_cell(
-                &file.path().to_string_lossy(),
-                crate::escape::room("  file   ".len())
-            )
+            "could not access this machine's key file\n{}",
+            crate::escape::typed_path_row("file", file.path())
         )
     );
 }
@@ -391,10 +388,7 @@ fn an_enclave_failure_on_a_change_says_what_it_could_not_do_and_that_nothing_cha
     let copy_dir = scratch("enclave-failed-copy");
     let copy = KeyFile::copy(&copy_dir);
     let root = KeyFile::root(&home_at(scratch("enclave-failed-root")));
-    let copy_row = crate::escape::peer_cell(
-        &copy_dir.to_string_lossy(),
-        crate::escape::room("  copy   ".len()),
-    );
+    let copy_row = crate::escape::typed_path_row("copy", &copy_dir);
     for (file, asked, act, said) in [
         (
             any_file(),
@@ -426,7 +420,7 @@ fn an_enclave_failure_on_a_change_says_what_it_could_not_do_and_that_nothing_cha
             Asked::Copy(&copy_dir),
             super::Act::Add,
             format!(
-                "Touch ID could not add a lock to the copy\n  copy   {copy_row}\n  Nothing was changed."
+                "Touch ID could not add a lock to the copy\n{copy_row}\n  Nothing was changed."
             ),
         ),
     ] {

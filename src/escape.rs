@@ -275,13 +275,14 @@ pub fn path_cell(path: &Path) -> String {
     peer_cell(&path.to_string_lossy(), ROW_ROOM)
 }
 
-/// A row for a path the person typed, `  <label>   <path>`: escaped and whole, never cut, since the person
-/// may copy it. Where the row would pass 80, or the path is not ASCII and so may be wider than it counts, the
+/// A row for a path the person typed or must use, `  <label>  <path>`: escaped and whole, never cut or
+/// capped, since the person may copy it. A path is bounded by the system's own limit, so the uncapped form is
+/// safe here. Where the row would pass 80, or the path is not ASCII and so may be wider than it counts, the
 /// label stands alone and the path takes its own line at indent four, as a screen stacks a row whose value
 /// does not fit beside its label.
 pub fn typed_path_row(label: &str, path: &Path) -> String {
-    let value = EscapedPath(path).to_string();
-    let row = format!("  {label:<4}   ");
+    let value = EscapedComplete(&path.to_string_lossy()).to_string();
+    let row = format!("  {label}  ");
     if value.is_ascii() && row.len() + value.len() <= LINE_WIDTH {
         return format!("{row}{value}");
     }

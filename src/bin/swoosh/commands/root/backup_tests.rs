@@ -366,7 +366,7 @@ fn root_backup_of_a_full_dir_puts_root_backup_alone() {
     ] {
         refused_with(
             swoosh::root::BackupError::NotEmpty { dir: dir.into() },
-            &format!("that directory is not empty\n  dir    {dir}\n  Name a new directory:"),
+            &format!("that directory is not empty\n  dir  {dir}\n  Name a new directory:"),
             &format!("    swoosh root backup {typed}"),
         );
     }
@@ -385,7 +385,7 @@ fn root_backup_puts_each_command_alone() {
 
     for (dir, typed) in [(SPACED, SPACED_TYPED), (PLAIN, PLAIN)] {
         let copied = format!(
-            "Copied your root.\n  copy   {dir}\nYour root is still on this machine.\nTo take it off:\n  swoosh \
+            "Copied your root.\n  copy  {dir}\nYour root is still on this machine.\nTo take it off:\n  swoosh \
              root forget {typed}\n"
         );
         for kept in [Copied::New, Copied::Kept] {
@@ -395,7 +395,7 @@ fn root_backup_puts_each_command_alone() {
         assert_eq!(
             said,
             format!(
-                "{copied}warning: the copy was locked differently or damaged, so it was replaced\n  copy   \
+                "{copied}warning: the copy was locked differently or damaged, so it was replaced\n  copy  \
                  {dir}\n  It now opens with your root's passphrase on this machine.\n  If you gave the copy its \
                  own passphrase, set it again:\n    swoosh root lock passphrase {typed}\n"
             )

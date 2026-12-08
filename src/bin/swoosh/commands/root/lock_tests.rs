@@ -902,9 +902,9 @@ async fn root_lock_in_a_dir_with_a_wrong_passphrase_ends_on_the_copys_line() {
     assert_eq!(
         format!("{:#}", result.unwrap_err()),
         format!(
-            "that passphrase does not open the copy\n  copy   {}\n  \
+            "that passphrase does not open the copy\n{}\n  \
              If you are sure it is right, the key file may be damaged.",
-            cell(&dir)
+            swoosh::escape::typed_path_row("copy", &dir)
         )
     );
     assert_eq!(std::fs::read(dir.join("root.key")).unwrap(), kept);
@@ -926,10 +926,10 @@ async fn root_lock_refuses_a_copy_whose_key_file_is_a_link() {
     assert_eq!(
         format!("{:#}", result.unwrap_err()),
         format!(
-            "the copy's key file is a link\n  copy   {}\n  file   {}\n  \
+            "the copy's key file is a link\n{}\n{}\n  \
              The key file must be the file itself, not a link to it.",
-            cell(&dir),
-            cell(&dir.join("root.key"))
+            swoosh::escape::typed_path_row("copy", &dir),
+            swoosh::escape::typed_path_row("file", &dir.join("root.key"))
         )
     );
     assert_eq!(prompt.events(), 0);
@@ -947,7 +947,7 @@ fn root_lock_of_a_dir_with_no_copy_puts_root_backup_alone() {
     for (dir, typed) in [(SPACED, SPACED_TYPED), (PLAIN, PLAIN)] {
         refused_with(
             swoosh::root::RootLockError::NoCopy { dir: dir.into() },
-            &format!("no copy of your root\n  copy   {dir}\n  Make one first:"),
+            &format!("no copy of your root\n  copy  {dir}\n  Make one first:"),
             &format!("    swoosh root backup {typed}"),
         );
     }
