@@ -501,11 +501,19 @@ async fn root_forget_killed_after_the_list_is_finished_by_running_it_again() {
     assert!(!home.root_key().exists());
 }
 
-/// The success line says where the root is kept and that system backups still hold it, and never that no
-/// copy is left on this machine. Red when it claims none is.
+/// The success line says where the root is kept, whole however long, and that system backups still hold it,
+/// and never that no copy is left on this machine. Red when it claims none is, or the directory is cut.
 #[tokio::test]
 async fn root_forget_success_line_never_says_no_copy_is_left() {
-    let (home, dir) = kept("forget-line").await;
+    let (home, kept_at) = kept("forget-line").await;
+    // 318 characters, past the escaper's cap, each name under the system's limit.
+    let base = kept_at.with_extension("long");
+    let _ = std::fs::remove_dir_all(&base);
+    let parent = base.join("c".repeat(100)).join("d".repeat(100));
+    let dir = parent.join("e".repeat(318 - parent.as_os_str().len() - 1));
+    assert_eq!(dir.as_os_str().len(), 318);
+    std::fs::create_dir_all(&parent).unwrap();
+    std::fs::rename(&kept_at, &dir).unwrap();
     let (result, err) = forget(
         &home,
         &dir,
