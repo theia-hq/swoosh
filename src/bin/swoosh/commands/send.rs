@@ -248,7 +248,7 @@ impl SendCmd {
             Some(ended) => Some(ended),
             None => {
                 let opened = until(&mut sending, &first.admitted_any);
-                screen::waiting(&machine::named(machine), err.at_terminal(), err, opened).await
+                screen::waiting(&machine.named(), err.at_terminal(), err, opened).await
             }
         };
         while let Some(result) = match ended_first.take() {

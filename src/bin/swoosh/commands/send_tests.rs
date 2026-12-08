@@ -567,12 +567,12 @@ async fn send_ends_when_the_machine_is_unreached_before_any_file() {
                     "no route",
                 )))
             },
-            "connect to peer: no route".to_owned(),
+            "could not reach me/nas".to_owned(),
         ),
         (
             "to",
             || Answer::Refuse(OpenRefusal::Timeout),
-            "connect to peer: timed out".to_owned(),
+            "could not reach me/nas".to_owned(),
         ),
     ];
     for (tag, answer, line) in cases {
@@ -867,7 +867,7 @@ async fn send_skips_an_unreached_file_after_one_was_admitted() {
     assert_eq!(skipped.len(), 1, "{}", ran.err);
     let (name, line) = skipped[0];
     assert!(!sent.contains(&name), "{name} was sent and skipped");
-    assert_eq!(line, "connect to peer: no route");
+    assert_eq!(line, "could not reach me/nas");
     let heard = tokio::time::timeout(ROW_BOUND, resident)
         .await
         .unwrap()

@@ -302,7 +302,19 @@ impl Dial<'_> {
         ServeStopped(Machine::of(self.contacts, self.machine.key()).to_string())
     }
 
-    /// The line a refusal prints: the own bind's for the same outcome, except `Busy` and `NotHere`.
+    /// The line for a dial `serve` made that reached nothing, `cause` saying how: the own bind's line, with
+    /// no bind's hint, since no bind of this run's dialed it. The cause is a transport's text, so the log has
+    /// it and the line does not.
+    fn unreached(&self, cause: String) -> eyre::Report {
+        log_causes(
+            &eyre::Report::new(bifrost::Error::Connect(cause.into()))
+                .wrap_err(format!("could not reach {}", self.machine.named())),
+        );
+        swoosh::reach::could_not_reach(self.machine, None)
+    }
+
+    /// The line a refusal prints: the own bind's for the same outcome, except `Busy` and `NotHere`, and a
+    /// machine not reached carries no bind's hint.
     /// `serve` is asked its status only for an ended standing, whose remedy names this machine's key.
     pub(crate) async fn refused(
         &self,
@@ -317,12 +329,8 @@ impl Dial<'_> {
             OpenRefusal::Peer(refusal) => {
                 escaped_report(bifrost::Error::Refused(Refusal::from(refusal)).into())
             }
-            OpenRefusal::Unreachable(detail) => {
-                escaped_report(bifrost::Error::Connect(detail.to_string().into()).into())
-            }
-            OpenRefusal::Timeout => {
-                escaped_report(bifrost::Error::Connect("timed out".into()).into())
-            }
+            OpenRefusal::Unreachable(detail) => self.unreached(detail.to_string()),
+            OpenRefusal::Timeout => self.unreached("timed out".to_owned()),
             OpenRefusal::Broken(detail) | OpenRefusal::PeerUnreadable(detail) => {
                 escaped_report(bifrost::Error::Stream(detail.to_string().into()).into())
             }

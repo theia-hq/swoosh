@@ -213,14 +213,9 @@ pub fn refused(machine: &Machine, service: &Service, diagnosis: Option<Diagnosis
 #[error("{0}")]
 pub struct Refused(String);
 
-/// How a line that leads with a dialed machine names it, as [`Machine::named`] does.
-pub fn named(machine: &Machine) -> String {
-    machine.named()
-}
-
 /// The words of [`refused`].
 fn refusal(machine: &Machine, service: &Service, diagnosis: Option<Diagnosis>) -> String {
-    let named = named(machine);
+    let named = machine.named();
     let device = machine
         .name()
         .and_then(|name| name.device())

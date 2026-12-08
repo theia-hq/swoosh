@@ -371,11 +371,11 @@ fn one_open_table_for_the_bridge() {
                         bifrost::RefusalDetail::bounded("busy"),
                     )))
                 },
-                "connect to peer: busy",
+                "could not reach me/nas",
             ),
             (
                 || Some(Unopened::Refused(OpenRefusal::Timeout)),
-                "connect to peer: timed out",
+                "could not reach me/nas",
             ),
             (
                 || {

@@ -47,7 +47,6 @@ use tokio::io::{self, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
 
-use crate::commands::machine;
 use crate::commands::route::{Pipe, Route};
 
 /// Where a reached service's bytes go locally: `forward`'s local end, parsed to a closed enum so the
@@ -326,7 +325,7 @@ pub struct ConnectionLost;
 /// A pipe carries once its stream opens, whatever ends it after. The line is written to `err`, stderr in
 /// a run, and a failed write is not the run's failure.
 pub struct PipeFailures<W> {
-    /// The machine as the line leads with it ([`machine::named`]).
+    /// The machine as the line leads with it ([`Machine::named`](swoosh::peer::Machine::named)).
     machine: String,
     since: Cell<Since>,
     // A cell, as every pipe of a run is polled on its one task and none holds the borrow across an await.
@@ -346,7 +345,7 @@ impl<W: std::io::Write> PipeFailures<W> {
     /// A run's warnings for the pipes to `machine`, written to `err`.
     pub fn new(machine: &PeerMachine, err: W) -> Self {
         Self {
-            machine: machine::named(machine),
+            machine: machine.named(),
             since: Cell::new(Since::Carried),
             err: RefCell::new(err),
         }
