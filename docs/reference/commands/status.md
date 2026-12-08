@@ -51,10 +51,10 @@ and the round-trip time. For one of your own devices the line ends with what it 
 `; serving nothing`). The path is `direct` or `relayed through <host>`; a relay sees who connects to whom
 ([Keys](../../keys.md#you-are-your-key)).
 
-<!-- pending live-run: R6 -->
+<!-- live-run: sample output from a Mac; keys, times, ports and addresses differ on every run -->
 ```console
 $ swoosh status me/nas
-me/nas   reachable, direct, 12.0 ms; serving ssh, web
+me/nas   reachable, direct, 168.1 ms; serving ping, speed, ssh
 ```
 
 While a connection takes over a second to open, `status` shows `Reaching me/nas…` on stderr at a terminal, and
@@ -62,11 +62,11 @@ erases it when the connection opens or fails.
 
 Any other result exits 1 with one `error:` line on stderr and nothing on stdout:
 
-<!-- pending live-run: R6 -->
+<!-- live-run: sample output from a Mac; keys, times, ports and addresses differ on every run -->
 ```console
-$ swoosh status me/nas
-error: me/nas: reached, but refused
-  nas does not count this machine as one of your devices.
+$ swoosh status <key>
+error: ed012f2dq3gx…: reached, but refused
+  It does not answer ping for you.
 ```
 
 - `could not reach me/nas`.

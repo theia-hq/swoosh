@@ -24,15 +24,18 @@ Usage: swoosh revoke [OPTIONS] <what>
 **Example.** `swoosh revoke me/laptop` where your root is kept blocks the laptop here, asks for your root's
 passphrase, and says which of your devices took the revoke:
 
-<!-- pending live-run: R7 -->
+<!-- live-run: sample output from a Mac; keys, times, ports and addresses differ on every run -->
 ```console
 $ swoosh revoke me/laptop
 Root passphrase:
-Revoked me/laptop.
-  this machine   blocks it now
-  has it         me/nas
 
-A device that never syncs admits it until 5 Mar 2027.
+Revoked me/laptop.
+  this machine    blocks it now
+  has it          me/nas
+  did not answer  me/runner
+
+A device that did not answer gets it on its next sync.
+A device that never syncs admits it until 8 Mar 2027.
 Anyone who shared with your root admits your devices until each one's date.
 Tell them.
 me/laptop can never rejoin your devices with its current key.
@@ -44,7 +47,7 @@ To add laptop again, first run this at its console:
 
 **Things to know.** A revoke acts where it is run. Every form but `root:<key>` blocks on this machine first,
 and a running `swoosh serve` picks the block up without a restart. A link this machine made, and a link it
-gave a key, were only ever admitted here, so that block is the whole revoke.
+gave a key, were only ever admitted here, so that block is the whole revoke. A service this machine serves with `--public` answers anyone, so a revoke does not close it.
 
 A device is admitted by all your devices. Where your root is kept (or with `--root <dir>`), the revoke asks
 for the root's passphrase after the block is written, then offers it to your other devices. The rows name the devices that have it, did not answer, or refused it;

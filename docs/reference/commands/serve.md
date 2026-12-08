@@ -52,11 +52,10 @@ A running `serve` keeps the services it started with. A saved service added or g
 until the next start, and `serve` warns on stderr. A service that is off says so at the start, with the command to
 turn it on. Both are on stderr, the notice when `serve` starts and the warning when the file changes:
 
-<!-- pending live-run: R14 -->
 ```console
-db is off.
+tv is off.
 To turn it on:
-  swoosh service on db
+  swoosh service on tv
 warning: service web changed in serve.toml
   It applies to the next bare start, or one with --with or --without.
 ```
@@ -84,23 +83,23 @@ stops. At a terminal, with no service manager running `serve`, it ends with `Pre
 `serve` at login, see [Run swoosh at login](../../use-cases/run-at-login.md). Output from a new home with no
 name, run from a script, so without the ctrl-c line:
 
-<!-- pending live-run: R1 -->
+<!-- live-run: sample output from a Mac; keys, times, ports and addresses differ on every run -->
 ```console
 $ swoosh serve --expires 1h ssh tv=tcp:127.0.0.1:8096
 swoosh is serving
 
-  key            ed01mxogc4cbhidxd6judy4y3s6pxa3xhejfuyity4rpl2ofamrsxata
+  key            ed01etoq4hmxulkpak6ggne65z67mkxgianr5eyla4sqjtmvlkfkkfnq
 
 reach
   relays         on
-  this network   192.168.1.20:59314
+  this network   192.168.0.126:52255
 
 serving
   selection  this run only (not saved)
   ssh        your devices  sshd:
   tv         your devices  tcp:127.0.0.1:8096
 
-Serving until 21:08 (1h).
+Serving until 04:19 (1h).
 ```
 
 The `relays` row shows the setting, not a connection: `on` means relays, lookup, the published key record and the

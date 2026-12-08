@@ -16,7 +16,7 @@ On macOS, `touch-id` is a second value.
 
 **Example.** A bare `swoosh lock` reads the key and changes nothing. It never asks for a passphrase or a touch:
 
-<!-- pending live-run: R5 -->
+<!-- live-run: sample output from a Mac; keys, times, ports and addresses differ on every run -->
 ```console
 $ swoosh lock
 This machine's key opens with a passphrase.
@@ -50,7 +50,7 @@ the key in memory. A home restored from a backup that left out its key refuses `
 
 **Adding a passphrase.** On a new home:
 
-<!-- pending live-run: R5 -->
+<!-- live-run: sample output from a Mac; keys, times, ports and addresses differ on every run -->
 ```console
 $ swoosh lock passphrase
 This machine has no key yet.
@@ -58,9 +58,11 @@ This makes one that opens with a passphrase.
 
 Choose a passphrase of at least 15 characters, or press Enter for one.
 Passphrase:
+
 Type it again:
+
 Made this machine's key, locked with a passphrase:
-  ed01w5exaalx3vluasmzukqiau3bzrvxovdjqj6js46cg337q5ujmlwq
+  ed01dx5dzsy56vlfump6nrin7ebosqpxskh2qc4h5rhhgkz4i5ee5vgq
 ```
 
 **The Touch ID dialog.** The Touch ID dialog says which swoosh command asked, such as `swoosh serve`. It is a

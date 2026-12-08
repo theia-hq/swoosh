@@ -129,7 +129,8 @@ on macOS. It was `~/.config/swoosh`.
   from its next connection and ends sessions open under it. Your other devices stop admitting a revoked device
   once they have the revoke: where your root is kept, `revoke` offers it to them, and the rest get it at their
   next sync. Until then they admit it, up to its date. People who shared with your root keep admitting your
-  devices until each one's date.
+  devices until each one's date. A service opened with `--public` still answers anyone, a revoked key
+  included.
 - **A link to `anyone` is refused for the shell, `ping`, `speed` and file receiving.** A forward to a local port
   is not refused, so that link reaches the port for whoever holds it. A link for a person, a machine or a key
   works only from there and cannot be copied.
