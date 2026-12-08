@@ -18,7 +18,9 @@ use std::path::{Path, PathBuf};
 
 use clap::Args;
 use keystore::{Health, Method};
-use swoosh::escape::{EscapedPath, command_path, path_cell, peer_cell, room};
+use swoosh::escape::{
+    EscapedComplete, EscapedPath, command_path, peer_cell, room, typed_path_rows,
+};
 use swoosh::home::Home;
 use swoosh::identity::Locks;
 use swoosh::passphrase::{Prompt, Terminal};
@@ -145,9 +147,10 @@ impl RootLockCmd {
             (Some(First::Method(method)), dir) => Act::Change(*method, dir.as_deref()),
             (Some(First::Dir(dir)), None) => Act::Read(Some(dir.as_path())),
             (Some(First::Dir(dir)), Some(_)) => {
+                // The directory as typed, whole, so the person sees what was read as the method.
                 return Err(Usage(format!(
-                    "not a lock method\n  word   {}\n  Name the method first:\n    {NAME_FIRST}",
-                    path_cell(dir)
+                    "not a lock method\n{}\n  Name the method first:\n    {NAME_FIRST}",
+                    typed_path_rows("  word   ".len(), &[("word", dir)])
                 )));
             }
         };
@@ -180,7 +183,7 @@ impl RootLockCmd {
                     Some(dir) if !here(relocked) => writeln!(
                         err,
                         "Changed your root's passphrase in:\n  {}\nOther copies keep the old one.",
-                        EscapedPath(dir)
+                        EscapedComplete(&dir.to_string_lossy())
                     )?,
                     _ => writeln!(
                         err,
@@ -228,8 +231,9 @@ async fn show(
 ) -> eyre::Result<()> {
     let (relocked, locks) = swoosh::root::locks(home, dir, prompt).await?;
     let place = match (relocked, dir) {
+        // Whole, never cut: the row stacks where it does not fit beside its label.
         (Relocked::Copy, Some(dir)) => Place::Copy {
-            row: path_cell(dir),
+            row: EscapedComplete(&dir.to_string_lossy()).to_string(),
             typed: command_path(dir),
         },
         _ => Place::Kept,

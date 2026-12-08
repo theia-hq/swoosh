@@ -309,8 +309,8 @@ async fn bare_root_lock_reads_and_asks_nothing() {
     };
     assert!(
         out.starts_with(&format!(
-            "The copy's key file says it opens with {opens_with}.\n  copy   {}\n\nlocks\n",
-            cell(&dir)
+            "The copy's key file says it opens with {opens_with}.\n{}\n\nlocks\n",
+            copy_row(&dir)
         )),
         "{out}"
     );
@@ -881,12 +881,15 @@ async fn root_lock_touch_id_over_a_dead_lock_says_to_check_touch_id_first() {
     );
 }
 
-/// A path as a refusal's row prints it: escaped, and cut to the room its row leaves.
-fn cell(path: &Path) -> String {
-    swoosh::escape::peer_cell(
-        &path.to_string_lossy(),
-        swoosh::escape::room("  file   ".len()),
-    )
+/// The read's `copy` row for an ASCII `path`: whole, never cut, beside its label where the row fits 80, else
+/// alone on the next line, four in.
+fn copy_row(path: &Path) -> String {
+    let path = path.display().to_string();
+    let row = format!("  copy   {path}");
+    if row.len() <= swoosh::escape::LINE_WIDTH {
+        return row;
+    }
+    format!("  copy\n    {path}")
 }
 
 /// Three wrong passphrases on a copy end on the copy's final line, its `copy` row naming the typed directory,

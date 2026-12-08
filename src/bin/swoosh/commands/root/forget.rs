@@ -8,7 +8,7 @@ use std::io::{self, Write};
 use std::path::PathBuf;
 
 use clap::Args;
-use swoosh::escape::EscapedPath;
+use swoosh::escape::EscapedComplete;
 use swoosh::home::Home;
 use swoosh::passphrase::{Prompt, Terminal};
 use swoosh::root::{Disk, RealDisk};
@@ -36,8 +36,9 @@ impl ForgetCmd {
         err: &mut impl Write,
     ) -> eyre::Result<()> {
         let forgot = swoosh::root::forget(home, &self.dir, prompt, disk, err).await?;
-        let dir = EscapedPath(&self.dir);
-        // The directory on a row of its own: a path can run long, and the sentence around it past 80.
+        // The directory on a line of its own, escaped and whole, never cut: the person uses it with `--root`,
+        // and a path can run long, the sentence around it past 80.
+        let dir = EscapedComplete(&self.dir.to_string_lossy()).to_string();
         let cloud = if forgot.synced {
             "It is in the cloud, where only its passphrase keeps others out.\n"
         } else {

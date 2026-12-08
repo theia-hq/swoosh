@@ -281,12 +281,33 @@ pub fn path_cell(path: &Path) -> String {
 /// label stands alone and the path takes its own line at indent four, as a screen stacks a row whose value
 /// does not fit beside its label.
 pub fn typed_path_row(label: &str, path: &Path) -> String {
-    let value = EscapedComplete(&path.to_string_lossy()).to_string();
-    let row = format!("  {label}  ");
-    if value.is_ascii() && row.len() + value.len() <= LINE_WIDTH {
-        return format!("{row}{value}");
-    }
-    format!("  {label}\n    {value}")
+    typed_path_rows(label.len() + "    ".len(), &[(label, path)])
+}
+
+/// The rows of one block, each a [`typed_path_row`], their values in one column: `column` counts from the
+/// line's start to the value, the block's widest label and its indent and gap included. Either every row
+/// fits beside its label or every row stacks, so no value sits beside its label above or below one that
+/// stands alone.
+pub fn typed_path_rows(column: usize, rows: &[(&str, &Path)]) -> String {
+    let values: Vec<_> = rows
+        .iter()
+        .map(|(_, path)| EscapedComplete(&path.to_string_lossy()).to_string())
+        .collect();
+    let beside = values
+        .iter()
+        .all(|value| value.is_ascii() && column + value.len() <= LINE_WIDTH);
+    let lines: Vec<_> = rows
+        .iter()
+        .zip(&values)
+        .map(|((label, _), value)| {
+            if beside {
+                format!("{:<column$}{value}", format!("  {label}"))
+            } else {
+                format!("  {label}\n    {value}")
+            }
+        })
+        .collect();
+    lines.join("\n")
 }
 
 /// `path` as a printed command's operand, so the command runs as pasted: bare where it starts with `/` or `.` and
