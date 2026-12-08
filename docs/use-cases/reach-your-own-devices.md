@@ -79,17 +79,17 @@ whoever holds it is a whole device until its date: send it privately. [CI runner
 On the machine you want to reach, keep `swoosh serve` running. A bare `swoosh serve` serves the machine's
 saved list; with service names it serves exactly those for this run:
 
-<!-- pending live-run: R1 -->
+<!-- live-run: sample output from a Mac; `me/desk` replaces the name it was captured with, and keys, ports and addresses differ on every run -->
 ```console
 $ swoosh serve ssh ping speed
 swoosh is serving
 
   this machine   me/desk
-  key            ed01innk7onrsvq76ndhyshcee6sj74moeqym233akcdqojqamejolkq
+  key            ed01gmkcha3alghjgdpwmavabxq5kfhmvaahbdysiaca5uhlsytjrrcq
 
 reach
   relays         on
-  this network   172.20.10.3:61929
+  this network   192.168.0.126:60588
 
 serving
   selection  this run only (not saved)
@@ -120,10 +120,10 @@ Over the internet the first line can read `relayed through <relay>` until a dire
 [transports](../transports.md). `swoosh status me/desk` shows the same in one line, and what that device
 serves:
 
-<!-- pending live-run: R6 -->
+<!-- live-run: sample output from a Mac; `me/desk` replaces the name it was captured with, and the time differs on every run -->
 ```console
 $ swoosh status me/desk
-me/desk   reachable, direct, 1.2 ms; serving ssh, ping, speed
+me/desk   reachable, direct, 0.6 ms; serving ping, speed, ssh
 ```
 
 `swoosh speed me/desk` measures throughput the same way.

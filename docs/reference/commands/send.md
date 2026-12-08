@@ -29,7 +29,7 @@ Each file is hashed with BLAKE3 and checked again as it arrives, so a file corru
 sent does not land.
 A name the receiver already holds with other content is refused, never replaced; the same file again counts as sent.
 Stdout stays empty. A path that does not exist or cannot be read ends `send` before it dials anything, with
-`error: no such path: <path>` or `error: could not read <path>`.
+`error: no such path: <path>` or `error: could not read <path>: <reason>`.
 
 A file that is not sent prints `warning: did not send <file>: <reason>` and the run goes on with the others. The reason
 is swoosh's, such as `could not open it: permission denied`, `could not read it: <kind>` or

@@ -7,9 +7,9 @@ name, which you fill in.
 
 ## this machine stopped being one of your devices
 
-<!-- pending live-run: R10 -->
+<!-- live-run: sample output from a Mac; the span differs on every run -->
 ```
-error: this machine stopped being one of your devices 6d ago
+error: this machine stopped being one of your devices 2m ago
   A machine that admits only your devices will refuse this connection.
   Renew it where your root is kept:
     swoosh invite <name>
@@ -24,9 +24,9 @@ the machine that keeps your root, with this machine's name, then the second here
 
 Before it ends, commands warn:
 
-<!-- pending live-run: R10 -->
+<!-- live-run: sample output from a Mac; the span differs on every run -->
 ```
-warning: this machine stops being one of your devices in 3d
+warning: this machine stops being one of your devices in 59m
   Renew it where your root is kept:
     swoosh invite <name>
   This machine picks it up the next time it reaches one of your devices.
@@ -38,9 +38,9 @@ When `swoosh serve` could not renew it either, the head has no span and the same
 
 ## this invite ended on <date>
 
-<!-- pending live-run: R10 -->
+<!-- live-run: sample output from a Mac; the date differs on every run -->
 ```
-error: this invite ended on 25 Feb 2027
+error: this invite ended on 8 Dec 2026
   With your root, run:
     swoosh invite <name>
   For a device that starts from its invite each time, run:

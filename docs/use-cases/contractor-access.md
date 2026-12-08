@@ -51,14 +51,14 @@ $ swoosh serve
 
 In a second terminal on the build box, share `ssh` with the contractor for 14 days:
 
-<!-- pending live-run: R3 -->
+<!-- live-run: sample output from a Mac; the link is cut, and keys, times and dates differ on every run -->
 ```console
 $ swoosh share ssh contractor --expires 14d
-All of contractor's machines can open a shell on this machine until 21 Dec 2026 (14d).
+All of contractor's machines can open a shell on this machine until 22 Dec 2026 (14d).
 The link works while this machine serves ssh.
 That shell can reach your other devices.
 
-swoosh:ed016uhcii7rrh32jb76cdssftkzbdrlkfc7nad3veish26j5jtw54ua.clwaecx7aefa6ylvorug64tjor4v6ytpovxgicrymvsdamllnjwhqzrtni2te2…
+swoosh:ed01fgs4w6nlurbkwkvcqfkz7srrmnsflteo2hbtrp5wptm6y7ggguva.clwaecx7aefa6ylvorug64tjor4v6ytpovxgicrymvsdamjxoe3xomrupftxa3…
 
 To stop sharing with contractor:
   swoosh revoke contractor
@@ -90,14 +90,14 @@ contacts
   contractor  root:ed01kjlxf3j5…
 
 links you shared
-  9bcd00e7  ssh  root:ed01kjlxf3j5…  until 21 Dec 2026
+  9bcd00e7  ssh  root:ed01kjlxf3j5…  until 22 Dec 2026
 ```
 
 ## Cut them off
 
 The link ends on its own at the end of the engagement. To cut access early, revoke the contractor:
 
-<!-- pending live-run: R7 -->
+<!-- live-run: sample output from a Mac -->
 ```console
 $ swoosh revoke contractor
 Revoked contractor.

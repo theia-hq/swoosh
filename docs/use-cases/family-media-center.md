@@ -11,7 +11,7 @@ the box with a link, and needs nothing on their end beyond swoosh.
 
 List the services the box serves, then serve them:
 
-<!-- pending live-run: R1 -->
+<!-- live-run: sample output from a Mac; keys, ports and addresses differ on every run -->
 ```console
 $ swoosh service add ssh tv=tcp:127.0.0.1:8096
 Added ssh to the saved list.
@@ -21,11 +21,11 @@ $ swoosh serve
 swoosh is serving
 
   this machine   me/box
-  key            ed016uhcii7rrh32jb76cdssftkzbdrlkfc7nad3veish26j5jtw54ua
+  key            ed01d5vj42hujwxoit7id6qkxw4rxzu7s3phqfxfrozuxyhwb737qenq
 
 reach
   relays         on
-  this network   172.20.10.3:55626
+  this network   192.168.0.126:57378
 
 serving
   selection  saved services
@@ -71,7 +71,7 @@ Her device presents the link when it reaches the box:
 <!-- pending live-run: R9 -->
 ```console
 $ swoosh forward swoosh:<the whole link> tv 9096
-Forwarding tv on ed016uhcii7rrh32jb76cdssftkzbdrlkfc7nad3veish26j5jtw54ua to 127.0.0.1:9096.
+Forwarding tv on ed01d5vj42hujwxoit7id6qkxw4rxzu7s3phqfxfrozuxyhwb737qenq to 127.0.0.1:9096.
 ```
 
 Then she opens `http://127.0.0.1:9096` and watches. Any device her root vouches for can present that link,
