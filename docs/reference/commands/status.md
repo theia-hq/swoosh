@@ -37,9 +37,11 @@ The `serving` row appears on every home with a key. It shows service names, with
 Use those names with `swoosh service on` or `swoosh service off`.
 
 - While `swoosh serve` runs, the row names what is running: a running service that is not saved is listed after the saved ones, and a saved one not yet running is left out. A name `swoosh serve` is refusing reads `(refusing new connections)`; retargeted names still refer to the old route.
-- When nothing runs, the row says what `swoosh serve` would start. An emptied list says `nothing, even when swoosh serve runs`.
+- When no `swoosh serve` runs for this home, the row says what `swoosh serve` would start. An emptied list says `nothing, even when swoosh serve runs`.
 - If `serve.toml` cannot be read or its service list is invalid, the row says `unknown`; stderr names the file
   and the reason, and `status` still exits 0.
+- If `swoosh serve` runs for this home and `status` cannot reach it, the row says
+  `swoosh serve runs here, but this command cannot reach it`; stderr gives the reason, and `status` still exits 0.
 - When admitting devices, `admitting root:` and the root key follow the service list.
 
 With `swoosh serve` running here, bare `status` also lists how it is reached under `reach`, with the public, tunnel and

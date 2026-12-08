@@ -13,6 +13,8 @@ use swoosh::serve::{Reachable, ServedTarget, ServingError, Started};
 use swoosh::serve_toml::{ServeToml, ServeTomlError};
 use tightbeam::tunnel::ServiceCatalog;
 
+use crate::commands::through_serve::{self, Found};
+
 /// The refusal of a share from the running serve when this home holds no key to sign it with.
 pub(crate) const NO_KEY: &str =
     "this home has no key\n  It cannot share from the swoosh serve running here.";
@@ -61,18 +63,18 @@ impl ServiceState {
             ReadMode::Membership => ResidentObservation::Membership(match client {
                 Some(client) => match client.status().await {
                     Ok(status) => Some((status.menu.catalog, status.menu.disabled, status.reach)),
-                    Err(ControlError::NoResident) => None,
+                    Err(ControlError::NoResident) => none_here(home).await?,
                     Err(error) => return Err(ReadError::Daemon(error)),
                 },
-                None => None,
+                None => none_here(home).await?,
             }),
             ReadMode::Detail => ResidentObservation::Detail(match client {
                 Some(client) => match client.local_service_detail().await {
                     Ok(snapshot) => Some(snapshot),
-                    Err(ControlError::NoResident) => None,
+                    Err(ControlError::NoResident) => none_here(home).await?,
                     Err(error) => return Err(ReadError::Daemon(error)),
                 },
-                None => None,
+                None => none_here(home).await?,
             }),
         };
         Ok(Self {
@@ -152,6 +154,16 @@ impl ServiceState {
                 .and_then(|snapshot| snapshot.get(name))
                 .is_some_and(|pair| pair.refused()),
         }
+    }
+}
+
+/// No answer on the control socket is not no `serve`: [`through_serve::serve`] asks `serve.lock`, and only
+/// a free one reads as none here. A `serve` that answers by then is read as none this time, as a reader
+/// that came a moment earlier would have.
+async fn none_here<T>(home: &Home) -> Result<Option<T>, ReadError> {
+    match through_serve::serve(home).await {
+        Ok(Found::Absent | Found::Answering { .. }) => Ok(None),
+        Err(report) => Err(ReadError::Unreached(report)),
     }
 }
 
@@ -336,4 +348,7 @@ pub(super) enum ReadError {
     /// A resident path exists but could not be trusted or queried.
     #[error(transparent)]
     Daemon(ControlError),
+    /// Nothing answered and `serve.lock` is held, or could not be read: the finder's line.
+    #[error("{0}")]
+    Unreached(eyre::Report),
 }

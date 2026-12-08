@@ -200,6 +200,41 @@ async fn status_with_no_node_prints_the_default() {
     );
 }
 
+/// A `serve.lock` held with no socket is a `serve` this command cannot reach: the row says so, never `when
+/// swoosh serve runs`, stderr carries the finder's lines, and `status` still exits 0. Not held to the screen
+/// law here: the finder's socket line is as long as this runner's temp path. Red when a held lock reads as no
+/// `serve`.
+#[tokio::test]
+async fn status_says_a_serve_it_cannot_reach_runs() {
+    let home = home("unreached");
+    device_of(&home).await;
+    let guard = swoosh::home::HomeWrite::take(&home).await.unwrap();
+    let held = swoosh::home::ServeLock::take(&guard, &home).unwrap();
+    held.record(&guard, None).unwrap();
+    drop(guard);
+    let finder = crate::commands::through_serve::serve(&home)
+        .await
+        .err()
+        .expect("a held lock with no socket is never absent");
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    run_to(&home, &mut out, &mut err)
+        .await
+        .expect("status still exits 0");
+    let out = String::from_utf8(out).unwrap();
+    assert!(
+        out.lines().any(|line| line
+            == head_row(
+                "serving",
+                "swoosh serve runs here, but this command cannot reach it"
+            )),
+        "{out}"
+    );
+    assert!(!out.contains("when swoosh serve runs"), "{out}");
+    let err = String::from_utf8(err).unwrap();
+    assert!(err.contains(&format!("{finder}\n")), "{err}");
+    drop(held);
+}
+
 /// While a `serve --admit` runs here, the `serving` row names the root it admits: past 80 beside the label,
 /// so the row stacks, wrapped between its words and never inside the key.
 #[tokio::test]
