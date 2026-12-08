@@ -53,16 +53,12 @@ jobs:
         # We assert the manifest (the single source of truth), not the lock, which is deliberately non-binding.
         run: |
           set -euo pipefail
-          fail=0
-          for repo in nauthy tightbeam bifrost services; do
-            rev=$(sed -n "s|.*\"https://github.com/theia-hq/${repo}\", rev = \"\([0-9a-f]\{40\}\)\".*|\1|p" Cargo.toml | head -n1)
-            if [ -z "$rev" ]; then
-              echo "FAIL: no pinned rev for '$repo' in Cargo.toml (expected a 40-char sha)"; fail=1
-            else
-              echo "OK: $repo pinned to git rev $rev in Cargo.toml"
-            fi
-          done
-          exit $fail
+          # Every theia-hq git dep, whichever repo it names: a line without a 40-char rev fails.
+          loose=$(grep -n 'https://github.com/theia-hq/' Cargo.toml | grep -Ev 'rev = "[0-9a-f]{40}"' || true)
+          if [ -n "$loose" ]; then
+            echo "FAIL: theia-hq git deps without a pinned 40-char rev in Cargo.toml:"; echo "$loose"; exit 1
+          fi
+          grep -o 'https://github.com/theia-hq/[a-z-]*", rev = "[0-9a-f]\{40\}"' Cargo.toml | sort -u
       - name: package + checksum
         run: |
           cp "swoosh/target/${{ matrix.target }}/release/swoosh" "${{ matrix.asset }}"
@@ -94,3 +90,13 @@ jobs:
           files: |
             ${{ matrix.asset }}
             ${{ matrix.asset }}.sha256
+      - name: attach the licence files
+        # NOTICE and both licences sit beside the binaries on the release. One job uploads them, so three
+        # jobs never write the same asset name at once.
+        if: matrix.asset == 'swoosh-x86_64-linux'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            swoosh/NOTICE
+            swoosh/LICENSE-APACHE
+            swoosh/LICENSE-MIT
