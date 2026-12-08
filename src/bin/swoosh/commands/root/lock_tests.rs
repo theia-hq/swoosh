@@ -754,8 +754,8 @@ async fn root_lock_touch_id_on_a_copy_names_the_copy() {
     assert_eq!(
         err,
         format!(
-            "added touch-id to the copy of your root in {} on this Mac, beside its passphrase.\n",
-            swoosh::escape::EscapedPath(&dir)
+            "Added touch-id to the copy of your root in:\n  {}\nIt opens on this Mac, beside its passphrase.\n",
+            swoosh::escape::EscapedComplete(&dir.to_string_lossy())
         )
     );
     assert_eq!(prompt.touches()[0].file.path(), dir.join("root.key"));
@@ -931,8 +931,14 @@ async fn root_lock_refuses_a_copy_whose_key_file_is_a_link() {
         format!(
             "the copy's key file is a link\n{}\n{}\n  \
              The key file must be the file itself, not a link to it.",
-            swoosh::escape::typed_path_row("copy", &dir),
-            swoosh::escape::typed_path_row("file", &dir.join("root.key"))
+            // One block, at the column the refusal sets its `copy` and `file` rows in.
+            swoosh::escape::typed_path_rows(
+                "  copy  ".len(),
+                &[
+                    ("copy", dir.as_path()),
+                    ("file", dir.join("root.key").as_path())
+                ]
+            )
         )
     );
     assert_eq!(prompt.events(), 0);

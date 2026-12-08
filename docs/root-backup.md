@@ -49,10 +49,12 @@ On a machine that keeps no root, or is a device of this one, restore from the di
 copy's passphrase, puts your root on this machine, and asks your other devices for their newest list. A
 machine with no key of its own gets one first.
 
-<!-- live-run: sample output from a Mac; keys and dates differ on every run, and the passphrase is typed hidden -->
+<!-- pending live-run: copy-prompt -->
 ```console
 $ swoosh root restore /Volumes/backup/swoosh-root
-Passphrase for the copy in /Volumes/backup/swoosh-root:
+Passphrase for the copy in:
+  /Volumes/backup/swoosh-root
+Passphrase:
 Made this machine's key, with no lock.
 To lock it with Touch ID:
   swoosh lock touch-id

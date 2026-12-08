@@ -255,7 +255,10 @@ fn an_empty_enter_makes_a_phrase_and_asks_for_it_once_more() {
 fn a_round_whose_entries_differ_is_a_mismatch() {
     let dir = std::path::Path::new("/tmp/stick");
     for (asked, first) in [
-        (Asked::Copy(dir), "Passphrase for the copy in /tmp/stick: "),
+        (
+            Asked::Copy(dir),
+            "Passphrase for the copy in:\n  /tmp/stick\nPassphrase: ",
+        ),
         (Asked::Root, "Passphrase: "),
     ] {
         let mut lines = Script::new(["a passphrase long enough", "another passphrase entirely"]);
@@ -272,11 +275,26 @@ fn each_unlock_prompt_names_its_key() {
     let dir = std::path::Path::new("/tmp/stick");
     for (asked, prompt) in [
         (Asked::Root, "Root passphrase: "),
-        (Asked::Copy(dir), "Passphrase for the copy in /tmp/stick: "),
+        (
+            Asked::Copy(dir),
+            "Passphrase for the copy in:\n  /tmp/stick\nPassphrase: ",
+        ),
         (Asked::MachineKey, "Passphrase for this machine's key: "),
     ] {
         assert_eq!(asked.prompt(), prompt);
     }
+}
+
+/// A copy's path prints whole on its own line however long it is, never cut, since the person may copy it.
+/// Red when the prompt caps or cuts the path, as a row of text swoosh did not write is.
+#[test]
+fn a_long_copy_path_prints_whole_in_the_prompt() {
+    let long = format!("/{}", "d".repeat(299));
+    let dir = std::path::Path::new(&long);
+    assert_eq!(
+        Asked::Copy(dir).prompt(),
+        format!("Passphrase for the copy in:\n  {long}\nPassphrase: ")
+    );
 }
 
 /// An answer to a confirmation past the cap reads as no answer, and the rest of its line is read and dropped,

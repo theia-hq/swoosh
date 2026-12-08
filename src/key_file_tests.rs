@@ -9,7 +9,10 @@ use std::path::{Path, PathBuf};
 use keystore::{Error, Method, NewLock, Protection, Secret, Stored, Unlock};
 use zeroize::Zeroizing;
 
-use super::{KeyFile, Kind, Refused, Whose, key_store_errors, path_cell, typed_path_row};
+use super::{
+    KeyFile, Kind, PATH_COLUMN, Refused, Whose, key_store_errors, path_cell, typed_path_row,
+    typed_path_rows,
+};
 use crate::escape::{command_file, command_path, shell_operand};
 use crate::home::Home;
 
@@ -245,8 +248,10 @@ fn a_copy_whose_key_file_is_a_link_is_refused() {
             format!(
                 "the copy's key file is a link\n{}\n{}\n  \
                  The key file must be the file itself, not a link to it.",
-                typed_path_row("copy", &stick),
-                typed_path_row("file", file.path())
+                typed_path_rows(
+                    PATH_COLUMN,
+                    &[("copy", stick.as_path()), ("file", file.path())]
+                )
             )
         );
     }
