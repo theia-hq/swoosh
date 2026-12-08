@@ -20,7 +20,7 @@ use bifrost::{ConnInfo, NodeId, Refusal};
 use nauthy::Service;
 use swoosh::contacts::Contacts;
 use swoosh::escape::{EscapedPath, error_head, escaped_report, log_causes};
-use swoosh::home::{Home, LockError, ResidentPresence, RuntimeRoot};
+use swoosh::home::{Home, LockError, ProcessId, ResidentPresence, RuntimeRoot};
 use swoosh::node_client::{NodeClient, STOPPED_ASK, UidSocket};
 use swoosh::observation::{Follow, Observed};
 use swoosh::peer::{Kind, Machine as PeerMachine};
@@ -173,9 +173,29 @@ pub(crate) fn rule(probed: Probed, lock: Option<ResidentPresence>) -> eyre::Resu
         (_, Some(ResidentPresence::Free)) => Found::Absent,
         (_, Some(ResidentPresence::Replacing)) => return Err(Unreached::Replacing.into()),
         (Probed::Dropped, _) => return Err(Unresponsive.into()),
-        (Probed::NoRoot(root), _) => return Err(Unreached::NoRoot(root).into()),
-        (Probed::Nothing { at }, _) => return Err(Unreached::Nothing { at }.into()),
+        (Probed::NoRoot(root), lock) => {
+            return Err(Unreached::NoRoot {
+                root,
+                pid: holder(lock),
+            }
+            .into());
+        }
+        (Probed::Nothing { at }, lock) => {
+            return Err(Unreached::Nothing {
+                at,
+                pid: holder(lock),
+            }
+            .into());
+        }
     })
+}
+
+/// The pid a held `serve.lock` recorded, as its probe read it; `None` with no lock read.
+fn holder(lock: Option<ResidentPresence>) -> Option<ProcessId> {
+    match lock {
+        Some(ResidentPresence::Serving(pid)) => pid,
+        Some(ResidentPresence::Replacing | ResidentPresence::Free) | None => None,
+    }
 }
 
 /// Refuse a reach flag `serve` makes moot before a verb's local act, when `serve` answers here: the
@@ -501,12 +521,19 @@ impl Moot {
 #[derive(Debug)]
 pub(crate) enum Unreached {
     /// No runtime root here to find its socket under.
-    NoRoot(RuntimeRoot),
+    NoRoot {
+        /// Why there is none.
+        root: RuntimeRoot,
+        /// The pid the lock's probe read, never printed here: only `stop` names it, once checked.
+        pid: Option<ProcessId>,
+    },
     /// Nothing answers at `at`: another runtime root, no socket, a refused connect, or `serve` still
     /// starting.
     Nothing {
         /// The socket path this command tried.
         at: PathBuf,
+        /// The pid the lock's probe read, as for [`NoRoot`](Self::NoRoot).
+        pid: Option<ProcessId>,
     },
     /// The lock is held with nothing recorded: this machine's key is being replaced.
     Replacing,
@@ -518,7 +545,10 @@ const UNREACHED: &str = "swoosh serve is running for this home, but this command
 impl core::fmt::Display for Unreached {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::NoRoot(root @ (RuntimeRoot::Unset | RuntimeRoot::Relative)) => {
+            Self::NoRoot {
+                root: root @ (RuntimeRoot::Unset | RuntimeRoot::Relative),
+                ..
+            } => {
                 let why = match root {
                     RuntimeRoot::Relative => "is not a full path here",
                     _ => "is not set here",
@@ -530,8 +560,11 @@ impl core::fmt::Display for Unreached {
                 )
             }
             // macOS: the root comes from `confstr`, which no variable sets; its own line says what failed.
-            Self::NoRoot(root @ RuntimeRoot::Unresolved(_)) => root.fmt(f),
-            Self::Nothing { at } => {
+            Self::NoRoot {
+                root: root @ RuntimeRoot::Unresolved(_),
+                ..
+            } => root.fmt(f),
+            Self::Nothing { at, .. } => {
                 write!(
                     f,
                     "{UNREACHED}\n  Nothing answers at {}.\n  If swoosh serve has just started, run this \

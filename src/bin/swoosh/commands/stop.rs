@@ -43,12 +43,13 @@ use swoosh::root_key::RootKey;
 use swoosh::roster::RosterDoc;
 use swoosh::serve::CONTROL_SERVE_SERVICE;
 use swoosh::serve::control::{Answer, Request};
-use swoosh::serve::control_codec::{OpenLane, OpenRefusal};
+use swoosh::serve::control_codec::{ControlError, OpenLane, OpenRefusal};
 use swoosh::streams::{Ask, Opened, StreamSource, Unopened};
 use swoosh::transport::{BareReachFlag, ReachArgs};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
 use crate::commands::route::Route;
+use crate::commands::through_serve::{self, Found, Unreached};
 
 /// How long the stop waits for the device once its stream is open: the request's write, the one byte back,
 /// and the close. A device answers at once, so this bounds only a stalled `serve` or a device that keeps
@@ -353,8 +354,20 @@ impl StopCmd {
                 if let Some(flag) = typed {
                     return Err(Usage(flag.to_string()).into());
                 }
-                let client = ControlClient::resolve(home).map_err(control_error_report)?;
-                eprintln!("{}", stop_resolved(&client).await?);
+                // No answer is not no `serve`: only a free `serve.lock` is ([`through_serve::serve`]).
+                let socket = match through_serve::serve(home).await {
+                    Ok(Found::Answering { socket, .. }) => socket,
+                    Ok(Found::Absent) => {
+                        return Err(control_error_report(ControlError::NoResident));
+                    }
+                    Err(report) => {
+                        return Err(match report.downcast::<Unreached>() {
+                            Ok(unreached) => NotStopped::of(unreached).into(),
+                            Err(report) => report,
+                        });
+                    }
+                };
+                eprintln!("{}", stop_resolved(&ControlClient::Socket(socket)).await?);
                 Ok(None)
             }
             Target::Device { device, node } => {
@@ -585,6 +598,93 @@ fn stopped_line(device: &OwnDevice, node: NodeId) -> String {
 /// connection, not proof that the process has exited.
 fn stop_line(pid: ProcessId) -> String {
     format!("Stopped swoosh serve here (pid {pid}).")
+}
+
+/// A `serve` holds this home's `serve.lock` and `stop` cannot reach it: [`Unreached`]'s lines, then that
+/// nothing was stopped, then how to stop it. swoosh never sends the signal itself; it prints a command.
+#[derive(Debug)]
+struct NotStopped {
+    /// Why it could not be reached.
+    unreached: Unreached,
+    /// The pid `kill` may name: the lock probe's own read, alive, this user's, and running swoosh.
+    kill: Option<ProcessId>,
+}
+
+impl NotStopped {
+    /// The refusal for `unreached`, naming its recorded pid only where [`ours`] holds of it.
+    fn of(unreached: Unreached) -> Self {
+        let pid = match &unreached {
+            Unreached::NoRoot { pid, .. } | Unreached::Nothing { pid, .. } => *pid,
+            Unreached::Replacing => None,
+        };
+        Self {
+            kill: pid.filter(|pid| ours(*pid)),
+            unreached,
+        }
+    }
+}
+
+impl core::fmt::Display for NotStopped {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "{}\n  Nothing was stopped.", self.unreached)?;
+        match (&self.unreached, self.kill) {
+            (Unreached::Replacing, _) => Ok(()),
+            (_, Some(pid)) => write!(f, "\n  To stop it anyway:\n    kill {pid}"),
+            (_, None) => f.write_str(
+                "\n  To stop it, end the swoosh serve process for this home where it runs.",
+            ),
+        }
+    }
+}
+
+impl core::error::Error for NotStopped {}
+
+/// Whether `pid` is a live process of this user running swoosh, so `kill <pid>` is safe as printed. A pid
+/// from a lock held in another pid namespace, or over NFS from another host, names some other process
+/// here; the executable's name tells them apart. A process of another user refuses the signal 0, so it is
+/// not ours. Any failure to tell is not ours.
+fn ours(pid: ProcessId) -> bool {
+    let Ok(raw) = libc::pid_t::try_from(pid.get()) else {
+        return false;
+    };
+    // SAFETY: signal 0 only checks that `raw` names a process this one may signal; nothing is delivered.
+    if unsafe { libc::kill(raw, 0) } != 0 {
+        return false;
+    }
+    let (Some(theirs), Ok(this)) = (executable(raw), std::env::current_exe()) else {
+        return false;
+    };
+    theirs
+        .file_name()
+        .is_some_and(|name| Some(name) == this.file_name())
+}
+
+/// The executable file of process `pid`, as the kernel names it.
+#[cfg(target_os = "macos")]
+fn executable(pid: libc::pid_t) -> Option<std::path::PathBuf> {
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let mut buffer = vec![0u8; usize::try_from(libc::PROC_PIDPATHINFO_MAXSIZE).ok()?];
+    let size = u32::try_from(buffer.len()).ok()?;
+    // SAFETY: `buffer` is writable for `size` bytes, and `proc_pidpath` writes at most that many.
+    let written = unsafe { libc::proc_pidpath(pid, buffer.as_mut_ptr().cast(), size) };
+    let written = usize::try_from(written)
+        .ok()
+        .filter(|written| *written > 0)?;
+    buffer.truncate(written);
+    Some(std::ffi::OsStr::from_bytes(&buffer).into())
+}
+
+/// The executable file of process `pid`, as the kernel names it.
+#[cfg(target_os = "linux")]
+fn executable(pid: libc::pid_t) -> Option<std::path::PathBuf> {
+    std::fs::read_link(format!("/proc/{pid}/exe")).ok()
+}
+
+/// No way to read another process's executable here, so no pid is ever named.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn executable(_pid: libc::pid_t) -> Option<std::path::PathBuf> {
+    None
 }
 
 #[cfg(test)]
