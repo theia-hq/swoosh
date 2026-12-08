@@ -2279,6 +2279,30 @@ fn bare_serve_never_resumes_public() {
             .is_some_and(|catalog| catalog.contains(&("ping".to_owned(), Posture::Open))),
         "the first run opens ping"
     );
+    // A revoke of a key given ping says ping still answers it while ping is open to anyone, and says
+    // nothing once a run gates it.
+    let holder = bifrost::NodeId::from_ed25519_secret(&[0x7e; 32]).to_string();
+    let share_and_revoke = || {
+        let shared = swoosh_once(&scratch, &["share", "ping", &holder]);
+        assert_eq!(
+            shared.status.code(),
+            Some(0),
+            "share: {}",
+            String::from_utf8_lossy(&shared.stderr)
+        );
+        let revoked = swoosh_once(&scratch, &["revoke", &holder]);
+        let stderr = String::from_utf8_lossy(&revoked.stderr).into_owned();
+        assert_eq!(revoked.status.code(), Some(0), "revoke: {stderr}");
+        stderr
+    };
+    let open = share_and_revoke();
+    assert!(
+        open.contains(
+            "\n\nWhoever you revoked can still use ping: swoosh serve here admits anyone.\nTo close \
+             it, restart swoosh serve without opening it to anyone.\n"
+        ),
+        "{open}"
+    );
     first.stop();
 
     let resumed = Running::start(&scratch, &["--local"]);
@@ -2290,6 +2314,8 @@ fn bare_serve_never_resumes_public() {
         ]),
         "a restart serves the same services, none of them open"
     );
+    let gated = share_and_revoke();
+    assert!(!gated.contains("Whoever you revoked"), "{gated}");
     resumed.stop();
 }
 
