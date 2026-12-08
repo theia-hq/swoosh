@@ -147,8 +147,8 @@ on macOS. It was `~/.config/swoosh`.
   library panic. It exposed no key or data
   ([GHSA-58v7-prvq-5462](https://github.com/n0-computer/noq/security/advisories/GHSA-58v7-prvq-5462)); v0.14.1
   has the bug.
-- **Dependencies are updated for advisories.** russh is 0.65.1 and rustix 1.1.6, where v0.14.1 had 0.63.1 and
-  1.1.4 (RUSTSEC-2026-0495, RUSTSEC-2026-0486). noq-proto and noq-udp come from a patched fork
+- **Dependencies are updated for advisories.** russh is 0.65.4 and rustix 1.1.6, where v0.14.1 had 0.63.1 and
+  1.1.4 (RUSTSEC-2026-0495, RUSTSEC-2026-0486, GHSA-m6v5-wqxv-mffh). noq-proto and noq-udp come from a patched fork
   (RUSTSEC-2026-0523, RUSTSEC-2026-0524, RUSTSEC-2026-0538).
 
 <!-- FOUNDER: closing line at the tag -->
