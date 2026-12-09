@@ -297,6 +297,7 @@ impl InviteCmd {
                     old: Some(OldKey {
                         key: rekeyed.old_key,
                         until: rekeyed.old_until,
+                        older_until: rekeyed.older_until,
                     }),
                     unchanged: None,
                 }
@@ -411,6 +412,9 @@ struct OldKey {
     /// The old key's last standing's end, in unix seconds: never its invite's, which a bound renewal of the
     /// device leaves behind.
     until: u64,
+    /// The latest end among every earlier key's live ids, this one's included, in unix seconds; 0 when none
+    /// was live. Later than `until` when a key before this one outlasts it.
+    older_until: u64,
 }
 
 impl Issued {
@@ -455,8 +459,9 @@ impl Issued {
 
     /// The lines after [`runs`](Self::runs): for an invite that carries a key, who it makes the device and
     /// that it is not renewed on its own; for a short one, that a leaked copy dies with it. For a device
-    /// handed a new key, also where its name now points, the old key whole while it is still admitted, how
-    /// to end it now, and the steps for a machine that keeps running on it.
+    /// handed a new key, also where its name now points, the old key whole while it is still admitted, the
+    /// end of an earlier key that outlasts it, how to end them now, and the steps for a machine that keeps
+    /// running on it.
     fn carries(
         &self,
         err: &mut impl Paint,
@@ -497,10 +502,30 @@ impl Issued {
                         .row([Cell::Token(&key)])
                         .text("The old key is still one of your devices until then.".to_owned());
                 }
+                // A key before the old one outlasts it: its key is not held, so only its end prints, one
+                // date for all of them since the revoke below ends them all.
+                if old.older_until > old.until && old.older_until > now {
+                    let older_end = Date(old.older_until);
+                    let when = older_end.left(now).map_or_else(
+                        || format!("until {older_end}"),
+                        |left| format!("for {left}"),
+                    );
+                    named = named.text(format!(
+                        "An earlier key is still one of your devices {when}."
+                    ));
+                }
+                // While any earlier key is admitted, the old one or one before it.
+                let admitted_any = admitted || old.older_until > now;
+                // With the old key ended and none printed, the head names the earlier key still admitted.
+                let head = if admitted {
+                    "To end the old key now, run this where your root is kept:"
+                } else {
+                    "To end the earlier key now, run this where your root is kept:"
+                };
                 // A device revoke ends every key the row holds, the new one too: no command ends only
                 // the old key.
                 let ending = Block::default()
-                    .text("To end the old key now, run this where your root is kept:".to_owned())
+                    .text(head.to_owned())
                     .command(format!("swoosh revoke {device}"))
                     .text("That ends the new key too, so invite it again:".to_owned())
                     .command(format!("swoosh invite {name} --new-key"));
@@ -519,7 +544,7 @@ impl Issued {
                             .to_owned(),
                     );
                 let mut screen = Screen::default().block(carried).block(named);
-                if admitted {
+                if admitted_any {
                     screen = screen.block(ending);
                 }
                 screen.block(steps).write(err)?
