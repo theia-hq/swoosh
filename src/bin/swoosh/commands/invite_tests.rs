@@ -1407,6 +1407,7 @@ fn an_invite_ending_within_a_day_says_the_time_left() {
             old: old.map(|until| super::OldKey {
                 key: key(OLD),
                 until,
+                older_until: until,
             }),
             unchanged: None,
         };
@@ -1778,6 +1779,46 @@ async fn invite_new_key_prints_the_old_key_whole_to_its_real_end() {
         "{}",
         ran.err
     );
+}
+
+/// A second `--new-key` after the first one's short key ended: the key before it still stands to its own end.
+/// The ended key prints nowhere; that earlier key's end does, with the revoke that ends it, under a head that
+/// names the earlier key. Red when the earlier key's date or its revoke is dropped, or the ended key prints.
+#[tokio::test]
+async fn invite_new_key_again_prints_an_earlier_key_that_outlasts_the_old_one() {
+    let now = now();
+    let home = scratch("new-key-earlier");
+    // K0, made for 90 days, has 88 left; K1, made for a day, ended a day ago and holds the row.
+    let first_end = now + 88 * DAY;
+    let first = standing(OLD, first_end);
+    let mut ci = carrying(signed(CI, "ci", DAY, &[now - DAY]));
+    ci.ids.insert(0, id_of(&first, first_end));
+    holds(&home, &[live(OWN, "desk"), ci.clone()], Vec::new()).await;
+    let ran = invite(&home, &["ci", "--new-key"]).await;
+    assert!(ran.invite().seed.is_some(), "a key-carrying invite");
+    assert!(
+        row_of(&kept(&home).await, "ci")
+            .ids
+            .contains(&id_of(&first, first_end)),
+        "the earlier key's id stays in the row"
+    );
+    assert!(
+        ran.err.contains(&format!(
+            "A machine on the old key is not reached by name until it joins this invite.\n\
+             An earlier key is still one of your devices until {}.\n\n\
+             To end the earlier key now, run this where your root is kept:\n  swoosh revoke me/ci\n",
+            Date(first_end)
+        )),
+        "{}",
+        ran.err
+    );
+    for gone in [
+        "reach it at its old key".to_owned(),
+        "To end the old key now".to_owned(),
+        key(CI).to_string(),
+    ] {
+        assert!(!ran.err.contains(&gone), "{gone}\n{}", ran.err);
+    }
 }
 
 #[tokio::test]
