@@ -30,10 +30,44 @@ Then paste the invite it prints.
 Invite:
 ```
 
-Run that command where your root is kept. The first time, it makes your root and asks for its passphrase;
-after that it asks for the passphrase each time it adds, renews or revokes a device. It prints the invite,
-which holds no secret and joins only the machine that made that key. The invite is one long line; the sample
-cuts it with `…`:
+Run that command where your root is kept. The first time, it makes your root, asks you to choose its
+passphrase, and prints your root's key, your devices, and the command that backs the root up. The invite
+holds no secret and joins only the machine that made that key. It is one long line; the sample cuts it with
+`…`:
+
+<!-- live-run: sample output from a Mac; `me/desk` replaces the name it was captured with, the passphrase is typed hidden, and keys and dates differ on every run -->
+```console
+$ swoosh invite laptop ed0137rfucihibjwsdw5nfjkzhx6m5azcpy5ebmhsjmlpytntbl7rodq
+This is your first invite, so it makes your root on this machine.
+Your root is a key that vouches for each of your devices.
+Its passphrase is asked whenever you add, renew or revoke a device.
+
+Choose a passphrase of at least 15 characters, or press Enter for one.
+Passphrase:
+
+Type it again:
+
+Made this machine's key, with no lock.
+To lock it with Touch ID:
+  swoosh lock touch-id
+
+Made your root and invited laptop.
+This machine is me/desk, named from its hostname.
+
+your root        on this machine
+  key            root:ed01sm4c3hobultxwwkplaetwvux7rqvc5q5uad7mtwcynhneuulxxca
+  lock           passphrase
+
+devices
+  me/desk     this machine, until 8 Mar 2027
+  me/laptop   can join until 8 Mar 2027
+
+Back up your root now, to a drive off this disk:
+  swoosh root backup <dir>
+invite:ed01uuabvub4…
+```
+
+A later invite asks for the passphrase and prints the invite and its date:
 
 <!-- pending live-run: R4 -->
 ```console
@@ -45,9 +79,6 @@ invite:ed016uhcii7rrh32jb76cdssftkzbdrlkfc7nad3veish26j5jtw54ua.…
 me/laptop runs 90d from now, until 28 Feb 2027.
 Change it with --expires, from 1h to 365d.
 ```
-
-That is a later invite. The first one also prints your root's key, your devices, and the command that backs
-the root up.
 
 Paste the invite into the waiting `swoosh join` on the new machine, or give it a file:
 `swoosh join < laptop.invite`.
