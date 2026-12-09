@@ -30,7 +30,7 @@ file and its passphrase holds your root, so keep them apart: the directory on a 
 passphrase in your head or your password manager.
 
 `swoosh root forget <dir>` removes the root from this machine once it has checked that the copy opens with
-the passphrase you type.
+the passphrase you type. [Its page](reference/commands/root.md#root-forget) shows what it prints.
 
 If your root also has Touch ID, the copy keeps that lock. Touch ID opens only on the Mac that set it, so on
 another machine the copy opens with the passphrase ([`swoosh lock`](reference/commands/lock.md)). Adding a

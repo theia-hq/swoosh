@@ -34,8 +34,8 @@ $ swoosh invite ci-runner --new-key | gh secret set SWOOSH_INVITE --repo <owner>
 ```
 
 In the job, install swoosh and join with the invite. The invite holds a secret key, so pass it on stdin;
-`swoosh join` refuses it as an argument. The swoosh GitHub Action has not been updated to these commands
-yet; its page follows.
+`swoosh join` refuses it as an argument. The swoosh GitHub Action does not use these commands yet, so run
+the steps below in your workflow.
 
 <!-- manual: runs in a CI job -->
 ```yaml
@@ -100,9 +100,10 @@ On the deploy box, receive pushed files into a directory:
 $ swoosh serve recv:/srv/releases
 ```
 
-The runner learns your devices when it joins, from the machine that made the invite, so run `swoosh serve` on
-that machine first. If it is not serving then, the runner has no list until it runs `swoosh sync`. A device you
-added after the join is unknown to the runner until it runs `swoosh sync` in the job, before `send`.
+When the runner joins, it asks the machine that made the invite for your list of devices once. Run
+`swoosh serve` on that machine before the job runs `swoosh join`. If that machine does not answer, the runner
+has no list until it runs [`swoosh sync`](../reference/commands/sync.md). A device you added after the join
+is unknown to the runner until it runs `swoosh sync` in the job, before `send`.
 
 From the runner, push the artifact to the deploy box by name. The runner is one of your devices, so the box
 admits it:
