@@ -97,6 +97,9 @@ on macOS. It was `~/.config/swoosh`.
   `This device sent a list of your devices signed by a key that is not your root:`, then the device.
 - **A received file's line leads with the time and who sent it,** such as `00:47  me/laptop sent 1.5 KiB:
   notes.txt`.
+- **A path swoosh prints is whole.** `root backup`, `root forget`, `root lock`, a refused key file and the passphrase
+  prompt for a copy of your root no longer cut a long path; it goes on its own line when it does not fit.
+- **A release carries `NOTICE`, `LICENSE-APACHE` and `LICENSE-MIT` beside the binaries.**
 - **A person, a device or a service cannot be named `control`, `lookup`, `me`, `root` or `anyone`.**
 
 ### Removed
@@ -130,7 +133,7 @@ on macOS. It was `~/.config/swoosh`.
   once they have the revoke: where your root is kept, `revoke` offers it to them, and the rest get it at their
   next sync. Until then they admit it, up to its date. People who shared with your root keep admitting your
   devices until each one's date. A service opened with `--public` still answers anyone, a revoked key
-  included. `revoke` says so when `swoosh serve` runs with one.
+  included. After any revoke, `revoke` names every service the `swoosh serve` running here opens to anyone.
 - **A link to `anyone` is refused for the shell, `ping`, `speed` and file receiving.** A forward to a local port
   is not refused, so that link reaches the port for whoever holds it. A link for a person, a machine or a key
   works only from there and cannot be copied.
@@ -154,9 +157,10 @@ on macOS. It was `~/.config/swoosh`.
 - **A `--new-key` renewal leaves the old key admitted until its date.** `me/<name>` moves to the new key at once, and
   `invite` prints the old key whole with its date. `swoosh revoke me/<name>` ends both. `join` on a machine that
   runs on the old key refuses and gives the steps.
-- **`swoosh stop` and `swoosh status` no longer say serve is not running when it runs but cannot be reached.** `stop`
-  prints the block `ping` prints and says nothing was stopped, with `kill <pid>` only for a swoosh process of yours;
-  `status` says serve runs here and cannot be reached.
+- **`swoosh stop`, `swoosh status` and `swoosh service` no longer say serve is not running when it runs but cannot be
+  reached.** `stop` prints the block `ping` prints and says nothing was stopped, with `kill <pid>` only for a swoosh
+  process of yours; `status` says serve runs here and cannot be reached; bare `swoosh service` refuses with the same
+  block.
 
 <!-- FOUNDER: closing line at the tag -->
 
