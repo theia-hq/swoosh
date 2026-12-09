@@ -2,7 +2,7 @@
 
 All notable changes to swoosh, newest first.
 
-## Unreleased
+## v0.14.2
 
 Start fresh: do not use a home made by v0.14.1 or earlier. The default home is now `~/.local/state/swoosh`,
 or `$XDG_STATE_HOME/swoosh` where that is set to an absolute path, and `~/Library/Application Support/swoosh`
