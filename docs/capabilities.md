@@ -6,7 +6,8 @@ clean up after.
 
 The loop below uses `ping`, the one service that needs no setup. Any service works the same way;
 [contractor access](use-cases/contractor-access.md) runs it for ssh. You need two machines. Machine A runs
-a bare `swoosh serve`, not the `--public` one in [getting started](getting-started.md), and makes the link.
+a bare `swoosh serve`, which serves `ping` and `speed` to your devices only, not the `--public` one in
+[getting started](getting-started.md), and makes the link.
 Machine B uses it.
 
 ## 1. Get machine B's key

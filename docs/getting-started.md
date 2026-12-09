@@ -94,8 +94,9 @@ anywhere. That is your first success.
 
 You just did the zero-auth version. Each step from here adds exactly one thing:
 
-- **Add your own machines.** `swoosh invite <name>` on the machine that keeps your root makes an invite;
-  `swoosh join` on the new machine reads it. Your devices then reach each other with no per-service step. See
+- **Add your own machines.** `swoosh join` on the new machine prints the `swoosh invite <name> <key>` command
+  to run where your root is kept, or on your first machine if you have no root yet. Paste the invite it
+  prints back into `join`. Your devices then reach each other with no per-service step. See
   [Reach your own devices](use-cases/reach-your-own-devices.md).
 - **Close it to strangers.** Drop `--public` and the same services admit only your own devices. See
   [Keys](keys.md).
