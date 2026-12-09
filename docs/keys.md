@@ -16,7 +16,7 @@ read or change what is sent. You reach the machine you meant only if the key you
 That is the whole promise: **an identity nothing can take from you.** No account, no registrar, no
 provider that can revoke your name. The key is yours because you hold the secret behind it.
 
-## <a id="identity-your-signet-and-your-devices"></a>Your root and your devices
+## Your root and your devices
 
 ### Root
 
