@@ -1121,6 +1121,26 @@ async fn renewal_skips_a_row_whose_key_is_revoked() {
 }
 
 #[tokio::test]
+async fn renewal_skips_judge_the_new_key_not_an_old_keys_longer_id() {
+    // Given a new key five days ago for ten days, while the old key's standing runs sixty more: the row
+    // keeps the old key's id, and a renewal by name past the day mark still signs the new key.
+    let now = now();
+    let home = scratch("skip-new-key");
+    let mut ci = carrying(signed(CI, "ci", 10 * DAY, &[now + 5 * DAY]));
+    let old = standing(LAPTOP, now + 60 * DAY);
+    ci.ids.push(id_of(&old, now + 60 * DAY));
+    holds(&home, &[live(OWN, "desk"), ci.clone()], Vec::new()).await;
+    let ran = invite(&home, &["ci"]).await;
+    let printed = ran.invite();
+    assert_eq!(ran.prompts, 1, "a renewal signs");
+    assert_ne!(printed.standing.as_str(), ci.standing.as_str());
+    let state = kept(&home).await;
+    let row = row_of(&state, "ci");
+    assert!(row.until > ci.until, "the new key's date moves later");
+    assert_eq!(printed.standing.as_str(), row.standing.as_str());
+}
+
+#[tokio::test]
 async fn renewal_keeps_a_row_with_only_a_capped_revoked_id() {
     let now = now();
     let home = scratch("capped-id");
