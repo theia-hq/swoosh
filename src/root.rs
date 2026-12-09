@@ -1170,6 +1170,9 @@ impl Root {
         self.act.replaced.push(row.node);
         row.node = key;
         row.ids.retain(|id| id.expires > now);
+        // Before the new id joins: what is left is every earlier key's live ids, the old key's among them,
+        // and one revoke of the device ends them all, so their latest end is the last moment any is admitted.
+        let older_until = row.ids.iter().map(|id| id.expires).max().unwrap_or(0);
         row.ids.push(id);
         row.until = until;
         row.duration = duration.as_secs();
@@ -1183,6 +1186,7 @@ impl Root {
             until,
             old_key,
             old_until,
+            older_until,
         })
     }
 
@@ -2766,6 +2770,10 @@ pub struct Rekeyed {
     /// When the old key's last standing ends, in unix seconds: the end of its admission, read before the
     /// row moved to the new key.
     pub old_until: u64,
+    /// The latest end among the row's live ids across every earlier key, the old key's included, in unix
+    /// seconds; 0 when none was live. A key before the old one can outlast it when the old one was made
+    /// short, and only a revoke of the whole device ends it early.
+    pub older_until: u64,
 }
 
 /// A fresh random device key: its seed, and the key.
